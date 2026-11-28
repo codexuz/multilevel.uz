@@ -275,7 +275,8 @@
     "noAudioShort": "нет аудио, только весь тест",
     "noAudioPick": "Части Listening без отдельной записи можно задать только всем тестом.",
     "fromMyTeachers": "От моих преподавателей",
-    "fromMyTeachersHint": "Закрытые тесты, доступные вашим группам или лично вам"
+    "fromMyTeachersHint": "Закрытые тесты, доступные вашим группам или лично вам",
+    "pinned": "Закреплён"
   },
   "qtype": {
     "TRUE_FALSE_NOT_GIVEN": "True / False / Not Given",
@@ -1933,7 +1934,11 @@
     "visibilityPublic": "Публичный (каталог)",
     "visibilityPrivate": "Закрытый (изолированный)",
     "noMapImage": "Нет изображения карты",
-    "noMapImageCount": "Нет фото на {n} картах"
+    "noMapImageCount": "Нет фото на {n} картах",
+    "pin": "Закрепить",
+    "unpin": "Открепить",
+    "pinned": "Тест закреплён",
+    "unpinned": "Тест откреплён"
   },
   "coursePage": {
     "totalTime": "Всего {time}",

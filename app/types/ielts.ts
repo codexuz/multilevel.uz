@@ -199,6 +199,7 @@ export interface Test {
   courseId?: string | null
   course?: { id: string, name: string } | null
   publishedAt?: string | null
+  pinnedAt?: string | null
   createdAt?: string
   updatedAt?: string
   sections: Section[]
@@ -224,6 +225,7 @@ export interface TestSummary {
   exam?: 'IELTS' | 'MULTILEVEL'
   source?: string | null
   publishedAt?: string | null
+  pinnedAt?: string | null
   updatedAt?: string
   sections: { skill: Skill, items: number, durationSeconds?: number | null }[]
   attempts?: number

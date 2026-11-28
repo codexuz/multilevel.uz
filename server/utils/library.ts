@@ -480,6 +480,7 @@ function catalogFilters(query: Body) {
  * (its test: Test 3), so Test 2 comes before Test 10 and Tests 1–21 run in order; tests without a
  * number after them, then the newest first.
  */
+const PINNED_FIRST = sql`${tests.pinnedAt} desc nulls last`
 const BY_NUMBER = [
   sql`(substring(${tests.title} from '(\\d+)'))::numeric asc nulls last`,
   sql`(substring(${tests.title} from '(\\d+)\\D*$'))::numeric asc nulls last`,
@@ -579,7 +580,7 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
   const [rows, [total], [full], categories] = await Promise.all([
     db.query.tests.findMany({
       where, limit, offset,
-      orderBy: opts.publishedOnly ? BY_NUMBER : [desc(tests.updatedAt)],
+      orderBy: opts.publishedOnly ? [PINNED_FIRST, ...BY_NUMBER] : [PINNED_FIRST, desc(tests.updatedAt)],
       with: { sections: { orderBy: (t, { asc }) => [asc(t.position)], with: { items: { with: { part: { with: { groups: { with: { items: { columns: { id: true } } } } } } } } } } }
     }),
     db.select({ n: count() }).from(tests).where(where),
@@ -692,12 +693,14 @@ export async function updateTest(id: string, body: Body, opts: { isAdmin?: boole
   const isAdmin = opts.isAdmin ?? false
   const access = isAdmin && (body.access === 'PREMIUM' || body.access === 'FREE') ? body.access : test.access
   const visibility = isAdmin && (body.visibility === 'PUBLIC' || body.visibility === 'PRIVATE') ? body.visibility : test.visibility
+  const pinnedAt = typeof body.pinned === 'boolean' ? (body.pinned ? (test.pinnedAt ?? new Date()) : null) : test.pinnedAt
   await db.update(tests).set({
     title, slug, module,
     description: body.description !== undefined ? text(body.description) : test.description,
     mode: MODES.includes(body.mode) ? body.mode : test.mode,
     access,
     visibility,
+    pinnedAt,
     category: body.category === null ? null : CATEGORIES.includes(body.category) ? body.category : test.category,
     source: body.source !== undefined ? text(body.source) : test.source
   }).where(eq(tests.id, id))

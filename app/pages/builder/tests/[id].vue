@@ -229,6 +229,13 @@ const publish = () => run(
   () => libraryAPI.publish(id.value),
   isPrivate.value ? t('builder.publishedPrivate') : 'Published — anyone can take it, and search engines can find it'
 )
+const togglePin = () => {
+  const next = !test.value?.pinnedAt
+  return run(
+    () => libraryAPI.updateTest(id.value, { pinned: next }),
+    next ? t('builder.pinned') : t('builder.unpinned')
+  )
+}
 const unpublish = () => run(() => libraryAPI.unpublish(id.value), 'Back to draft')
 const archive = () => run(() => libraryAPI.archive(id.value), 'Archived')
 async function duplicate() {
@@ -303,6 +310,16 @@ const readiness = computed(() => test.value?.readiness ?? { errors: [], warnings
         :label="STATUS_META[test.status]!.label"
         :color="STATUS_META[test.status]!.color"
         variant="subtle"
+      />
+      <UButton
+        v-if="test"
+        :label="test.pinnedAt ? t('tests.pinned') : t('builder.pin')"
+        icon="i-lucide-pin"
+        :color="test.pinnedAt ? 'warning' : 'neutral'"
+        :variant="test.pinnedAt ? 'soft' : 'outline'"
+        :loading="saving"
+        data-testid="toggle-pin-btn"
+        @click="togglePin"
       />
       <UButton
         v-if="test && test.status !== 'PUBLISHED'"
