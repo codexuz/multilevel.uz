@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { courseSpeakingQuestions, courseSpeakingRecordings, exerciseAttempts, lessonExercises, lessonProgress } from '../../../database/schema'
+import { courseAssignmentSubmissions, courseSpeakingQuestions, courseSpeakingRecordings, exerciseAttempts, lessonExercises, lessonProgress } from '../../../database/schema'
 
-// Marks a lesson done (verifies enrollment, content drip unlock, and required exercises passed).
+// Marks a curriculum item done (verifies enrollment, content drip unlock, and required exercises/assignments passed).
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const lesson = await findLesson(String(getRouterParam(event, 'id')))
@@ -15,7 +15,19 @@ export default defineEventHandler(async (event) => {
     ? await db.select({ id: lessonProgress.lessonId }).from(lessonProgress).where(and(eq(lessonProgress.userId, user.id), inArray(lessonProgress.lessonId, lessons.map(l => l.id))))
     : []
   const drip = evaluateCourseDrip(course, modules, lessons, new Set(doneRows.map(r => r.id)), false).get(lesson.id)
-  if (drip?.locked) throw createError({ statusCode: 403, message: 'This lesson is locked by content drip' })
+  if (drip?.locked) throw createError({ statusCode: 403, message: 'This item is locked by content drip' })
+
+  if (lesson.itemType === 'ASSIGNMENT') {
+    const cfg = configOfAssignment(lesson)
+    if (cfg.requiredForCompletion) {
+      const subs = await db.select({ passed: courseAssignmentSubmissions.passed }).from(courseAssignmentSubmissions)
+        .where(and(eq(courseAssignmentSubmissions.lessonId, lesson.id), eq(courseAssignmentSubmissions.userId, user.id)))
+      const ok = cfg.passPoints === 0 ? subs.length > 0 : subs.some(s => s.passed)
+      if (!ok) {
+        throw createError({ statusCode: 400, message: cfg.passPoints === 0 ? 'Submit this assignment before marking it complete' : 'Pass this assignment before marking it complete' })
+      }
+    }
+  }
 
   const required = await db.select({ id: lessonExercises.id, exerciseType: lessonExercises.exerciseType }).from(lessonExercises)
     .where(and(eq(lessonExercises.lessonId, lesson.id), eq(lessonExercises.requiredForCompletion, true)))
@@ -34,7 +46,7 @@ export default defineEventHandler(async (event) => {
         : Promise.resolve([])
     ])
     if (passedRegular.length < reqRegular.length || passedSpeaking.length < reqSpeaking.length) {
-      throw createError({ statusCode: 400, message: 'Pass all required exercises in this lesson before marking it complete' })
+      throw createError({ statusCode: 400, message: 'Pass all required quizzes in this item before marking it complete' })
     }
   }
 

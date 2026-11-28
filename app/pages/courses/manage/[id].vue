@@ -98,8 +98,35 @@ async function onLessonSaved(lessonId: string) {
 onMounted(() => {
   const l = route.query.lesson
   const found = typeof l === 'string' ? c.value?.lessons.find(x => x.id === l) : null
-  if (found) editing.value = found
+  if (!found) return
+  if (found.itemType === 'ASSIGNMENT') {
+    assignmentTab.value = route.query.sub === '1' ? 'submissions' : 'settings'
+    editingAssignment.value = found
+  } else if (found.itemType === 'QUIZ' && found.primaryExerciseId) {
+    studio.value = { id: found.primaryExerciseId, title: found.title }
+  } else {
+    editing.value = found
+  }
 })
+
+// ---- an assignment, edited (and graded) in a side panel ----
+const editingAssignment = ref<EditableLesson | 'new' | null>(null)
+const newAssignIn = ref<string | null>(null)
+const assignmentTab = ref<'settings' | 'submissions'>('settings')
+const assignmentPanelOpen = computed({ get: () => editingAssignment.value !== null, set: (v: boolean) => { if (!v) editingAssignment.value = null } })
+function addAssignment(topicId: string | null) {
+  newAssignIn.value = topicId
+  assignmentTab.value = 'settings'
+  editingAssignment.value = 'new'
+}
+function editAssignment(a: EditableLesson, initialTab: 'settings' | 'submissions' = 'settings') {
+  assignmentTab.value = initialTab
+  editingAssignment.value = a
+}
+async function onAssignmentSaved() {
+  await refresh()
+  editingAssignment.value = null
+}
 
 // ---- a topic's details (title, description, when it opens) ----
 const topicOpen = ref(false)
@@ -140,34 +167,70 @@ async function saveTopic() {
   }
 }
 
-// ---- quizzes: made on a lesson, then built in the quiz builder ----
-const quizFor = ref<EditableLesson | null>(null)
-const quizForm = reactive({ title: '', exerciseType: 'QUIZ' as ExerciseType })
+// ---- top-level Tutor LMS Quizzes (created inside a topic) + Speaking widgets inside lessons ----
+const quizTopicOpen = ref(false)
+const quizTopicId = ref<string | null>(null)
+const speakingForLesson = ref<EditableLesson | null>(null)
+const quizForm = reactive({ title: '', passingScore: 70, questionLayout: 'FULL_PAGE' as QuizLayout })
 const creatingQuiz = ref(false)
-function addQuiz(l: EditableLesson) {
-  quizFor.value = l
-  Object.assign(quizForm, { title: '', exerciseType: 'QUIZ' })
+function addQuizToTopic(topicId: string | null) {
+  speakingForLesson.value = null
+  quizTopicId.value = topicId
+  Object.assign(quizForm, { title: '', passingScore: c.value?.passingScore ?? 70, questionLayout: 'FULL_PAGE' })
+  quizTopicOpen.value = true
 }
-const quizTypes = computed(() => EXERCISE_TYPES.map(x => ({ label: t(`builder.exType.${x}`), description: t(`builder.exType.${x}Text`), value: x })))
+function addSpeakingToLesson(l: EditableLesson) {
+  quizTopicId.value = null
+  speakingForLesson.value = l
+  Object.assign(quizForm, { title: '', passingScore: 70, questionLayout: 'FULL_PAGE' })
+  quizTopicOpen.value = true
+}
 const studio = ref<{ id: string, title: string } | null>(null)
 const studioOpen = computed({ get: () => !!studio.value, set: (v: boolean) => { if (!v) studio.value = null } })
-async function createQuiz() {
-  if (!quizFor.value || !quizForm.title.trim()) return
+async function createQuizOrSpeaking() {
+  if (!quizForm.title.trim()) return
   creatingQuiz.value = true
   try {
-    const made = await $fetch<{ id: string, title: string }>(`/api/course-lessons/${quizFor.value.id}/exercises`, {
-      method: 'POST',
-      body: { title: quizForm.title, exerciseType: quizForm.exerciseType, passingScore: c.value?.passingScore ?? 70 }
-    })
-    quizFor.value = null
-    await refresh()
-    studio.value = made
+    if (speakingForLesson.value) {
+      const made = await $fetch<{ id: string, title: string }>(`/api/course-lessons/${speakingForLesson.value.id}/exercises`, {
+        method: 'POST',
+        body: { title: quizForm.title.trim(), exerciseType: 'SPEAKING', passingScore: 70 }
+      })
+      quizTopicOpen.value = false
+      speakingForLesson.value = null
+      await refresh()
+      studio.value = made
+    } else {
+      const made = await $fetch<{ id: string, title: string, primaryExerciseId: string | null }>(`/api/courses/${id}/lessons`, {
+        method: 'POST',
+        body: {
+          itemType: 'QUIZ',
+          moduleId: quizTopicId.value,
+          title: quizForm.title.trim(),
+          passingScore: quizForm.passingScore,
+          questionLayout: quizForm.questionLayout
+        }
+      })
+      quizTopicOpen.value = false
+      await refresh()
+      if (made.primaryExerciseId) studio.value = { id: made.primaryExerciseId, title: made.title }
+    }
   } catch (e) {
     toast.add({ title: t('common.notSaved'), description: errorMessage(e), color: 'error' })
   } finally {
     creatingQuiz.value = false
   }
 }
+
+const previewPlayerUrl = computed(() => {
+  if (!c.value) return ''
+  const first = c.value.lessons[0]
+  return first ? `/courses/${c.value.slug}/${first.id}` : `/courses/${c.value.slug}`
+})
+const previewMenu = computed(() => [[
+  ...(c.value?.lessons.length ? [{ label: t('builder.previewPlayer'), icon: 'i-lucide-play-circle', to: previewPlayerUrl.value, target: '_blank' }] : []),
+  { label: t('builder.previewCoursePage'), icon: 'i-lucide-globe', to: `/courses/${c.value?.slug}`, target: '_blank' }
+]])
 </script>
 
 <template>
@@ -184,16 +247,21 @@ async function createQuiz() {
         variant="subtle"
         class="hidden sm:inline-flex"
       />
-      <UButton
-        :to="`/courses/${c.slug}`"
-        target="_blank"
-        icon="i-lucide-eye"
-        color="neutral"
-        variant="ghost"
-        :aria-label="t('builder.preview')"
+      <UDropdownMenu
+        :items="previewMenu"
+        :content="{ align: 'end' }"
       >
-        <span class="hidden sm:inline">{{ t('builder.preview') }}</span>
-      </UButton>
+        <UButton
+          icon="i-lucide-eye"
+          trailing-icon="i-lucide-chevron-down"
+          color="neutral"
+          variant="outline"
+          data-testid="course-preview-btn"
+          :aria-label="t('builder.preview')"
+        >
+          <span class="hidden sm:inline">{{ t('builder.preview') }}</span>
+        </UButton>
+      </UDropdownMenu>
       <UButton
         :label="c.published ? t('courses.unpublish') : t('courses.publish')"
         :icon="c.published ? 'i-lucide-eye-off' : 'i-lucide-rocket'"
@@ -235,9 +303,12 @@ async function createQuiz() {
         :lessons="c.lessons"
         @changed="refresh"
         @add-lesson="addLesson"
+        @add-quiz="addQuizToTopic"
+        @add-assignment="addAssignment"
         @edit-lesson="l => (editing = l)"
+        @edit-assignment="editAssignment"
         @edit-topic="editTopic"
-        @add-exercise="addQuiz"
+        @add-speaking="addSpeakingToLesson"
         @open-exercise="x => (studio = { id: x.id, title: x.title })"
       />
       <CourseBuilderSettings
@@ -273,6 +344,27 @@ async function createQuiz() {
           :default-module-id="newIn"
           @saved="onLessonSaved"
           @close="editing = null"
+        />
+      </template>
+    </USlideover>
+
+    <!-- An assignment, edited (and graded) beside the curriculum -->
+    <USlideover
+      v-model:open="assignmentPanelOpen"
+      :title="editingAssignment === 'new' ? t('assignment.add') : (editingAssignment?.title || t('assignment.edit'))"
+      :ui="{ content: 'sm:max-w-3xl w-full', body: 'p-4 sm:p-6' }"
+    >
+      <template #body>
+        <CourseAssignmentEditor
+          v-if="editingAssignment !== null"
+          :key="editingAssignment === 'new' ? `new-assign-${newAssignIn}` : `${editingAssignment.id}-${assignmentTab}`"
+          :course-id="id"
+          :assignment="editingAssignment === 'new' ? null : editingAssignment"
+          :modules="c.modules"
+          :default-module-id="newAssignIn"
+          :initial-tab="assignmentTab"
+          @saved="onAssignmentSaved"
+          @close="editingAssignment = null"
         />
       </template>
     </USlideover>
@@ -347,45 +439,56 @@ async function createQuiz() {
       </template>
     </UModal>
 
-    <!-- A new quiz on a lesson -->
+    <!-- New top-level Quiz (or Speaking widget on a lesson) -->
     <UModal
-      :open="!!quizFor"
-      :title="t('builder.newQuiz')"
-      :description="quizFor ? t('builder.newQuizIn', { lesson: quizFor.title }) : undefined"
-      @update:open="v => { if (!v) quizFor = null }"
+      v-model:open="quizTopicOpen"
+      :title="speakingForLesson ? t('speakingStudio.addWidget') : t('builder.newQuiz')"
+      :description="speakingForLesson ? t('builder.newQuizIn', { lesson: speakingForLesson.title }) : undefined"
     >
       <template #body>
         <form
           class="grid gap-4"
-          @submit.prevent="createQuiz"
+          @submit.prevent="createQuizOrSpeaking"
         >
-          <UFormField :label="t('builder.quizTitle')">
+          <UFormField :label="speakingForLesson ? t('speakingStudio.widgetTitle') : t('builder.quizTitle')">
             <UInput
               v-model="quizForm.title"
-              :placeholder="t('builder.quizTitlePlaceholder')"
+              :placeholder="speakingForLesson ? t('speakingStudio.widgetTitlePlaceholder') : t('builder.quizTitlePlaceholder')"
               class="w-full"
               autofocus
               data-testid="quiz-title"
             />
           </UFormField>
-          <UFormField :label="t('builder.quizKind')">
-            <URadioGroup
-              v-model="quizForm.exerciseType"
-              :items="quizTypes"
-              variant="card"
-              size="sm"
-            />
-          </UFormField>
+          <div
+            v-if="!speakingForLesson"
+            class="grid sm:grid-cols-2 gap-3"
+          >
+            <UFormField :label="t('xe.passScore')">
+              <UInputNumber
+                v-model="quizForm.passingScore"
+                :min="0"
+                :max="100"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('quizSettings.layoutLabel')">
+              <USelect
+                v-model="quizForm.questionLayout"
+                :items="QUIZ_LAYOUTS.map(v => ({ label: t(`quizSettings.layout.${v}`), value: v }))"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
           <div class="flex justify-end gap-2">
             <UButton
               :label="t('common.cancel')"
               color="neutral"
               variant="ghost"
-              @click="quizFor = null"
+              @click="quizTopicOpen = false"
             />
             <UButton
               type="submit"
-              :label="t('builder.createQuiz')"
+              :label="speakingForLesson ? t('common.create') : t('builder.createQuiz')"
               :loading="creatingQuiz"
               :disabled="!quizForm.title.trim()"
             />

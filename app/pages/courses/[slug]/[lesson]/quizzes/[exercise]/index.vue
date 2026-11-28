@@ -37,7 +37,9 @@ const exerciseId = computed(() => String(route.params.exercise))
 const lessonPath = computed(() => `/courses/${slug.value}/${lessonId.value}`)
 const resultPath = computed(() => `${lessonPath.value}/quizzes/${exerciseId.value}/result`)
 
-const { data: ex, status, error } = await useFetch<ExercisePagePayload>(() => `/api/course-exercises/${exerciseId.value}`)
+const { data: ex, status, error } = await useFetch<ExercisePagePayload>(() => `/api/course-exercises/${exerciseId.value}`, {
+  query: { preview: '1' }
+})
 
 if (error.value?.statusCode === 403) {
   const errData = (error.value as any)?.data?.data
@@ -65,10 +67,17 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
 })
 
 const answers = ref<Record<string, unknown>>({})
+const checkedGrades = ref<Record<string, LmsQuestionGrade>>({})
+const checkingId = ref<string | null>(null)
+const currentIdx = ref(0)
 const submitting = ref(false)
 const startedAt = ref(Date.now())
 const secondsLeft = ref<number | null>(null)
 let timer: ReturnType<typeof setInterval> | null = null
+
+const isSingleLayout = computed(() => (ex.value?.questionLayout ?? 'FULL_PAGE') === 'SINGLE_QUESTION')
+const showCheckBtn = computed(() => !!ex.value?.allowCheckButton || ex.value?.answerShowing === 'IMMEDIATE')
+const currentQuestion = computed(() => ex.value?.questions[currentIdx.value] ?? null)
 
 const canSubmit = computed(() => {
   if (!ex.value) return false
@@ -119,6 +128,8 @@ function startTimer() {
 
 watch(exerciseId, () => {
   answers.value = {}
+  checkedGrades.value = {}
+  currentIdx.value = 0
   startTimer()
 })
 
@@ -126,6 +137,22 @@ onMounted(() => startTimer())
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })
+
+async function checkQuestion(q: LmsQuestionDto) {
+  if (!ex.value || checkingId.value) return
+  checkingId.value = q.id
+  try {
+    const res = await $fetch<{ grade: LmsQuestionGrade }>(`/api/course-exercises/${ex.value.id}/check-question`, {
+      method: 'POST',
+      body: { questionId: q.id, answer: answers.value[q.id] }
+    })
+    checkedGrades.value = { ...checkedGrades.value, [q.id]: res.grade }
+  } catch (e) {
+    toast.add({ title: t('quiz.notSent'), description: errorMessage(e), color: 'error' })
+  } finally {
+    checkingId.value = null
+  }
+}
 
 async function submit() {
   if (!ex.value || submitting.value || !canSubmit.value) return
@@ -137,6 +164,7 @@ async function submit() {
       {
         method: 'POST',
         body: {
+          questionIds: ex.value.questions.map(q => q.id),
           answers: answers.value,
           durationSeconds: Math.round((Date.now() - startedAt.value) / 1000)
         }
@@ -311,56 +339,142 @@ async function submit() {
           }]"
         />
 
-        <!-- Questions List -->
-        <UPageList
-          v-if="ex.questions.length"
-          class="gap-4"
-        >
-          <LmsQuestionPlayer
-            v-for="(q, idx) in ex.questions"
-            :key="q.id"
-            v-model="answers[q.id]"
-            :question="q"
-            :index="idx"
-            :disabled="!canSubmit || submitting"
-          />
-        </UPageList>
+        <!-- Questions: Single Question Layout -->
+        <template v-if="ex.questions.length && isSingleLayout">
+          <div class="flex flex-wrap gap-1.5">
+            <UButton
+              v-for="(q, idx) in ex.questions"
+              :key="q.id"
+              :label="String(idx + 1)"
+              size="xs"
+              square
+              :color="idx === currentIdx ? 'primary' : checkedGrades[q.id] ? (checkedGrades[q.id]!.isCorrect ? 'success' : 'error') : 'neutral'"
+              :variant="idx === currentIdx ? 'solid' : checkedGrades[q.id] ? 'soft' : isAnswered(answers[q.id]) ? 'subtle' : 'outline'"
+              @click="currentIdx = idx"
+            />
+          </div>
+
+          <div
+            v-if="currentQuestion"
+            class="flex flex-col gap-3"
+          >
+            <LmsQuestionPlayer
+              :key="currentQuestion.id"
+              v-model="answers[currentQuestion.id]"
+              :question="currentQuestion"
+              :index="currentIdx"
+              :grade="checkedGrades[currentQuestion.id] ?? null"
+              :disabled="!canSubmit || submitting || !!checkedGrades[currentQuestion.id]"
+            />
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <UButton
+                :label="t('courses.prev')"
+                icon="i-lucide-arrow-left"
+                color="neutral"
+                variant="outline"
+                :disabled="currentIdx === 0"
+                @click="currentIdx = Math.max(0, currentIdx - 1)"
+              />
+              <div class="flex items-center gap-2">
+                <UButton
+                  v-if="canSubmit && showCheckBtn && !checkedGrades[currentQuestion.id]"
+                  :label="t('quizSettings.checkBtn')"
+                  icon="i-lucide-check-circle"
+                  color="info"
+                  variant="soft"
+                  :loading="checkingId === currentQuestion.id"
+                  :disabled="!isAnswered(answers[currentQuestion.id])"
+                  @click="checkQuestion(currentQuestion)"
+                />
+                <UButton
+                  v-if="currentIdx < ex.questions.length - 1"
+                  :label="t('courses.next')"
+                  trailing-icon="i-lucide-arrow-right"
+                  @click="currentIdx++"
+                />
+                <UButton
+                  v-else-if="canSubmit"
+                  :label="t('quiz.submit')"
+                  icon="i-lucide-check-check"
+                  :loading="submitting"
+                  data-testid="quiz-submit"
+                  @click="submit"
+                />
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Questions: Full Page Layout -->
+        <template v-else-if="ex.questions.length">
+          <UPageList class="gap-4">
+            <div
+              v-for="(q, idx) in ex.questions"
+              :key="q.id"
+              class="flex flex-col gap-2"
+            >
+              <LmsQuestionPlayer
+                v-model="answers[q.id]"
+                :question="q"
+                :index="idx"
+                :grade="checkedGrades[q.id] ?? null"
+                :disabled="!canSubmit || submitting || !!checkedGrades[q.id]"
+              />
+              <div
+                v-if="canSubmit && showCheckBtn && !checkedGrades[q.id]"
+                class="flex justify-end"
+              >
+                <UButton
+                  :label="t('quizSettings.checkBtn')"
+                  icon="i-lucide-check-circle"
+                  color="info"
+                  variant="soft"
+                  size="xs"
+                  :loading="checkingId === q.id"
+                  :disabled="!isAnswered(answers[q.id])"
+                  @click="checkQuestion(q)"
+                />
+              </div>
+            </div>
+          </UPageList>
+
+          <!-- Submit Footer -->
+          <template v-if="canSubmit">
+            <USeparator />
+            <UPageList class="flex-row flex-wrap items-center justify-between gap-2">
+              <UBadge
+                :label="t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length })"
+                icon="i-lucide-check-circle-2"
+                :color="answeredCount === ex.questions.length ? 'success' : 'neutral'"
+                variant="subtle"
+                size="md"
+              />
+              <UPageList class="flex-row flex-wrap items-center gap-2 ms-auto">
+                <UButton
+                  :to="lessonPath"
+                  :label="t('quiz.backToLesson')"
+                  icon="i-lucide-arrow-left"
+                  color="neutral"
+                  variant="ghost"
+                />
+                <UButton
+                  :label="t('quiz.submit')"
+                  icon="i-lucide-check-check"
+                  :loading="submitting"
+                  data-testid="quiz-submit"
+                  @click="submit"
+                />
+              </UPageList>
+            </UPageList>
+          </template>
+        </template>
         <UEmpty
           v-else
           icon="i-lucide-help-circle"
           :title="t('quiz.noQuestions')"
           :actions="[{ label: t('quiz.backToLesson'), icon: 'i-lucide-arrow-left', to: lessonPath, color: 'neutral', variant: 'outline' }]"
         />
-
-        <!-- Submit Footer -->
-        <template v-if="ex.questions.length && canSubmit">
-          <USeparator />
-          <UPageList class="flex-row flex-wrap items-center justify-between gap-2">
-            <UBadge
-              :label="t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length })"
-              icon="i-lucide-check-circle-2"
-              :color="answeredCount === ex.questions.length ? 'success' : 'neutral'"
-              variant="subtle"
-              size="md"
-            />
-            <UPageList class="flex-row flex-wrap items-center gap-2 ms-auto">
-              <UButton
-                :to="lessonPath"
-                :label="t('quiz.backToLesson')"
-                icon="i-lucide-arrow-left"
-                color="neutral"
-                variant="ghost"
-              />
-              <UButton
-                :label="t('quiz.submit')"
-                icon="i-lucide-check-check"
-                :loading="submitting"
-                data-testid="quiz-submit"
-                @click="submit"
-              />
-            </UPageList>
-          </UPageList>
-        </template>
       </template>
     </UContainer>
   </AppPage>

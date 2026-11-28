@@ -1,6 +1,6 @@
-// A new lesson at the end of the course: { title, body?, videoUrl?, task?, files? }.
+// A new curriculum item (LESSON | QUIZ | ASSIGNMENT) in the course.
 export default defineEventHandler(async (event) => {
   const { course } = await requireCourseTeacher(event, String(getRouterParam(event, 'id')))
-  const l = await addLesson(course, (await readBody(event)) ?? {})
-  return { id: l.id }
+  const created = await addLesson(course, (await readBody(event)) ?? {})
+  return { id: created.id, itemType: created.itemType, title: created.title, primaryExerciseId: created.primaryExerciseId }
 })

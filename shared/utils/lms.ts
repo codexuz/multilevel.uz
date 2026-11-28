@@ -6,6 +6,66 @@
 export const DRIP_MODES = ['ALWAYS_OPEN', 'DATE_RANGE', 'SEQUENTIAL'] as const
 export type DripMode = (typeof DRIP_MODES)[number]
 
+/** Top-level curriculum item inside a course topic (Tutor LMS model). */
+export const COURSE_ITEM_TYPES = ['LESSON', 'QUIZ', 'ASSIGNMENT'] as const
+export type CourseItemType = (typeof COURSE_ITEM_TYPES)[number]
+
+export const QUIZ_QUESTION_ORDERS = ['FIXED', 'RANDOM', 'ASCENDING', 'DESCENDING'] as const
+export type QuizQuestionOrder = (typeof QUIZ_QUESTION_ORDERS)[number]
+
+export const QUIZ_LAYOUTS = ['FULL_PAGE', 'SINGLE_QUESTION'] as const
+export type QuizLayout = (typeof QUIZ_LAYOUTS)[number]
+
+export const QUIZ_ANSWER_SHOWING = ['AFTER_SUBMIT', 'IMMEDIATE', 'AFTER_PASS', 'AFTER_MAX_ATTEMPTS', 'NEVER'] as const
+export type QuizAnswerShowing = (typeof QUIZ_ANSWER_SHOWING)[number]
+
+export interface AssignmentConfig {
+  deadline: string | null
+  totalPoints: number
+  passPoints: number
+  maxFileSizeMb: number
+  maxFiles: number
+  /** null = unlimited resubmissions; 0 = single submission only (no resubmission); N = N extra resubmissions. */
+  maxResubmissions: number | null
+  allowLate: boolean
+  requiredForCompletion: boolean
+}
+
+export const DEFAULT_ASSIGNMENT_CONFIG: AssignmentConfig = {
+  deadline: null,
+  totalPoints: 10,
+  passPoints: 7,
+  maxFileSizeMb: 10,
+  maxFiles: 3,
+  maxResubmissions: 1,
+  allowLate: false,
+  requiredForCompletion: true
+}
+
+export interface AssignmentAttachment {
+  name: string
+  url: string
+  size: number | null
+}
+
+export interface AssignmentSubmissionDto {
+  id: string
+  lessonId: string
+  userId: string
+  studentName?: string
+  studentAvatarUrl?: string | null
+  attemptNumber: number
+  content: string | null
+  attachments: AssignmentAttachment[]
+  status: 'SUBMITTED' | 'GRADED' | 'REVISION_REQUESTED'
+  score: number | null
+  passed: boolean
+  feedback: string | null
+  isLate: boolean
+  gradedAt: string | null
+  submittedAt: string
+}
+
 export const EXERCISE_TYPES = ['PRACTICE', 'QUIZ', 'HOMEWORK', 'SPEAKING'] as const
 export type ExerciseType = (typeof EXERCISE_TYPES)[number]
 
@@ -273,6 +333,11 @@ export interface LmsExerciseDto {
   timeLimitSeconds: number | null
   maxAttempts: number | null
   shuffleQuestions: boolean
+  questionOrder?: QuizQuestionOrder
+  maxQuestions?: number | null
+  questionLayout?: QuizLayout
+  allowCheckButton?: boolean
+  answerShowing?: QuizAnswerShowing
   showFeedback: 'IMMEDIATE' | 'AFTER_SUBMIT'
   requiredForCompletion: boolean
   questionCount?: number

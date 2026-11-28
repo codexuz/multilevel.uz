@@ -23,16 +23,19 @@ const props = defineProps<{ courseId: string, topics: Topic[], lessons: Editable
 const emit = defineEmits<{
   'changed': []
   'add-lesson': [topicId: string | null]
+  'add-quiz': [topicId: string | null]
+  'add-assignment': [topicId: string | null]
   'edit-lesson': [lesson: EditableLesson]
+  'edit-assignment': [assignment: EditableLesson, tab?: 'settings' | 'submissions']
   'edit-topic': [topic: Topic]
-  'add-exercise': [lesson: EditableLesson]
+  'add-speaking': [lesson: EditableLesson]
   'open-exercise': [exercise: Exercise]
 }>()
 const { t } = useI18n()
 const toast = useToast()
 const { confirm } = useDialogs()
 
-// ---- the layout: topics in order, each with its lessons' ids (null: lessons outside a topic) ----
+// ---- the layout: topics in order, each with its items' ids (null: items outside a topic) ----
 interface Group { id: string | null, lessons: string[] }
 const layoutOf = (): Group[] => {
   const groups: Group[] = props.topics.map(m => ({ id: m.id, lessons: props.lessons.filter(l => l.moduleId === m.id).map(l => l.id) }))
@@ -47,10 +50,12 @@ watch(() => [props.topics, props.lessons], () => (layout.value = layoutOf()))
 const lessonById = computed(() => new Map(props.lessons.map(l => [l.id, l])))
 const topicById = computed(() => new Map(props.topics.map(m => [m.id, m])))
 const minutesOf = (ids: string[]) => ids.reduce((n, id) => n + (lessonById.value.get(id)?.durationMinutes ?? 0), 0)
+const itemTypeOf = (l: EditableLesson): CourseItemType => (l.itemType || 'LESSON')
 const totals = computed(() => ({
   topics: props.topics.length,
-  lessons: props.lessons.length,
-  quizzes: props.lessons.reduce((n, l) => n + (l.exercises?.length ?? 0), 0),
+  lessons: props.lessons.filter(l => itemTypeOf(l) === 'LESSON').length,
+  quizzes: props.lessons.filter(l => itemTypeOf(l) === 'QUIZ').length,
+  assignments: props.lessons.filter(l => itemTypeOf(l) === 'ASSIGNMENT').length,
   minutes: minutesOf(props.lessons.map(l => l.id))
 }))
 const duration = (min: number) => (min >= 60 ? t('builder.hoursMinutes', { h: Math.floor(min / 60), m: min % 60 }) : t('builder.minutes', { n: min }))
@@ -259,12 +264,32 @@ function topicMenu(g: Group, index: number): DropdownMenuItem[][] {
     [{ label: t('builder.deleteTopic'), icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteTopic(m) }]
   ]
 }
+function openItem(l: EditableLesson) {
+  const kind = itemTypeOf(l)
+  if (kind === 'QUIZ') {
+    const primary = l.exercises?.[0]
+    if (primary) return emit('open-exercise', primary)
+  }
+  if (kind === 'ASSIGNMENT') return emit('edit-assignment', l, 'settings')
+  return emit('edit-lesson', l)
+}
+
 function lessonMenu(g: Group, l: EditableLesson, index: number): DropdownMenuItem[][] {
+  const kind = itemTypeOf(l)
   const others = layout.value.filter(x => x.id !== g.id)
   return [
     [
-      { label: t('builder.editLesson'), icon: 'i-lucide-pencil', onSelect: () => emit('edit-lesson', l) },
-      { label: t('builder.addQuiz'), icon: 'i-lucide-list-checks', onSelect: () => emit('add-exercise', l) },
+      {
+        label: kind === 'QUIZ' ? t('builder.editQuiz') : kind === 'ASSIGNMENT' ? t('assignment.edit') : t('builder.editLesson'),
+        icon: 'i-lucide-pencil',
+        onSelect: () => openItem(l)
+      },
+      ...(kind === 'ASSIGNMENT'
+        ? [{ label: t('assignment.gradeSubmissions'), icon: 'i-lucide-inbox', onSelect: () => emit('edit-assignment', l, 'submissions') }]
+        : []),
+      ...(kind === 'LESSON'
+        ? [{ label: t('speakingStudio.addWidget'), icon: 'i-lucide-mic', onSelect: () => emit('add-speaking', l) }]
+        : []),
       { label: t('builder.moveUp'), icon: 'i-lucide-arrow-up', disabled: index === 0, onSelect: () => moveLesson(l.id, g.id, index - 1) },
       { label: t('builder.moveDown'), icon: 'i-lucide-arrow-down', disabled: index === g.lessons.length - 1, onSelect: () => moveLesson(l.id, g.id, index + 2) },
       ...(others.length
@@ -275,14 +300,14 @@ function lessonMenu(g: Group, l: EditableLesson, index: number): DropdownMenuIte
           }]
         : [])
     ],
-    [{ label: t('builder.deleteLesson'), icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteLesson(l) }]
+    [{ label: t('builder.delete'), icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteLesson(l) }]
   ]
 }
 
-/** A quiz's menu: up, down, to another lesson (by topic), delete. */
+/** An embedded speaking/legacy exercise's menu: up, down, to another lesson, delete. */
 function quizMenu(l: EditableLesson, x: Exercise, index: number): DropdownMenuItem[][] {
   const count = l.exercises?.length ?? 0
-  const lessonsOf = (g: Group) => g.lessons.filter(id => id !== l.id).map(id => ({ label: lessonById.value.get(id)?.title ?? '', icon: 'i-lucide-file-text', onSelect: () => moveQuiz(x.id, id, lessonById.value.get(id)?.exercises?.length ?? 0) }))
+  const lessonsOf = (g: Group) => g.lessons.filter(id => id !== l.id && itemTypeOf(lessonById.value.get(id)!) === 'LESSON').map(id => ({ label: lessonById.value.get(id)?.title ?? '', icon: 'i-lucide-file-text', onSelect: () => moveQuiz(x.id, id, lessonById.value.get(id)?.exercises?.length ?? 0) }))
   const groups = layout.value.map(g => ({ g, items: lessonsOf(g) })).filter(x => x.items.length)
   const targets = groups.length === 1
     ? groups[0]!.items
@@ -306,7 +331,18 @@ const contentIcons = (l: EditableLesson) => [
   l.files.length && { icon: 'i-lucide-paperclip', label: t('courses.files') },
   l.live?.status === 'SCHEDULED' && { icon: 'i-lucide-video', label: t('courses.liveTitle') }
 ].filter(Boolean) as { icon: string, label: string }[]
-const lessonIcon = (l: EditableLesson) => (l.videoUrl ? 'i-lucide-circle-play' : l.audioUrl ? 'i-lucide-audio-lines' : l.live?.status === 'SCHEDULED' ? 'i-lucide-video' : 'i-lucide-file-text')
+const lessonIcon = (l: EditableLesson) => {
+  const kind = itemTypeOf(l)
+  if (kind === 'QUIZ') return 'i-lucide-list-checks'
+  if (kind === 'ASSIGNMENT') return 'i-lucide-clipboard-pen'
+  return l.videoUrl ? 'i-lucide-circle-play' : l.audioUrl ? 'i-lucide-audio-lines' : l.live?.status === 'SCHEDULED' ? 'i-lucide-video' : 'i-lucide-book-open'
+}
+const itemIconBg = (l: EditableLesson) => {
+  const kind = itemTypeOf(l)
+  if (kind === 'QUIZ') return 'bg-primary/10 text-primary'
+  if (kind === 'ASSIGNMENT') return 'bg-warning/15 text-warning'
+  return 'bg-elevated text-toned'
+}
 const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
 </script>
 
@@ -317,7 +353,12 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
   >
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p class="text-sm text-muted tabular-nums">
-        {{ [t('builder.topicCount', { n: totals.topics }, totals.topics), t('courses.lessons', { n: totals.lessons }, totals.lessons), t('builder.quizCount', { n: totals.quizzes }, totals.quizzes)].join(' · ') }}<template v-if="totals.minutes">
+        {{ [
+          t('builder.topicCount', { n: totals.topics }, totals.topics),
+          t('courses.lessons', { n: totals.lessons }, totals.lessons),
+          t('builder.quizCount', { n: totals.quizzes }, totals.quizzes),
+          t('assignment.count', { n: totals.assignments }, totals.assignments)
+        ].join(' · ') }}<template v-if="totals.minutes">
           · {{ duration(totals.minutes) }}
         </template>
       </p>
@@ -344,7 +385,10 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
       icon="i-lucide-layers"
       :title="t('builder.emptyTitle')"
       :description="t('builder.emptyText')"
-      :actions="[{ label: t('builder.addTopic'), icon: 'i-lucide-plus', onClick: () => { adding = true } }, { label: t('courses.addLesson'), icon: 'i-lucide-file-plus', color: 'neutral', variant: 'outline', onClick: () => emit('add-lesson', null) }]"
+      :actions="[
+        { label: t('builder.addTopic'), icon: 'i-lucide-plus', onClick: () => { adding = true } },
+        { label: t('courses.addLesson'), icon: 'i-lucide-book-open', color: 'neutral', variant: 'outline', onClick: () => emit('add-lesson', null) }
+      ]"
       variant="outline"
     />
 
@@ -392,7 +436,7 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
           <span class="min-w-0">
             <span class="block text-xs text-muted">
               {{ g.id ? t('builder.topicN', { n: topicNumber(g) }) : t('builder.outsideTopics') }}
-              · {{ t('courses.lessons', { n: g.lessons.length }, g.lessons.length) }}<template v-if="minutesOf(g.lessons)"> · {{ duration(minutesOf(g.lessons)) }}</template>
+              · {{ t('builder.itemsCount', { n: g.lessons.length }, g.lessons.length) }}<template v-if="minutesOf(g.lessons)"> · {{ duration(minutesOf(g.lessons)) }}</template>
             </span>
             <span class="block font-semibold text-highlighted truncate">
               {{ g.id ? topicById.get(g.id)?.title : t('builder.outsideTopicsTitle') }}
@@ -406,15 +450,6 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
           color="neutral"
           variant="subtle"
           class="hidden sm:inline-flex"
-        />
-        <UButton
-          :label="t('builder.lesson')"
-          icon="i-lucide-plus"
-          size="sm"
-          color="neutral"
-          variant="ghost"
-          class="hidden sm:inline-flex"
-          @click="emit('add-lesson', g.id)"
         />
         <UDropdownMenu
           v-if="g.id"
@@ -457,7 +492,7 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
               class="group flex items-center gap-2 rounded-lg px-1.5 sm:px-2 py-2 hover:bg-elevated/60"
               :class="[drag?.kind === 'lesson' && drag.id === id ? 'opacity-40' : '', isQuizDropInto(id) ? 'ring-2 ring-primary bg-primary/5' : '']"
               data-testid="builder-lesson"
-              @dragover="overLessonForQuiz($event, id)"
+              @dragover="itemTypeOf(lessonById.get(id)!) === 'LESSON' ? overLessonForQuiz($event, id) : undefined"
             >
               <span
                 class="hidden sm:grid place-items-center size-6 rounded text-dimmed opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing"
@@ -471,7 +506,10 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
                   class="size-4"
                 />
               </span>
-              <span class="grid place-items-center size-8 rounded-lg bg-elevated text-toned shrink-0">
+              <span
+                class="grid place-items-center size-8 rounded-lg shrink-0"
+                :class="itemIconBg(lessonById.get(id)!)"
+              >
                 <UIcon
                   :name="lessonIcon(lessonById.get(id)!)"
                   class="size-4"
@@ -480,10 +518,47 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
               <button
                 type="button"
                 class="flex-1 min-w-0 text-start cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-primary"
-                @click="emit('edit-lesson', lessonById.get(id)!)"
+                @click="openItem(lessonById.get(id)!)"
               >
-                <span class="block font-medium text-highlighted truncate group-hover:text-primary">{{ lessonById.get(id)!.title }}</span>
-                <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                <span class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-medium text-highlighted truncate group-hover:text-primary">{{ lessonById.get(id)!.title }}</span>
+                  <UBadge
+                    v-if="itemTypeOf(lessonById.get(id)!) === 'QUIZ'"
+                    :label="t('builder.quiz')"
+                    color="primary"
+                    variant="subtle"
+                    size="xs"
+                  />
+                  <UBadge
+                    v-else-if="itemTypeOf(lessonById.get(id)!) === 'ASSIGNMENT'"
+                    :label="t('assignment.label')"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                  />
+                </span>
+                <!-- Metadata line by item type -->
+                <span
+                  v-if="itemTypeOf(lessonById.get(id)!) === 'QUIZ'"
+                  class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted"
+                >
+                  <span>{{ t('builder.questions', { n: lessonById.get(id)!.exercises?.[0]?.questionCount ?? 0 }, lessonById.get(id)!.exercises?.[0]?.questionCount ?? 0) }}</span>
+                  <span v-if="lessonById.get(id)!.exercises?.[0]?.maxQuestions">· {{ t('quizSettings.maxShort', { n: lessonById.get(id)!.exercises![0]!.maxQuestions }) }}</span>
+                  <span>· {{ t('quiz.passMark', { n: lessonById.get(id)!.exercises?.[0]?.passingScore ?? 70 }) }}</span>
+                  <span v-if="lessonById.get(id)!.exercises?.[0]?.questionLayout === 'SINGLE_QUESTION'">· {{ t('quizSettings.layout.SINGLE_QUESTION') }}</span>
+                </span>
+                <span
+                  v-else-if="itemTypeOf(lessonById.get(id)!) === 'ASSIGNMENT'"
+                  class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted"
+                >
+                  <span>{{ lessonById.get(id)!.assignmentConfig?.totalPoints ?? 10 }} {{ t('assignment.pts') }} ({{ t('assignment.passAt', { n: lessonById.get(id)!.assignmentConfig?.passPoints ?? 7 }) }})</span>
+                  <span v-if="lessonById.get(id)!.assignmentConfig?.deadline">· {{ t('assignment.due') }} {{ localeDate(lessonById.get(id)!.assignmentConfig!.deadline!, intlLocale(), { day: 'numeric', month: 'short' }) }}</span>
+                  <span v-if="lessonById.get(id)!.files.length">· {{ lessonById.get(id)!.files.length }} {{ t('courses.files').toLowerCase() }}</span>
+                </span>
+                <span
+                  v-else
+                  class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted"
+                >
                   <UIcon
                     v-for="c in contentIcons(lessonById.get(id)!)"
                     :key="c.icon"
@@ -496,14 +571,26 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
                   <span v-if="!contentIcons(lessonById.get(id)!).length && !lessonById.get(id)!.exercises?.length">{{ t('builder.emptyLesson') }}</span>
                 </span>
               </button>
+
+              <!-- Quick actions per item type -->
               <UButton
-                :label="t('builder.quiz')"
-                icon="i-lucide-plus"
+                v-if="itemTypeOf(lessonById.get(id)!) === 'ASSIGNMENT' && (lessonById.get(id)!.submissionCount ?? 0) > 0"
+                :label="lessonById.get(id)!.pendingSubmissionCount ? `${lessonById.get(id)!.pendingSubmissionCount} ${t('assignment.toGrade')}` : `${lessonById.get(id)!.submissionCount}`"
+                icon="i-lucide-inbox"
+                size="xs"
+                :color="lessonById.get(id)!.pendingSubmissionCount ? 'warning' : 'neutral'"
+                variant="soft"
+                @click="emit('edit-assignment', lessonById.get(id)!, 'submissions')"
+              />
+              <UButton
+                v-if="itemTypeOf(lessonById.get(id)!) === 'LESSON'"
+                :label="t('speakingStudio.widgetShort')"
+                icon="i-lucide-mic"
                 size="xs"
                 color="neutral"
                 variant="ghost"
                 class="hidden md:inline-flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                @click="emit('add-exercise', lessonById.get(id)!)"
+                @click="emit('add-speaking', lessonById.get(id)!)"
               />
               <UDropdownMenu
                 :items="lessonMenu(g, lessonById.get(id)!, li)"
@@ -519,8 +606,9 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
               </UDropdownMenu>
             </div>
 
+            <!-- Embedded Speaking widgets (and any legacy lesson exercises) inside LESSON items -->
             <ul
-              v-if="lessonById.get(id)?.exercises?.length"
+              v-if="itemTypeOf(lessonById.get(id)!) === 'LESSON' && lessonById.get(id)?.exercises?.length"
               class="ms-11 sm:ms-[4.25rem] mb-1 flex flex-col border-s border-default ps-2"
             >
               <li
@@ -589,27 +677,44 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
           </li>
         </ol>
 
+        <!-- Tutor LMS-style Topic Footer: + Lesson | + Quiz | + Assignment -->
         <div
-          class="relative mt-1"
+          class="relative mt-2 pt-2 border-t border-default/60"
           @dragover="overGroupEnd($event, g)"
         >
           <div
             v-if="isDropAt(g, g.lessons.length) && g.lessons.length"
             class="absolute inset-x-2 -top-px h-0.5 rounded-full bg-primary"
           />
-          <button
-            type="button"
-            class="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-sm transition-colors cursor-pointer"
-            :class="isDropAt(g, g.lessons.length) && !g.lessons.length ? 'border-primary bg-primary/5 text-primary' : 'border-accented text-muted hover:text-highlighted hover:border-(--ui-text-dimmed)'"
-            data-testid="topic-add-lesson"
-            @click="emit('add-lesson', g.id)"
-          >
-            <UIcon
-              name="i-lucide-plus"
-              class="size-4"
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              :label="t('builder.lesson')"
+              icon="i-lucide-book-open"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              data-testid="topic-add-lesson"
+              @click="emit('add-lesson', g.id)"
             />
-            {{ g.lessons.length ? t('courses.addLesson') : t('builder.firstLesson') }}
-          </button>
+            <UButton
+              :label="t('builder.quiz')"
+              icon="i-lucide-list-checks"
+              size="sm"
+              color="primary"
+              variant="soft"
+              data-testid="topic-add-quiz"
+              @click="emit('add-quiz', g.id)"
+            />
+            <UButton
+              :label="t('assignment.label')"
+              icon="i-lucide-clipboard-pen"
+              size="sm"
+              color="warning"
+              variant="soft"
+              data-testid="topic-add-assignment"
+              @click="emit('add-assignment', g.id)"
+            />
+          </div>
         </div>
       </div>
     </section>
