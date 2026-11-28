@@ -93,8 +93,8 @@ const pageIds = computed(() => ((data.value?.items ?? []) as { id: string }[]).m
 const allPicked = computed(() => pageIds.value.length > 0 && pageIds.value.every(id => picked.value.includes(id)))
 const togglePick = (id: string, on: boolean) => (picked.value = on ? [...new Set([...picked.value, id])] : picked.value.filter(x => x !== id))
 const bulkBusy = ref(false)
-const BULK_DONE: Record<string, string> = { PUBLISH: 'published', DRAFT: 'moved to draft', ARCHIVE: 'archived', DELETE: 'deleted', FREE: 'made free', PREMIUM: 'made Premium' }
-async function bulk(action: 'PUBLISH' | 'DRAFT' | 'ARCHIVE' | 'DELETE' | 'FREE' | 'PREMIUM') {
+const BULK_DONE: Record<string, string> = { PUBLISH: 'published', DRAFT: 'moved to draft', ARCHIVE: 'archived', DELETE: 'deleted', FREE: 'made free', PREMIUM: 'made Premium', PIN: 'pinned', UNPIN: 'unpinned' }
+async function bulk(action: 'PUBLISH' | 'DRAFT' | 'ARCHIVE' | 'DELETE' | 'FREE' | 'PREMIUM' | 'PIN' | 'UNPIN') {
   const n = picked.value.length
   if (!n) return
   if (action === 'DELETE' && !await confirm({ title: `Delete ${n} test${n === 1 ? '' : 's'}?`, description: 'A test somebody sat stays (archive it instead). This cannot be undone.', confirmLabel: 'Delete', color: 'error' })) return
@@ -112,6 +112,22 @@ async function bulk(action: 'PUBLISH' | 'DRAFT' | 'ARCHIVE' | 'DELETE' | 'FREE' 
     toast.add({ title: 'Not done', description: errorMessage(e), color: 'error' })
   } finally {
     bulkBusy.value = false
+  }
+}
+
+const pinningId = ref<string | null>(null)
+async function togglePin(item: TestSummary) {
+  if (pinningId.value) return
+  const next = !item.pinnedAt
+  pinningId.value = item.id
+  try {
+    await libraryAPI.updateTest(item.id, { pinned: next })
+    toast.add({ title: next ? t('builder.pinned') : t('builder.unpinned'), color: 'success' })
+    await refresh()
+  } catch (e) {
+    toast.add({ title: 'Not saved', description: errorMessage(e), color: 'error' })
+  } finally {
+    pinningId.value = null
   }
 }
 
@@ -415,6 +431,22 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
               @click="bulk('ARCHIVE')"
             />
             <UDropdownMenu
+              :items="[[
+                { label: t('builder.pin'), icon: 'i-lucide-pin', onSelect: () => bulk('PIN') },
+                { label: t('builder.unpin'), icon: 'i-lucide-pin-off', onSelect: () => bulk('UNPIN') }
+              ]]"
+            >
+              <UButton
+                :label="t('builder.pin')"
+                icon="i-lucide-pin"
+                trailing-icon="i-lucide-chevron-down"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :loading="bulkBusy"
+              />
+            </UDropdownMenu>
+            <UDropdownMenu
               v-if="isAdmin"
               :items="[[
                 { label: 'Make free', icon: 'i-lucide-gift', onSelect: () => bulk('FREE') },
@@ -545,6 +577,19 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
               @click.stop
               @update:model-value="v => togglePick(item.id, !!v)"
             />
+            <UTooltip :text="item.pinnedAt ? t('builder.unpin') : t('builder.pin')">
+              <UButton
+                icon="i-lucide-pin"
+                :color="item.pinnedAt ? 'warning' : 'neutral'"
+                :variant="item.pinnedAt ? 'soft' : 'ghost'"
+                size="xs"
+                square
+                :loading="pinningId === item.id"
+                :aria-label="item.pinnedAt ? t('builder.unpin') : t('builder.pin')"
+                data-testid="pin-test-btn"
+                @click.stop="togglePin(item)"
+              />
+            </UTooltip>
             <div class="min-w-0 flex-1">
               <p class="font-medium text-highlighted truncate">
                 {{ item.title }}
@@ -557,6 +602,15 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
               </p>
             </div>
             <span class="text-xs text-muted tabular-nums max-sm:hidden">{{ item.attempts ?? 0 }} attempts</span>
+            <UBadge
+              v-if="item.pinnedAt"
+              :label="t('tests.pinned')"
+              icon="i-lucide-pin"
+              color="warning"
+              variant="soft"
+              class="max-sm:hidden"
+              data-testid="pinned-test-badge"
+            />
             <UBadge
               v-if="item.missingMapImages"
               :label="item.missingMapImages > 1 ? t('builder.noMapImageCount', { n: item.missingMapImages }) : t('builder.noMapImage')"

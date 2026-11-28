@@ -1,13 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { tests } from '../../../database/schema'
 
-const ACTIONS = ['PUBLISH', 'DRAFT', 'ARCHIVE', 'DELETE', 'FREE', 'PREMIUM'] as const
+const ACTIONS = ['PUBLISH', 'DRAFT', 'ARCHIVE', 'DELETE', 'FREE', 'PREMIUM', 'PIN', 'UNPIN'] as const
 type Action = (typeof ACTIONS)[number]
 
 /**
  * One action on many tests: publish (each only if it is ready), back to draft, archive, delete (each
- * only if nobody sat it), or make free or Premium. Each test is done on its own; those that cannot be
- * are named with why, and the rest still go through.
+ * only if nobody sat it), pin/unpin, or make free or Premium. Each test is done on its own; those that
+ * cannot be are named with why, and the rest still go through.
  */
 export default defineEventHandler(async (event) => {
   const user = await requireTeacher(event)
@@ -32,6 +32,8 @@ export default defineEventHandler(async (event) => {
       else if (action === 'DRAFT') await setStatus(id, 'DRAFT')
       else if (action === 'ARCHIVE') await setStatus(id, 'ARCHIVED')
       else if (action === 'DELETE') await deleteTest(id)
+      else if (action === 'PIN') await db.update(tests).set({ pinnedAt: new Date(), updatedAt: new Date() }).where(eq(tests.id, id))
+      else if (action === 'UNPIN') await db.update(tests).set({ pinnedAt: null, updatedAt: new Date() }).where(eq(tests.id, id))
       else await db.update(tests).set({ access: action, updatedAt: new Date() }).where(eq(tests.id, id))
       done++
     } catch (e: any) {

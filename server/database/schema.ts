@@ -100,12 +100,15 @@ export const tests = pgTable('tests', {
   teacherId: uuid('teacher_id').references(() => users.id, { onDelete: 'cascade' }),
   createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   publishedAt: timestamp('published_at', { withTimezone: true }),
+  /** Non-null when pinned; pinned tests are shown first (most recently pinned at the top). */
+  pinnedAt: timestamp('pinned_at', { withTimezone: true }),
   createdAt: created(),
   updatedAt: updated()
 }, t => [
   index('tests_status_idx').on(t.status),
   index('tests_teacher_idx').on(t.teacherId),
-  index('tests_visibility_status_idx').on(t.visibility, t.status)
+  index('tests_visibility_status_idx').on(t.visibility, t.status),
+  index('tests_pinned_idx').on(t.pinnedAt)
 ])
 
 export const sections = pgTable('sections', {

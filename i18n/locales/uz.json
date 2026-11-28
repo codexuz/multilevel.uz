@@ -275,7 +275,8 @@
     "noAudioShort": "audio yo‘q, faqat to‘liq test",
     "noAudioPick": "Alohida audiosi bo‘lmagan Listening qismlarini faqat to‘liq test sifatida berish mumkin.",
     "fromMyTeachers": "O‘qituvchilarimdan",
-    "fromMyTeachersHint": "Guruhingiz yoki siz bilan shaxsan ulashilgan yopiq testlar"
+    "fromMyTeachersHint": "Guruhingiz yoki siz bilan shaxsan ulashilgan yopiq testlar",
+    "pinned": "Mahkamlangan"
   },
   "qtype": {
     "TRUE_FALSE_NOT_GIVEN": "True / False / Not Given",
@@ -1933,7 +1934,11 @@
     "visibilityPublic": "Ochiq (katalog)",
     "visibilityPrivate": "Yopiq (ajratilgan)",
     "noMapImage": "Xarita rasmi yo‘q",
-    "noMapImageCount": "{n} ta xaritada rasm yo‘q"
+    "noMapImageCount": "{n} ta xaritada rasm yo‘q",
+    "pin": "Mahkamlash",
+    "unpin": "Mahkamlashdan olish",
+    "pinned": "Test yuqoriga mahkamlandi",
+    "unpinned": "Test mahkamlashdan olindi"
   },
   "coursePage": {
     "totalTime": "Jami {time}",

@@ -275,7 +275,8 @@
     "noAudioShort": "no audio, whole test only",
     "noAudioPick": "Listening parts without a recording of their own can only be set as the whole test.",
     "fromMyTeachers": "From my teachers",
-    "fromMyTeachersHint": "Private tests shared with your classes or directly with you"
+    "fromMyTeachersHint": "Private tests shared with your classes or directly with you",
+    "pinned": "Pinned"
   },
   "qtype": {
     "TRUE_FALSE_NOT_GIVEN": "True / False / Not Given",
@@ -1933,7 +1934,11 @@
     "visibilityPublic": "Public (catalog)",
     "visibilityPrivate": "Private (isolated)",
     "noMapImage": "No map image",
-    "noMapImageCount": "{n} maps missing image"
+    "noMapImageCount": "{n} maps missing image",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinned": "Test pinned",
+    "unpinned": "Test unpinned"
   },
   "coursePage": {
     "totalTime": "{time} in total",

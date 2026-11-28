@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
   assignments, classGroups, classMembers, mockCandidates, mockSessions, parts, questionGroups,
   speakingParts, testGroups, testStudents, tests, users, writingTasks
@@ -268,7 +268,7 @@ export async function listStudentTeacherTests(userId: string, exam?: Exam | null
       eq(tests.visibility, 'PRIVATE'),
       eq(tests.status, 'PUBLISHED')
     ),
-    orderBy: [desc(tests.publishedAt), desc(tests.createdAt)],
+    orderBy: [sql`${tests.pinnedAt} desc nulls last`, desc(tests.publishedAt), desc(tests.createdAt)],
     with: { sections: { orderBy: (t, { asc }) => [asc(t.position)], with: { items: { with: { part: { with: { groups: { with: { items: { columns: { id: true } } } } } } } } } } }
   })
 

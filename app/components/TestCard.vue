@@ -2,7 +2,7 @@
 // A published test as a tile (SmallTalk2Me's course cards): its level, whether it is free, its
 // title, what is in it, and an illustration. The whole tile links to the test's page, which search
 // engines index.
-const props = defineProps<{ test: { slug: string, title: string, description?: string | null, mode?: string, access?: string, category?: string | null, source?: string | null, exam?: string, module?: string, sections: { skill: string, questions?: number, items?: number, durationSeconds?: number | null }[] } }>()
+const props = defineProps<{ test: { slug: string, title: string, description?: string | null, mode?: string, access?: string, category?: string | null, source?: string | null, exam?: string, module?: string, pinnedAt?: string | null, sections: { skill: string, questions?: number, items?: number, durationSeconds?: number | null }[] } }>()
 
 const skills = computed(() => props.test.sections.filter(s => (s.items ?? 1) > 0))
 const questions = computed(() => skills.value.reduce((n, s) => n + (s.questions ?? 0), 0))
@@ -18,7 +18,18 @@ const minutes = computed(() => Math.round(skills.value.reduce((n, s) => n + (s.d
       :class="tileGradient(test.slug)"
     >
       <div class="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide">
-        <span class="flex items-center gap-1">
+        <span class="flex flex-wrap items-center gap-1">
+          <span
+            v-if="test.pinnedAt"
+            class="inline-flex items-center gap-0.5 rounded-sm bg-amber-300/95 px-1.5 py-0.5 text-amber-950"
+            data-testid="pinned-badge"
+          >
+            <UIcon
+              name="i-lucide-pin"
+              class="size-3"
+            />
+            {{ t('tests.pinned') }}
+          </span>
           <span class="rounded-sm bg-white/25 px-1.5 py-0.5">{{ examLabel(test.exam, test.module) }}</span>
           <span
             v-if="test.mode === 'MOCK'"
