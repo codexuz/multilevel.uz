@@ -3,7 +3,7 @@ import type { H3Event } from 'h3'
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { zodTextFormat } from 'openai/helpers/zod'
-import { classGroups, classMembers, users, vocabCards, vocabDeckGroups, vocabDecks, vocabProgress } from '../database/schema'
+import { classGroups, classMembers, users, vocabAttempts, vocabCards, vocabDeckGroups, vocabDecks, vocabProgress } from '../database/schema'
 import { AI_MODEL, aiEnabled, openaiClient } from './ai-writing'
 
 /**
@@ -326,24 +326,44 @@ export async function studyRound(userId: string, deck: Deck, size = 12) {
   }
 }
 
-/** A round's answers: each card moves up a box when right (back to 1 when wrong); XP for the right ones. */
-export async function recordAnswers(userId: string, deck: Deck, answers: { cardId: string, correct: boolean }[]) {
+export type WordMasteryStatus = 'new' | 'struggling' | 'learning' | 'known'
+
+/** Classify a card's mastery state from its Leitner progress row. */
+export function wordStatusOf(p?: { box: number, correct: number, wrong: number } | null): WordMasteryStatus {
+  if (!p) return 'new'
+  if (p.box >= KNOWN_BOX) return 'known'
+  if (p.wrong > p.correct || (p.box <= 1 && p.wrong >= 2)) return 'struggling'
+  return 'learning'
+}
+
+/** A round's answers: each card moves up a box when right (back to 1 when wrong); logs the round and gives XP. */
+export async function recordAnswers(
+  userId: string,
+  deck: Deck,
+  answers: { cardId: string, correct: boolean }[],
+  opts: { durationSeconds?: number | null } = {}
+) {
   const db = useDb()
   const ids = [...new Set(answers.map(a => a.cardId))]
   if (!ids.length) return { right: 0, xpGained: 0 }
-  const mine = new Set((await db.select({ id: vocabCards.id }).from(vocabCards).where(and(eq(vocabCards.deckId, deck.id), inArray(vocabCards.id, ids)))).map(c => c.id))
-  const prog = await db.select().from(vocabProgress).where(and(eq(vocabProgress.userId, userId), inArray(vocabProgress.cardId, [...mine])))
+  const cardRows = await db.select({ id: vocabCards.id, term: vocabCards.term }).from(vocabCards)
+    .where(and(eq(vocabCards.deckId, deck.id), inArray(vocabCards.id, ids)))
+  const termById = new Map(cardRows.map(c => [c.id, c.term]))
+  if (!termById.size) return { right: 0, xpGained: 0 }
+  const prog = await db.select().from(vocabProgress).where(and(eq(vocabProgress.userId, userId), inArray(vocabProgress.cardId, [...termById.keys()])))
   const byCard = new Map(prog.map(p => [p.cardId, p]))
   const now = new Date()
   let right = 0
   // One update per card: a card wrong anywhere in the round counts as wrong.
   const verdict = new Map<string, boolean>()
-  for (const a of answers) if (mine.has(a.cardId)) verdict.set(a.cardId, (verdict.get(a.cardId) ?? true) && !!a.correct)
+  for (const a of answers) if (termById.has(a.cardId)) verdict.set(a.cardId, (verdict.get(a.cardId) ?? true) && !!a.correct)
+  const items: { cardId: string, term: string, correct: boolean }[] = []
   for (const [cardId, ok] of verdict) {
     const p = byCard.get(cardId)
     const box = ok ? Math.min(5, (p?.box ?? 0) + 1) : 1
     const dueAt = new Date(now.getTime() + (ok ? BOX_DAYS[box]! : 0) * 86_400_000 + (ok ? 0 : 10 * 60_000))
     if (ok) right++
+    items.push({ cardId, term: termById.get(cardId)!, correct: ok })
     await db.insert(vocabProgress).values({ userId, cardId, box, dueAt, correct: ok ? 1 : 0, wrong: ok ? 0 : 1, lastAt: now })
       .onConflictDoUpdate({
         target: [vocabProgress.userId, vocabProgress.cardId],
@@ -351,10 +371,25 @@ export async function recordAnswers(userId: string, deck: Deck, answers: { cardI
       })
   }
   const xpGained = await awardXpQuietly(userId, 'deck', right * XP.card)
+  const durationSeconds = typeof opts.durationSeconds === 'number' && Number.isFinite(opts.durationSeconds)
+    ? Math.max(1, Math.min(7200, Math.round(opts.durationSeconds)))
+    : null
+  if (items.length) {
+    await db.insert(vocabAttempts).values({
+      userId,
+      deckId: deck.id,
+      total: items.length,
+      correct: right,
+      wrong: items.length - right,
+      xpGained,
+      durationSeconds,
+      items
+    })
+  }
   return { right, xpGained }
 }
 
-/** A class's vocabulary: its decks, and for each student their cards known and seen in each, their accuracy and week's XP. */
+/** A class's vocabulary: its decks, and for each student their mastery breakdown, attempts, accuracy and week's XP. */
 export async function classVocabulary(groupId: string) {
   const db = useDb()
   const [decks, members] = await Promise.all([
@@ -363,39 +398,585 @@ export async function classVocabulary(groupId: string) {
   ])
   const deckIds = decks.map(d => d.id)
   const userIds = members.map(m => m.id)
-  const [counts, rows, xp] = await Promise.all([
+  const [counts, progressRows, attemptRows, xp] = await Promise.all([
     deckIds.length ? db.select({ id: vocabCards.deckId, n: count() }).from(vocabCards).where(inArray(vocabCards.deckId, deckIds)).groupBy(vocabCards.deckId) : [],
     deckIds.length && userIds.length
       ? db.select({
           userId: vocabProgress.userId,
           deckId: vocabCards.deckId,
-          seen: sql<number>`count(*)::int`,
-          known: sql<number>`count(*) filter (where ${vocabProgress.box} >= ${KNOWN_BOX})::int`,
-          correct: sql<number>`sum(${vocabProgress.correct})::int`,
-          wrong: sql<number>`sum(${vocabProgress.wrong})::int`,
-          lastAt: sql<string>`max(${vocabProgress.lastAt})`
+          box: vocabProgress.box,
+          correct: vocabProgress.correct,
+          wrong: vocabProgress.wrong,
+          lastAt: vocabProgress.lastAt
         }).from(vocabProgress).innerJoin(vocabCards, eq(vocabCards.id, vocabProgress.cardId))
-          .where(and(inArray(vocabProgress.userId, userIds), inArray(vocabCards.deckId, deckIds))).groupBy(vocabProgress.userId, vocabCards.deckId)
+          .where(and(inArray(vocabProgress.userId, userIds), inArray(vocabCards.deckId, deckIds)))
+      : [],
+    deckIds.length && userIds.length
+      ? db.select({
+          userId: vocabAttempts.userId,
+          deckId: vocabAttempts.deckId,
+          attempts: sql<number>`count(*)::int`,
+          lastAt: sql<string>`max(${vocabAttempts.createdAt})`
+        }).from(vocabAttempts)
+          .where(and(inArray(vocabAttempts.userId, userIds), inArray(vocabAttempts.deckId, deckIds)))
+          .groupBy(vocabAttempts.userId, vocabAttempts.deckId)
       : [],
     classXpTable(groupId)
   ])
   const cardsIn = new Map(counts.map(c => [c.id, c.n]))
+  const attemptsMap = new Map(attemptRows.map(a => [`${a.userId}:${a.deckId}`, a]))
+  const aggByUserDeck = new Map<string, { seen: number, known: number, learning: number, struggling: number, correct: number, wrong: number, lastAt: string | null }>()
+  for (const p of progressRows) {
+    const key = `${p.userId}:${p.deckId}`
+    const cur = aggByUserDeck.get(key) ?? { seen: 0, known: 0, learning: 0, struggling: 0, correct: 0, wrong: 0, lastAt: null }
+    cur.seen++
+    const st = wordStatusOf(p)
+    if (st === 'known') cur.known++
+    else if (st === 'struggling') cur.struggling++
+    else cur.learning++
+    cur.correct += p.correct
+    cur.wrong += p.wrong
+    const iso = p.lastAt.toISOString()
+    if (!cur.lastAt || iso > cur.lastAt) cur.lastAt = iso
+    aggByUserDeck.set(key, cur)
+  }
+
   const students = members.map((m) => {
-    const mine = rows.filter(r => r.userId === m.id)
-    const correct = mine.reduce((n, r) => n + (r.correct ?? 0), 0)
-    const wrong = mine.reduce((n, r) => n + (r.wrong ?? 0), 0)
-    const last = mine.map(r => r.lastAt).filter(Boolean).sort().at(-1) ?? null
+    let totalCorrect = 0
+    let totalWrong = 0
+    let totalAttempts = 0
+    let totalKnown = 0
+    let totalLearning = 0
+    let totalStruggling = 0
+    const studentDecks = decks.map((d) => {
+      const key = `${m.id}:${d.id}`
+      const total = cardsIn.get(d.id) ?? 0
+      const p = aggByUserDeck.get(key)
+      const a = attemptsMap.get(key)
+      const known = p?.known ?? 0
+      const learning = p?.learning ?? 0
+      const struggling = p?.struggling ?? 0
+      const seen = p?.seen ?? 0
+      const newCount = Math.max(0, total - seen)
+      const correct = p?.correct ?? 0
+      const wrong = p?.wrong ?? 0
+      const attempts = a?.attempts ?? 0
+      const cellLast = [p?.lastAt, a?.lastAt].filter((x): x is string => !!x).sort().at(-1) ?? null
+      totalCorrect += correct
+      totalWrong += wrong
+      totalAttempts += attempts
+      totalKnown += known
+      totalLearning += learning
+      totalStruggling += struggling
+      return {
+        deckId: d.id,
+        known,
+        learning,
+        struggling,
+        newCount,
+        seen,
+        total,
+        attempts,
+        accuracy: correct + wrong ? Math.round(correct / (correct + wrong) * 100) : null,
+        lastAt: cellLast
+      }
+    })
+    const lastAt = studentDecks.map(d => d.lastAt).filter((x): x is string => !!x).sort().at(-1) ?? null
     return {
-      id: m.id, name: nameOf(m), avatarUrl: m.avatarUrl,
-      decks: decks.map((d) => {
-        const r = mine.find(x => x.deckId === d.id)
-        return { deckId: d.id, known: r?.known ?? 0, seen: r?.seen ?? 0, total: cardsIn.get(d.id) ?? 0 }
-      }),
-      known: mine.reduce((n, r) => n + r.known, 0),
-      accuracy: correct + wrong ? Math.round(correct / (correct + wrong) * 100) : null,
-      lastAt: last,
+      id: m.id,
+      name: nameOf(m),
+      avatarUrl: m.avatarUrl,
+      decks: studentDecks,
+      known: totalKnown,
+      learning: totalLearning,
+      struggling: totalStruggling,
+      attempts: totalAttempts,
+      accuracy: totalCorrect + totalWrong ? Math.round(totalCorrect / (totalCorrect + totalWrong) * 100) : null,
+      lastAt,
       weekXp: xp.get(m.id) ?? 0
     }
-  }).sort((a, b) => b.weekXp - a.weekXp || b.known - a.known || a.name.localeCompare(b.name))
+  }).sort((a, b) => b.weekXp - a.weekXp || b.known - a.known || b.attempts - a.attempts || a.name.localeCompare(b.name))
   return { decks: decks.map(d => ({ ...d, cards: cardsIn.get(d.id) ?? 0 })), students }
+}
+
+/** Per-word mastery status and round attempt history for one student in one deck. */
+export async function studentDeckDrilldown(userId: string, deck: Deck) {
+  const db = useDb()
+  const [[student], cards, attempts] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email, telegramUsername: users.telegramUsername, avatarUrl: users.avatarUrl })
+      .from(users).where(eq(users.id, userId)).limit(1),
+    db.select().from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position), asc(vocabCards.createdAt)),
+    db.select().from(vocabAttempts)
+      .where(and(eq(vocabAttempts.userId, userId), eq(vocabAttempts.deckId, deck.id)))
+      .orderBy(desc(vocabAttempts.createdAt))
+      .limit(50)
+  ])
+  if (!student) throw createError({ statusCode: 404, message: 'Student not found' })
+  const prog = cards.length
+    ? await db.select().from(vocabProgress).where(and(eq(vocabProgress.userId, userId), inArray(vocabProgress.cardId, cards.map(c => c.id))))
+    : []
+  const byCard = new Map(prog.map(p => [p.cardId, p]))
+  const now = Date.now()
+  let totalCorrect = 0
+  let totalWrong = 0
+  let lastAt: string | null = attempts[0]?.createdAt.toISOString() ?? null
+
+  const words = cards.map((c) => {
+    const p = byCard.get(c.id)
+    const status = wordStatusOf(p)
+    const box = p?.box ?? 0
+    const due = !p || p.dueAt.getTime() <= now
+    const correct = p?.correct ?? 0
+    const wrong = p?.wrong ?? 0
+    const wordLast = p?.lastAt.toISOString() ?? null
+    totalCorrect += correct
+    totalWrong += wrong
+    if (wordLast && (!lastAt || wordLast > lastAt)) lastAt = wordLast
+    return {
+      id: c.id,
+      position: c.position,
+      term: c.term,
+      partOfSpeech: c.partOfSpeech,
+      definition: c.definition,
+      translationUz: c.translationUz,
+      translationRu: c.translationRu,
+      box,
+      status,
+      due,
+      correct,
+      wrong,
+      accuracy: correct + wrong ? Math.round(correct / (correct + wrong) * 100) : null,
+      lastAt: wordLast
+    }
+  })
+
+  const summary = {
+    total: words.length,
+    known: words.filter(w => w.status === 'known').length,
+    learning: words.filter(w => w.status === 'learning').length,
+    struggling: words.filter(w => w.status === 'struggling').length,
+    newCount: words.filter(w => w.status === 'new').length,
+    due: words.filter(w => w.due).length,
+    attempts: attempts.length,
+    totalCorrect,
+    totalWrong,
+    accuracy: totalCorrect + totalWrong ? Math.round(totalCorrect / (totalCorrect + totalWrong) * 100) : null,
+    lastAt
+  }
+
+  return {
+    student: { id: student.id, name: nameOf(student), avatarUrl: student.avatarUrl },
+    deck: { id: deck.id, title: deck.title, level: deck.level, category: deck.category, topic: deck.topic },
+    summary,
+    words,
+    attempts: attempts.map(a => ({
+      id: a.id,
+      deckId: a.deckId,
+      deckTitle: deck.title,
+      total: a.total,
+      correct: a.correct,
+      wrong: a.wrong,
+      accuracy: a.total ? Math.round(a.correct / a.total * 100) : 0,
+      xpGained: a.xpGained,
+      durationSeconds: a.durationSeconds,
+      createdAt: a.createdAt.toISOString(),
+      items: Array.isArray(a.items) ? a.items : []
+    }))
+  }
+}
+
+/** Per-word & attempt drilldown for a student within a group (scoped to one deck if deckId given, or all group decks). */
+export async function studentGroupVocabDrilldown(groupId: string, userId: string, deckId?: string | null) {
+  const db = useDb()
+  const [member] = await db.select({ userId: classMembers.userId }).from(classMembers)
+    .where(and(eq(classMembers.groupId, groupId), eq(classMembers.userId, userId))).limit(1)
+  if (!member) throw createError({ statusCode: 404, message: 'Student not in this group' })
+
+  const groupDecks = await db.select({ deck: vocabDecks }).from(vocabDeckGroups)
+    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabDeckGroups.deckId))
+    .where(eq(vocabDeckGroups.groupId, groupId))
+    .orderBy(asc(vocabDecks.title))
+
+  const decks = groupDecks.map(r => r.deck)
+  if (deckId) {
+    const picked = decks.find(d => d.id === deckId)
+    if (!picked) throw createError({ statusCode: 404, message: 'Deck not assigned to this group' })
+    const detail = await studentDeckDrilldown(userId, picked)
+    return {
+      ...detail,
+      availableDecks: decks.map(d => ({ id: d.id, title: d.title, level: d.level }))
+    }
+  }
+
+  // Combined view across all decks assigned to this group.
+  const [[student]] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email, telegramUsername: users.telegramUsername, avatarUrl: users.avatarUrl })
+      .from(users).where(eq(users.id, userId)).limit(1)
+  ])
+  if (!student) throw createError({ statusCode: 404, message: 'Student not found' })
+  const deckIds = decks.map(d => d.id)
+  const deckTitleById = new Map(decks.map(d => [d.id, d.title]))
+  const [cards, attempts] = await Promise.all([
+    deckIds.length ? db.select().from(vocabCards).where(inArray(vocabCards.deckId, deckIds)).orderBy(asc(vocabCards.deckId), asc(vocabCards.position)) : [],
+    deckIds.length
+      ? db.select().from(vocabAttempts)
+          .where(and(eq(vocabAttempts.userId, userId), inArray(vocabAttempts.deckId, deckIds)))
+          .orderBy(desc(vocabAttempts.createdAt))
+          .limit(60)
+      : []
+  ])
+  const prog = cards.length
+    ? await db.select().from(vocabProgress).where(and(eq(vocabProgress.userId, userId), inArray(vocabProgress.cardId, cards.map(c => c.id))))
+    : []
+  const byCard = new Map(prog.map(p => [p.cardId, p]))
+  const now = Date.now()
+  let totalCorrect = 0
+  let totalWrong = 0
+  let lastAt: string | null = attempts[0]?.createdAt.toISOString() ?? null
+
+  const words = cards.map((c) => {
+    const p = byCard.get(c.id)
+    const status = wordStatusOf(p)
+    const box = p?.box ?? 0
+    const due = !p || p.dueAt.getTime() <= now
+    const correct = p?.correct ?? 0
+    const wrong = p?.wrong ?? 0
+    const wordLast = p?.lastAt.toISOString() ?? null
+    totalCorrect += correct
+    totalWrong += wrong
+    if (wordLast && (!lastAt || wordLast > lastAt)) lastAt = wordLast
+    return {
+      id: c.id,
+      deckId: c.deckId,
+      deckTitle: deckTitleById.get(c.deckId) ?? '',
+      position: c.position,
+      term: c.term,
+      partOfSpeech: c.partOfSpeech,
+      definition: c.definition,
+      translationUz: c.translationUz,
+      translationRu: c.translationRu,
+      box,
+      status,
+      due,
+      correct,
+      wrong,
+      accuracy: correct + wrong ? Math.round(correct / (correct + wrong) * 100) : null,
+      lastAt: wordLast
+    }
+  })
+
+  return {
+    student: { id: student.id, name: nameOf(student), avatarUrl: student.avatarUrl },
+    deck: null,
+    availableDecks: decks.map(d => ({ id: d.id, title: d.title, level: d.level })),
+    summary: {
+      total: words.length,
+      known: words.filter(w => w.status === 'known').length,
+      learning: words.filter(w => w.status === 'learning').length,
+      struggling: words.filter(w => w.status === 'struggling').length,
+      newCount: words.filter(w => w.status === 'new').length,
+      due: words.filter(w => w.due).length,
+      attempts: attempts.length,
+      totalCorrect,
+      totalWrong,
+      accuracy: totalCorrect + totalWrong ? Math.round(totalCorrect / (totalCorrect + totalWrong) * 100) : null,
+      lastAt
+    },
+    words,
+    attempts: attempts.map(a => ({
+      id: a.id,
+      deckId: a.deckId,
+      deckTitle: deckTitleById.get(a.deckId) ?? '',
+      total: a.total,
+      correct: a.correct,
+      wrong: a.wrong,
+      accuracy: a.total ? Math.round(a.correct / a.total * 100) : 0,
+      xpGained: a.xpGained,
+      durationSeconds: a.durationSeconds,
+      createdAt: a.createdAt.toISOString(),
+      items: Array.isArray(a.items) ? a.items : []
+    }))
+  }
+}
+
+/** Full deck analytics for teachers: per-student stats, per-word difficulty, and student × word mastery matrix. */
+export async function deckAnalytics(deck: Deck, groupId?: string | null) {
+  const db = useDb()
+  const [cards, assignedClasses] = await Promise.all([
+    db.select().from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position), asc(vocabCards.createdAt)),
+    db.select({ id: classGroups.id, name: classGroups.name }).from(vocabDeckGroups)
+      .innerJoin(classGroups, eq(classGroups.id, vocabDeckGroups.groupId))
+      .where(eq(vocabDeckGroups.deckId, deck.id))
+      .orderBy(asc(classGroups.name))
+  ])
+  const classIds = assignedClasses.map(c => c.id)
+  const filterGroupId = groupId && classIds.includes(groupId) ? groupId : null
+  const activeClassIds = filterGroupId ? [filterGroupId] : classIds
+
+  const memberRows = activeClassIds.length
+    ? await db.select({
+        groupId: classMembers.groupId,
+        groupName: classGroups.name,
+        userId: users.id,
+        name: users.name,
+        email: users.email,
+        telegramUsername: users.telegramUsername,
+        avatarUrl: users.avatarUrl
+      }).from(classMembers)
+        .innerJoin(classGroups, eq(classGroups.id, classMembers.groupId))
+        .innerJoin(users, eq(users.id, classMembers.userId))
+        .where(inArray(classMembers.groupId, activeClassIds))
+    : []
+
+  const studentInfo = new Map<string, { id: string, name: string, avatarUrl: string | null, groupNames: string[] }>()
+  for (const r of memberRows) {
+    const cur = studentInfo.get(r.userId) ?? { id: r.userId, name: nameOf(r), avatarUrl: r.avatarUrl, groupNames: [] }
+    if (!cur.groupNames.includes(r.groupName)) cur.groupNames.push(r.groupName)
+    studentInfo.set(r.userId, cur)
+  }
+
+  const cardIds = cards.map(c => c.id)
+  const studentIds = [...studentInfo.keys()]
+
+  // When not filtering to a specific group, also include students who have recorded progress/attempts on this deck.
+  const [progRows, attemptAgg] = await Promise.all([
+    cardIds.length && (studentIds.length || !filterGroupId)
+      ? db.select({
+          userId: vocabProgress.userId,
+          cardId: vocabProgress.cardId,
+          box: vocabProgress.box,
+          correct: vocabProgress.correct,
+          wrong: vocabProgress.wrong,
+          lastAt: vocabProgress.lastAt
+        }).from(vocabProgress)
+          .where(filterGroupId
+            ? and(inArray(vocabProgress.cardId, cardIds), inArray(vocabProgress.userId, studentIds))
+            : inArray(vocabProgress.cardId, cardIds))
+      : [],
+    (studentIds.length || !filterGroupId)
+      ? db.select({
+          userId: vocabAttempts.userId,
+          attempts: sql<number>`count(*)::int`,
+          lastAt: sql<string>`max(${vocabAttempts.createdAt})`
+        }).from(vocabAttempts)
+          .where(filterGroupId
+            ? and(eq(vocabAttempts.deckId, deck.id), inArray(vocabAttempts.userId, studentIds))
+            : eq(vocabAttempts.deckId, deck.id))
+          .groupBy(vocabAttempts.userId)
+      : []
+  ])
+
+  const extraIds = [...new Set([
+    ...progRows.map(p => p.userId),
+    ...attemptAgg.map(a => a.userId)
+  ])].filter(id => !studentInfo.has(id) && id !== deck.teacherId)
+
+  if (extraIds.length && !filterGroupId) {
+    const extraUsers = await db.select({ id: users.id, name: users.name, email: users.email, telegramUsername: users.telegramUsername, avatarUrl: users.avatarUrl })
+      .from(users).where(inArray(users.id, extraIds))
+    for (const u of extraUsers) {
+      studentInfo.set(u.id, { id: u.id, name: nameOf(u), avatarUrl: u.avatarUrl, groupNames: [] })
+    }
+  }
+
+  // Exclude teacher preview plays if teacher isn't enrolled as a student in a class.
+  const validStudentIds = new Set(studentInfo.keys())
+  const filteredProg = progRows.filter(p => validStudentIds.has(p.userId))
+  const attemptsByUser = new Map(attemptAgg.filter(a => validStudentIds.has(a.userId)).map(a => [a.userId, a]))
+
+  const matrix: Record<string, Record<string, { status: WordMasteryStatus, box: number, correct: number, wrong: number }>> = {}
+  const progByUser = new Map<string, typeof filteredProg>()
+  const progByCard = new Map<string, typeof filteredProg>()
+  for (const p of filteredProg) {
+    if (!matrix[p.userId]) matrix[p.userId] = {}
+    matrix[p.userId]![p.cardId] = { status: wordStatusOf(p), box: p.box, correct: p.correct, wrong: p.wrong }
+    progByUser.set(p.userId, [...(progByUser.get(p.userId) ?? []), p])
+    progByCard.set(p.cardId, [...(progByCard.get(p.cardId) ?? []), p])
+  }
+
+  const totalCards = cards.length
+  const students = [...studentInfo.values()].map((s) => {
+    const mine = progByUser.get(s.id) ?? []
+    let known = 0
+    let learning = 0
+    let struggling = 0
+    let correct = 0
+    let wrong = 0
+    let lastAt: string | null = attemptsByUser.get(s.id)?.lastAt ?? null
+    for (const p of mine) {
+      const st = wordStatusOf(p)
+      if (st === 'known') known++
+      else if (st === 'struggling') struggling++
+      else learning++
+      correct += p.correct
+      wrong += p.wrong
+      const iso = p.lastAt.toISOString()
+      if (!lastAt || iso > lastAt) lastAt = iso
+    }
+    const newCount = Math.max(0, totalCards - mine.length)
+    const masteryPct = totalCards ? Math.round(known / totalCards * 100) : 0
+    const attempts = attemptsByUser.get(s.id)?.attempts ?? 0
+    return {
+      id: s.id,
+      name: s.name,
+      avatarUrl: s.avatarUrl,
+      groupNames: s.groupNames,
+      attempts,
+      known,
+      learning,
+      struggling,
+      newCount,
+      total: totalCards,
+      masteryPct,
+      correct,
+      wrong,
+      accuracy: correct + wrong ? Math.round(correct / (correct + wrong) * 100) : null,
+      lastAt
+    }
+  }).sort((a, b) => b.masteryPct - a.masteryPct || b.attempts - a.attempts || a.name.localeCompare(b.name))
+
+  const totalStudents = students.length
+  const words = cards.map((c) => {
+    const rows = progByCard.get(c.id) ?? []
+    let known = 0
+    let learning = 0
+    let struggling = 0
+    let totalCorrect = 0
+    let totalWrong = 0
+    const strugglingStudents: { id: string, name: string }[] = []
+    for (const p of rows) {
+      const st = wordStatusOf(p)
+      if (st === 'known') known++
+      else if (st === 'struggling') {
+        struggling++
+        const stInfo = studentInfo.get(p.userId)
+        if (stInfo) strugglingStudents.push({ id: stInfo.id, name: stInfo.name })
+      } else learning++
+      totalCorrect += p.correct
+      totalWrong += p.wrong
+    }
+    const newCount = Math.max(0, totalStudents - rows.length)
+    return {
+      id: c.id,
+      position: c.position,
+      term: c.term,
+      partOfSpeech: c.partOfSpeech,
+      definition: c.definition,
+      translationUz: c.translationUz,
+      translationRu: c.translationRu,
+      known,
+      learning,
+      struggling,
+      newCount,
+      totalStudents,
+      totalCorrect,
+      totalWrong,
+      accuracy: totalCorrect + totalWrong ? Math.round(totalCorrect / (totalCorrect + totalWrong) * 100) : null,
+      strugglingStudents
+    }
+  })
+
+  const activeStudents = students.filter(s => s.attempts > 0 || s.known + s.learning + s.struggling > 0).length
+  const totalAttempts = students.reduce((n, s) => n + s.attempts, 0)
+  const sumCorrect = students.reduce((n, s) => n + s.correct, 0)
+  const sumWrong = students.reduce((n, s) => n + s.wrong, 0)
+  const avgMasteryPct = totalStudents ? Math.round(students.reduce((n, s) => n + s.masteryPct, 0) / totalStudents) : 0
+  const strugglingWords = words.filter(w => w.struggling > 0).length
+
+  return {
+    deck: { id: deck.id, title: deck.title, level: deck.level },
+    classes: assignedClasses,
+    selectedGroupId: filterGroupId,
+    overview: {
+      totalStudents,
+      activeStudents,
+      totalCards,
+      totalAttempts,
+      avgMasteryPct,
+      avgAccuracy: sumCorrect + sumWrong ? Math.round(sumCorrect / (sumCorrect + sumWrong) * 100) : null,
+      strugglingWords
+    },
+    students,
+    words,
+    matrix
+  }
+}
+
+/** RFC 4180 CSV cell escaping with spreadsheet formula-injection guard. */
+function csvCell(value: unknown): string {
+  const raw = value == null ? '' : String(value)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+}
+const csvLine = (cells: unknown[]) => cells.map(csvCell).join(',')
+
+export async function deckStatsCsv(deck: Deck, view: 'students' | 'words' | 'matrix', groupId?: string | null) {
+  const data = await deckAnalytics(deck, groupId)
+  const lines: string[] = []
+  if (view === 'words') {
+    lines.push(csvLine(['#', 'Word', 'Part of speech', 'Known', 'Learning', 'Struggling', 'New', 'Correct', 'Wrong', 'Accuracy %']))
+    for (const w of data.words) {
+      lines.push(csvLine([w.position, w.term, w.partOfSpeech ?? '', w.known, w.learning, w.struggling, w.newCount, w.totalCorrect, w.totalWrong, w.accuracy ?? '']))
+    }
+  } else if (view === 'matrix') {
+    lines.push(csvLine(['Student', 'Classes', 'Attempts', 'Mastery %', ...data.words.map(w => w.term)]))
+    for (const s of data.students) {
+      const row = data.matrix[s.id] ?? {}
+      lines.push(csvLine([
+        s.name,
+        s.groupNames.join('; '),
+        s.attempts,
+        `${s.masteryPct}%`,
+        ...data.words.map((w) => {
+          const cell = row[w.id]
+          if (!cell) return 'New'
+          const label = cell.status === 'known' ? 'Known' : cell.status === 'struggling' ? 'Struggling' : 'Learning'
+          return `${label} (${cell.box}/5)`
+        })
+      ]))
+    }
+  } else {
+    lines.push(csvLine(['Student', 'Classes', 'Attempts', 'Known', 'Learning', 'Struggling', 'New', 'Total', 'Mastery %', 'Correct', 'Wrong', 'Accuracy %', 'Last played']))
+    for (const s of data.students) {
+      lines.push(csvLine([
+        s.name,
+        s.groupNames.join('; '),
+        s.attempts,
+        s.known,
+        s.learning,
+        s.struggling,
+        s.newCount,
+        s.total,
+        `${s.masteryPct}%`,
+        s.correct,
+        s.wrong,
+        s.accuracy == null ? '' : `${s.accuracy}%`,
+        s.lastAt ? s.lastAt.slice(0, 19).replace('T', ' ') : ''
+      ]))
+    }
+  }
+  return lines.join('\r\n')
+}
+
+export async function classVocabularyCsv(groupId: string) {
+  const data = await classVocabulary(groupId)
+  const lines: string[] = []
+  lines.push(csvLine([
+    'Student', 'Week XP', 'Total Attempts', 'Known', 'Learning', 'Struggling', 'Accuracy %', 'Last played',
+    ...data.decks.flatMap(d => [`${d.title} (Known/Total)`, `${d.title} (Attempts)`])
+  ]))
+  for (const s of data.students) {
+    lines.push(csvLine([
+      s.name,
+      s.weekXp,
+      s.attempts,
+      s.known,
+      s.learning,
+      s.struggling,
+      s.accuracy == null ? '' : `${s.accuracy}%`,
+      s.lastAt ? s.lastAt.slice(0, 19).replace('T', ' ') : '',
+      ...s.decks.flatMap(d => [`${d.known}/${d.total}`, d.attempts])
+    ]))
+  }
+  return lines.join('\r\n')
 }

@@ -1,18 +1,51 @@
 <script setup lang="ts">
 /**
- * A class's vocabulary for its teacher: one row per student, ranked by this week's XP, with how many
- * cards they know in each deck set to the class, their accuracy and when they last played.
+ * A class's vocabulary for its teacher: one row per student, ranked by this week's XP, with their
+ * round attempts, mastery breakdown in each deck set to the class, accuracy, last played, CSV
+ * export, and click-to-inspect word & attempt drilldown.
  */
 const props = defineProps<{ groupId: string }>()
 const { t } = useI18n()
 
-interface Row { id: string, name: string, avatarUrl: string | null, decks: { deckId: string, known: number, seen: number, total: number }[], known: number, accuracy: number | null, lastAt: string | null, weekXp: number }
+interface DeckCell {
+  deckId: string
+  known: number
+  learning: number
+  struggling: number
+  newCount: number
+  seen: number
+  total: number
+  attempts: number
+  accuracy: number | null
+  lastAt: string | null
+}
+interface Row {
+  id: string
+  name: string
+  avatarUrl: string | null
+  decks: DeckCell[]
+  known: number
+  learning: number
+  struggling: number
+  attempts: number
+  accuracy: number | null
+  lastAt: string | null
+  weekXp: number
+}
 const { data, status } = await useFetch<{ decks: { id: string, title: string, level: string | null, cards: number }[], students: Row[] }>(() => `/api/groups/${props.groupId}/vocab`, { lazy: true })
 
-const pct = (c: { known: number, total: number }) => (c.total ? Math.round(c.known / c.total * 100) : 0)
+const drawerOpen = ref(false)
+const selectedStudent = ref<{ id: string, name: string, deckId: string | null } | null>(null)
+function inspectStudent(s: Row, deckId: string | null = null) {
+  selectedStudent.value = { id: s.id, name: s.name, deckId }
+  drawerOpen.value = true
+}
+
+const segPct = (n: number, total: number) => (total ? `${Math.round(n / total * 100)}%` : '0%')
 const accColor = (a: number | null) => (a == null ? 'text-dimmed' : a >= 80 ? 'text-success' : a >= 60 ? 'text-warning' : 'text-error')
 const medal = (i: number, xp: number) => (xp > 0 && i < 3 ? ['bg-xp text-white', 'bg-accented text-highlighted', 'bg-flame/70 text-white'][i] : 'text-muted')
 const when = (d: string | null) => (d ? relativeTime(d) : '—')
+const csvHref = computed(() => `/api/groups/${props.groupId}/vocab.csv`)
 </script>
 
 <template>
@@ -21,6 +54,17 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
       <p class="text-sm text-muted me-auto">
         {{ t('vocab.classIntro') }}
       </p>
+      <UButton
+        v-if="data?.decks.length && data?.students.length"
+        :href="csvHref"
+        download
+        :label="t('vocab.exportCsv')"
+        icon="i-lucide-download"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        data-testid="class-vocab-export"
+      />
       <UButton
         to="/teacher/vocabulary"
         :label="t('vocab.manageDecks')"
@@ -53,7 +97,7 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
       class="rounded-[var(--card-radius)] ring-2 ring-default overflow-x-auto bg-default"
       data-testid="class-vocab"
     >
-      <table class="w-full text-sm min-w-[40rem]">
+      <table class="w-full text-sm min-w-[46rem]">
         <thead>
           <tr class="text-left text-xs font-extrabold uppercase tracking-wide text-muted border-b-2 border-default">
             <th class="p-3 w-10">
@@ -65,13 +109,16 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
             <th class="p-3 text-end whitespace-nowrap">
               {{ t('vocab.weekXp') }}
             </th>
+            <th class="p-3 text-end whitespace-nowrap">
+              {{ t('vocab.attemptsCol') }}
+            </th>
             <th
               v-for="d in data.decks"
               :key="d.id"
-              class="p-3 min-w-36"
+              class="p-3 min-w-40"
             >
               <NuxtLink
-                :to="`/teacher/vocabulary/${d.id}`"
+                :to="{ path: `/teacher/vocabulary/${d.id}`, query: { tab: 'stats' } }"
                 class="hover:text-highlighted normal-case tracking-normal text-sm font-bold line-clamp-1"
                 :title="d.title"
               >{{ d.title }}</NuxtLink>
@@ -89,6 +136,8 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
           <tr
             v-for="(s, i) in data.students"
             :key="s.id"
+            class="hover:bg-elevated/30 transition-colors"
+            data-testid="class-vocab-row"
           >
             <td class="p-3">
               <span
@@ -97,14 +146,28 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
               >{{ i + 1 }}</span>
             </td>
             <td class="p-3">
-              <div class="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                class="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
+                :title="t('vocab.inspectStudent')"
+                data-testid="class-vocab-student-btn"
+                @click="inspectStudent(s, null)"
+              >
                 <UAvatar
                   :src="s.avatarUrl ?? undefined"
                   :alt="s.name"
                   size="sm"
                 />
-                <span class="font-bold text-highlighted truncate">{{ s.name }}</span>
-              </div>
+                <span class="font-bold text-highlighted group-hover:text-primary truncate transition-colors">{{ s.name }}</span>
+                <UBadge
+                  v-if="s.struggling"
+                  :label="`${s.struggling}!`"
+                  color="error"
+                  variant="soft"
+                  size="xs"
+                  :title="t('vocab.strugglingCount', { n: s.struggling })"
+                />
+              </button>
             </td>
             <td class="p-3 text-end">
               <span
@@ -117,31 +180,59 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
                 />{{ s.weekXp }}
               </span>
             </td>
+            <td class="p-3 text-end tabular-nums">
+              <UBadge
+                :label="String(s.attempts)"
+                :color="s.attempts ? 'primary' : 'neutral'"
+                variant="subtle"
+                size="sm"
+              />
+            </td>
             <td
               v-for="c in s.decks"
               :key="c.deckId"
-              class="p-3"
+              class="p-2"
             >
-              <div
-                class="flex items-center gap-2"
-                :title="t('vocab.cellTitle', { known: c.known, seen: c.seen, total: c.total })"
+              <button
+                type="button"
+                class="w-full rounded-lg p-1.5 hover:bg-elevated/80 transition-colors cursor-pointer text-left flex flex-col gap-1"
+                :title="t('vocab.cellTitleFull', { known: c.known, learning: c.learning, struggling: c.struggling, total: c.total, attempts: c.attempts })"
+                data-testid="class-vocab-cell-btn"
+                @click="inspectStudent(s, c.deckId)"
               >
-                <!-- Known cards in green over the cards seen so far. -->
-                <div class="relative h-2.5 flex-1 rounded-full bg-accented/70 overflow-hidden min-w-12">
-                  <div
-                    class="absolute inset-y-0 start-0 rounded-full bg-primary/35"
-                    :style="{ width: `${c.total ? Math.round(c.seen / c.total * 100) : 0}%` }"
-                  />
-                  <div
-                    class="absolute inset-y-0 start-0 rounded-full bg-correct"
-                    :style="{ width: `${pct(c)}%` }"
-                  />
+                <div class="flex items-center gap-2">
+                  <!-- Known (green), Learning (primary), Struggling (red) over total cards. -->
+                  <div class="flex h-2.5 flex-1 rounded-full bg-accented/70 overflow-hidden min-w-12">
+                    <div
+                      class="h-full bg-correct"
+                      :style="{ width: segPct(c.known, c.total) }"
+                    />
+                    <div
+                      class="h-full bg-primary/70"
+                      :style="{ width: segPct(c.learning, c.total) }"
+                    />
+                    <div
+                      class="h-full bg-error"
+                      :style="{ width: segPct(c.struggling, c.total) }"
+                    />
+                  </div>
+                  <span
+                    class="text-xs font-bold tabular-nums whitespace-nowrap"
+                    :class="c.seen ? 'text-toned' : 'text-dimmed'"
+                  >{{ c.known }}/{{ c.total }}</span>
                 </div>
-                <span
-                  class="text-xs font-bold tabular-nums whitespace-nowrap"
-                  :class="c.seen ? 'text-toned' : 'text-dimmed'"
-                >{{ c.known }}/{{ c.total }}</span>
-              </div>
+                <div class="flex items-center justify-between gap-1 text-[11px] tabular-nums text-dimmed">
+                  <span>{{ c.attempts ? t('vocab.attemptsShort', { n: c.attempts }) : '—' }}</span>
+                  <span
+                    v-if="c.struggling"
+                    class="text-error font-semibold"
+                  >{{ c.struggling }} {{ t('vocab.statusStruggling').toLowerCase() }}</span>
+                  <span
+                    v-else-if="c.accuracy != null"
+                    :class="accColor(c.accuracy)"
+                  >{{ c.accuracy }}%</span>
+                </div>
+              </button>
             </td>
             <td
               class="p-3 text-end font-bold tabular-nums"
@@ -156,5 +247,20 @@ const when = (d: string | null) => (d ? relativeTime(d) : '—')
         </tbody>
       </table>
     </div>
+
+    <p
+      v-if="data?.decks.length && data?.students.length"
+      class="text-xs text-dimmed"
+    >
+      {{ t('vocab.classDrilldownHint') }}
+    </p>
+
+    <VocabStudentStatsDrawer
+      v-model:open="drawerOpen"
+      :group-id="groupId"
+      :deck-id="selectedStudent?.deckId ?? null"
+      :user-id="selectedStudent?.id ?? null"
+      :student-name="selectedStudent?.name"
+    />
   </div>
 </template>

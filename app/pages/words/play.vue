@@ -29,11 +29,14 @@ const translationOf = (c: { translationUz?: string | null, translationRu?: strin
 const fromDeck = (c: DeckCard): GameCard => ({ id: c.id, term: c.term, definition: c.definition, example: c.example, ipa: c.ipa, partOfSpeech: c.partOfSpeech, translation: translationOf(c), isNew: c.isNew })
 const fromSaved = (w: SavedWord): GameCard | null => (w.definition ? { id: w.id, term: w.word, definition: w.definition, translation: w.translation, example: w.sentence, partOfSpeech: w.partOfSpeech, isNew: w.box === 0 } : null)
 
+const startedAt = ref(Date.now())
+
 async function load() {
   loading.value = true
   xpEarned.value = null
   gained = 0
   pending = []
+  startedAt.value = Date.now()
   try {
     if (deckId.value) {
       const r = await $fetch<{ deck: { title: string }, round: DeckCard[], pool: DeckCard[] }>(`/api/me/decks/${deckId.value}/round`)
@@ -71,7 +74,8 @@ function onAnswer(cardId: string, correct: boolean) {
 async function onFinish(results: { cardId: string, correct: boolean }[]) {
   try {
     if (deckId.value) {
-      const r = await $fetch<{ xpGained: number }>(`/api/me/decks/${deckId.value}/answers`, { method: 'POST', body: { answers: results } })
+      const durationSeconds = Math.max(1, Math.round((Date.now() - startedAt.value) / 1000))
+      const r = await $fetch<{ xpGained: number }>(`/api/me/decks/${deckId.value}/answers`, { method: 'POST', body: { answers: results, durationSeconds } })
       xpEarned.value = r.xpGained
     } else {
       await Promise.all(pending)
