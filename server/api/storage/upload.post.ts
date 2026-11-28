@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 
-type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image'
+type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission'
 const STAFF_PURPOSES: Purpose[] = ['test-audio', 'test-asset']
-const TEACHER_PURPOSES: Purpose[] = ['course-file', 'course-audio', 'course-media', 'course-image']
+const TEACHER_PURPOSES: Purpose[] = ['course-file', 'course-audio', 'course-media', 'course-image', 'assignment-file']
 
 const PREFIX: Record<Purpose, string> = {
   'test-audio': 'tests/audio',
@@ -13,8 +13,29 @@ const PREFIX: Record<Purpose, string> = {
   'course-file': 'courses/files',
   'course-audio': 'courses/audio',
   'course-media': 'courses/media',
-  'course-image': 'courses/images'
+  'course-image': 'courses/images',
+  'assignment-file': 'courses/assignments',
+  'assignment-submission': 'courses/submissions'
 }
+
+const ASSIGNMENT_DOC_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/zip',
+  'application/x-zip-compressed',
+  'text/plain',
+  'text/csv'
+]
+const isSafeAssignmentMime = (mime: string) =>
+  (mime.startsWith('image/') && mime !== 'image/svg+xml')
+  || mime.startsWith('audio/')
+  || ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)
+  || ASSIGNMENT_DOC_MIMES.includes(mime)
 
 // What each purpose may hold. Test files are pictures (maps, diagrams, charts) and
 // transcripts (WebVTT, text or PDF); an SVG opened at its own URL is a document and can carry script.
@@ -30,7 +51,10 @@ const ALLOWED: Record<Purpose, (mime: string) => boolean> = {
   // A dictation's recording: a sound or a video file.
   'course-media': mime => mime.startsWith('audio/') || ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime),
   // Course covers and LMS question illustrations.
-  'course-image': mime => mime.startsWith('image/') && mime !== 'image/svg+xml'
+  'course-image': mime => mime.startsWith('image/') && mime !== 'image/svg+xml',
+  // Assignment reference attachments (teacher) & student submission files.
+  'assignment-file': isSafeAssignmentMime,
+  'assignment-submission': isSafeAssignmentMime
 }
 
 const EXT_BY_TYPE: Record<string, string> = {
@@ -38,7 +62,11 @@ const EXT_BY_TYPE: Record<string, string> = {
   'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
   'audio/aac': 'aac', 'audio/flac': 'flac',
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
-  'image/avif': 'avif', 'image/heic': 'heic', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'text/vtt': 'vtt', 'application/pdf': 'pdf'
+  'image/avif': 'avif', 'image/heic': 'heic', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'text/vtt': 'vtt', 'application/pdf': 'pdf',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'text/plain': 'txt', 'text/csv': 'csv'
 }
 
 /**

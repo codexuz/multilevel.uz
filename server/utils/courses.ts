@@ -5,6 +5,7 @@ import {
   attempts,
   classGroups,
   classMembers,
+  courseAssignmentSubmissions,
   courseEnrollments,
   courseLessons,
   courseModules,
@@ -258,12 +259,21 @@ function link(v: unknown) {
   }
 }
 
-/** A lesson's fields as the editor sends them; only those given are kept. */
-export async function lessonValues(body: Record<string, unknown>, partial: boolean, courseId?: string) {
+/** A curriculum item's fields as the editor sends them; only those given are kept. */
+export async function lessonValues(body: Record<string, unknown>, partial: boolean, courseId?: string, existing?: Lesson) {
   const out: Partial<typeof courseLessons.$inferInsert> = {}
+  if (body.itemType !== undefined) {
+    const it = String(body.itemType).toUpperCase()
+    if (!['LESSON', 'QUIZ', 'ASSIGNMENT'].includes(it)) throw createError({ statusCode: 400, message: 'Invalid curriculum item type' })
+    out.itemType = it
+  } else if (!partial) {
+    out.itemType = 'LESSON'
+  }
+  const effectiveType = out.itemType ?? existing?.itemType ?? 'LESSON'
+
   if (body.title !== undefined || !partial) {
     const title = text(body.title, 160)
-    if (!title) throw createError({ statusCode: 400, message: 'Give the lesson a title' })
+    if (!title) throw createError({ statusCode: 400, message: 'Give the item a title' })
     out.title = title
   }
   if (body.summary !== undefined) out.summary = text(body.summary, 400) || null
@@ -319,6 +329,9 @@ export async function lessonValues(body: Record<string, unknown>, partial: boole
     if (files.some(f => !s3KeyFromUrl(f.url)?.startsWith('courses/'))) throw createError({ statusCode: 400, message: 'Upload the files here' })
     out.files = files
   }
+  if (effectiveType === 'ASSIGNMENT' && (body.assignmentConfig !== undefined || !partial)) {
+    out.assignmentConfig = normalizeAssignmentConfig(body.assignmentConfig, existing?.assignmentConfig)
+  }
   return out
 }
 
@@ -327,8 +340,32 @@ export async function addLesson(course: Course, body: Record<string, unknown>) {
   const db = useDb()
   const [last] = await db.select({ n: sql<number>`coalesce(max(${courseLessons.position}), 0)::int` }).from(courseLessons).where(eq(courseLessons.courseId, course.id))
   const [l] = await db.insert(courseLessons).values({ ...v, title: v.title!, courseId: course.id, position: (last?.n ?? 0) + 1 }).returning()
+  let primaryExerciseId: string | null = null
+  if (l!.itemType === 'QUIZ') {
+    const quizDefaults = exerciseValues({
+      title: l!.title,
+      instructions: body.instructions ?? null,
+      exerciseType: 'QUIZ',
+      passingScore: body.passingScore ?? course.passingScore ?? 70,
+      timeLimitSeconds: body.timeLimitSeconds ?? null,
+      maxAttempts: body.maxAttempts ?? null,
+      questionOrder: body.questionOrder ?? 'FIXED',
+      maxQuestions: body.maxQuestions ?? null,
+      questionLayout: body.questionLayout ?? 'FULL_PAGE',
+      allowCheckButton: body.allowCheckButton ?? false,
+      answerShowing: body.answerShowing ?? 'AFTER_SUBMIT',
+      requiredForCompletion: body.requiredForCompletion ?? true
+    }, false)
+    const [ex] = await db.insert(lessonExercises).values({
+      ...quizDefaults,
+      title: quizDefaults.title!,
+      lessonId: l!.id,
+      position: 1
+    }).returning()
+    primaryExerciseId = ex!.id
+  }
   await db.update(courses).set({ updatedAt: new Date() }).where(eq(courses.id, course.id))
-  return l!
+  return { ...l!, primaryExerciseId }
 }
 
 /** Puts the lessons in the order given (ids of this course's lessons, or a module's lessons). */
@@ -470,7 +507,7 @@ export async function learnerCourses(userId: string) {
   return list.map(c => ({ ...c, done: done.find(d => d.courseId === c.id)?.n ?? 0 }))
 }
 
-/** A course's page: its units/modules, lessons (with content drip state and exercise counts), and viewer access. */
+/** A course's page: its units/modules, curriculum items (Lesson | Quiz | Assignment), drip state, and viewer access. */
 export async function courseView(viewer: Viewer, course: Course) {
   const access = await accessTo(viewer, course)
   if (!access.see) throw createError({ statusCode: 404, message: 'Course not found' })
@@ -478,30 +515,53 @@ export async function courseView(viewer: Viewer, course: Course) {
   const { modules: mods, lessons } = await loadOrderedCurriculum(course.id)
   const [card] = await cards([course])
   const lessonIds = lessons.map(l => l.id)
-  const [doneRows, exerciseCounts, handedIn, [speakingRow]] = await Promise.all([
+  const [doneRows, exRows, handedIn, [speakingRow]] = await Promise.all([
     viewer && access.learn && lessonIds.length
       ? db.select({ id: lessonProgress.lessonId }).from(lessonProgress).where(and(eq(lessonProgress.userId, viewer.id), inArray(lessonProgress.lessonId, lessonIds)))
       : [],
     lessonIds.length
-      ? db.select({ lessonId: lessonExercises.lessonId, n: count() }).from(lessonExercises).where(inArray(lessonExercises.lessonId, lessonIds)).groupBy(lessonExercises.lessonId)
+      ? db.select({
+          id: lessonExercises.id,
+          lessonId: lessonExercises.lessonId,
+          exerciseType: lessonExercises.exerciseType,
+          passingScore: lessonExercises.passingScore,
+          timeLimitSeconds: lessonExercises.timeLimitSeconds,
+          maxQuestions: lessonExercises.maxQuestions,
+          questionLayout: lessonExercises.questionLayout
+        }).from(lessonExercises).where(inArray(lessonExercises.lessonId, lessonIds)).orderBy(asc(lessonExercises.position))
       : [],
     viewer && access.learn ? tasksDone(viewer.id, lessons) : Promise.resolve(new Set<string>()),
     db.select({ n: count() }).from(courseSpeakingQuestions).where(eq(courseSpeakingQuestions.courseId, course.id))
   ])
+  const exIds = exRows.map(e => e.id)
+  const qCounts = exIds.length
+    ? await db.select({ exerciseId: exerciseQuestions.exerciseId, n: count() }).from(exerciseQuestions).where(inArray(exerciseQuestions.exerciseId, exIds)).groupBy(exerciseQuestions.exerciseId)
+    : []
+  const qCountMap = new Map(qCounts.map(q => [q.exerciseId, Number(q.n)]))
+
   const doneIds = new Set(doneRows.map(r => r.id))
-  const exCountMap = new Map(exerciseCounts.map(r => [r.lessonId, r.n]))
+  const exByLesson = new Map<string, typeof exRows>()
+  for (const e of exRows) exByLesson.set(e.lessonId, [...(exByLesson.get(e.lessonId) ?? []), e])
   const dripMap = evaluateCourseDrip(course, mods, lessons, doneIds, access.teaches)
 
   const lessonItems = lessons.map((l, idx) => {
-    const exerciseCount = exCountMap.get(l.id) ?? 0
+    const itemType = (l.itemType || 'LESSON') as CourseItemType
+    const list = exByLesson.get(l.id) ?? []
+    const primary = itemType === 'QUIZ' ? list[0] ?? null : null
+    const exerciseCount = itemType === 'QUIZ' ? 0 : list.length
+    const quizQuestionCount = primary ? (primary.maxQuestions ? Math.min(primary.maxQuestions, qCountMap.get(primary.id) ?? 0) : (qCountMap.get(primary.id) ?? 0)) : 0
     return {
       id: l.id,
       moduleId: l.moduleId,
       position: idx + 1,
+      itemType,
       title: l.title,
       summary: l.summary,
       durationMinutes: l.durationMinutes,
       exerciseCount,
+      primaryExerciseId: primary?.id ?? null,
+      quizQuestionCount,
+      assignmentConfig: itemType === 'ASSIGNMENT' ? configOfAssignment(l) : null,
       has: what(l, exerciseCount),
       done: doneIds.has(l.id),
       taskDone: handedIn.has(l.id),
@@ -533,19 +593,26 @@ export async function courseView(viewer: Viewer, course: Course) {
     })
   }
 
+  const lessonCount = lessonItems.filter(i => i.itemType === 'LESSON').length
+  const quizCount = lessonItems.filter(i => i.itemType === 'QUIZ').length
+  const assignmentCount = lessonItems.filter(i => i.itemType === 'ASSIGNMENT').length
+
   return {
     ...card!,
     ...pageOf(course),
     access,
     totalMinutes: lessons.reduce((n, l) => n + (l.durationMinutes ?? 0), 0),
-    exerciseTotal: [...exCountMap.values()].reduce((n, x) => n + x, 0),
+    lessonCount,
+    quizCount,
+    assignmentCount,
+    exerciseTotal: exRows.length,
     speakingCount: Number(speakingRow?.n ?? 0),
     modules: moduleList,
     lessons: lessonItems
   }
 }
 
-/** A lesson for a learner (or the teacher): enforces content drip, includes exercises and full outline. */
+/** A curriculum item for a learner (or teacher/admin preview): enforces drip and returns Lesson, Quiz, or Assignment payload. */
 export async function lessonView(viewer: Viewer, lesson: Lesson) {
   const course = await findCourse(lesson.courseId)
   const access = await accessTo(viewer, course)
@@ -574,13 +641,20 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
     })
   }
 
+  const itemType = (lesson.itemType || 'LESSON') as CourseItemType
   const at = lessons.findIndex(o => o.id === lesson.id)
   const mod = lesson.moduleId ? mods.find(m => m.id === lesson.moduleId) : null
-  const [testRow, liveRow, exRows, taskDoneSet] = await Promise.all([
+  const [testRow, liveRow, exRows, taskDoneSet, myAssignSubs, assignCounts] = await Promise.all([
     lesson.taskTestId ? db.select({ slug: tests.slug, title: tests.title }).from(tests).where(eq(tests.id, lesson.taskTestId)).limit(1) : Promise.resolve([]),
     lesson.liveLessonId ? db.select().from(liveLessons).where(eq(liveLessons.id, lesson.liveLessonId)).limit(1) : Promise.resolve([]),
     db.select().from(lessonExercises).where(eq(lessonExercises.lessonId, lesson.id)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)),
-    viewer ? tasksDone(viewer.id, [lesson]) : Promise.resolve(new Set<string>())
+    viewer ? tasksDone(viewer.id, [lesson]) : Promise.resolve(new Set<string>()),
+    itemType === 'ASSIGNMENT' && viewer
+      ? db.select().from(courseAssignmentSubmissions).where(and(eq(courseAssignmentSubmissions.lessonId, lesson.id), eq(courseAssignmentSubmissions.userId, viewer.id))).orderBy(desc(courseAssignmentSubmissions.attemptNumber))
+      : Promise.resolve([]),
+    itemType === 'ASSIGNMENT' && access.teaches
+      ? assignmentSubmissionCounts([lesson.id])
+      : Promise.resolve(new Map<string, { total: number, pending: number }>())
   ])
   const test = testRow[0]
   const live = liveRow[0]
@@ -632,6 +706,11 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
         timeLimitSeconds: e.timeLimitSeconds,
         maxAttempts: e.maxAttempts,
         shuffleQuestions: e.shuffleQuestions,
+        questionOrder: e.questionOrder,
+        maxQuestions: e.maxQuestions,
+        questionLayout: e.questionLayout,
+        allowCheckButton: e.allowCheckButton,
+        answerShowing: e.answerShowing,
         showFeedback: e.showFeedback,
         requiredForCompletion: e.requiredForCompletion,
         questionCount: qs.length,
@@ -660,6 +739,11 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
       timeLimitSeconds: e.timeLimitSeconds,
       maxAttempts: e.maxAttempts,
       shuffleQuestions: e.shuffleQuestions,
+      questionOrder: e.questionOrder,
+      maxQuestions: e.maxQuestions,
+      questionLayout: e.questionLayout,
+      allowCheckButton: e.allowCheckButton,
+      answerShowing: e.answerShowing,
       showFeedback: e.showFeedback,
       requiredForCompletion: e.requiredForCompletion,
       questionCount: stats?.n ?? 0,
@@ -674,12 +758,20 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
     }
   })
 
-  const requiredPending = exercises.filter(e => e.requiredForCompletion && !e.passed).length
+  const assignmentConfig = itemType === 'ASSIGNMENT' ? configOfAssignment(lesson) : null
+  const assignmentPassed = itemType === 'ASSIGNMENT'
+    ? (assignmentConfig!.passPoints === 0 ? myAssignSubs.length > 0 : myAssignSubs.some(s => s.passed))
+    : false
+  const requiredPending = itemType === 'ASSIGNMENT'
+    ? (assignmentConfig!.requiredForCompletion && !assignmentPassed ? 1 : 0)
+    : exercises.filter(e => e.requiredForCompletion && !e.passed).length
+
   const outlineModules = mods.map(m => ({
     id: m.id,
     title: m.title,
     lessons: lessons.filter(l => l.moduleId === m.id).map(l => ({
       id: l.id,
+      itemType: l.itemType || 'LESSON',
       title: l.title,
       done: doneIds.has(l.id),
       locked: dripMap.get(l.id)?.locked ?? false
@@ -692,6 +784,7 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
       title: outlineModules.length ? 'Additional Lessons' : 'Lessons',
       lessons: ungroupedOutline.map(l => ({
         id: l.id,
+        itemType: l.itemType || 'LESSON',
         title: l.title,
         done: doneIds.has(l.id),
         locked: dripMap.get(l.id)?.locked ?? false
@@ -704,6 +797,7 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
 
   return {
     id: lesson.id,
+    itemType,
     moduleId: lesson.moduleId,
     module: mod ? { id: mod.id, title: mod.title, position: mod.position } : null,
     title: lesson.title,
@@ -713,6 +807,10 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
     videoUrl: lesson.videoUrl,
     audioUrl: lesson.audioUrl,
     files: lesson.files,
+    assignmentConfig,
+    assignmentSubmissions: myAssignSubs,
+    assignmentStats: access.teaches && itemType === 'ASSIGNMENT' ? (assignCounts.get(lesson.id) ?? { total: 0, pending: 0 }) : null,
+    primaryExercise: itemType === 'QUIZ' ? (exercises[0] ?? null) : null,
     task: test && lesson.taskSkill ? { test: test.title, skill: lesson.taskSkill, partNumber: lesson.taskPartNumber, to: taskPath(test.slug, lesson), done: taskDoneSet.has(lesson.id) } : null,
     // A cancelled online class is not shown to learners.
     live: live && live.status !== 'CANCELLED' ? liveView(live, true) : null,
@@ -725,25 +823,27 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
     outline: outlineModules,
     position: at + 1,
     of: lessons.length,
-    prev: prevL ? { id: prevL.id, title: prevL.title } : null,
-    next: nextL ? { id: nextL.id, title: nextL.title, locked: dripMap.get(nextL.id)?.locked ?? false } : null
+    prev: prevL ? { id: prevL.id, itemType: prevL.itemType || 'LESSON', title: prevL.title } : null,
+    next: nextL ? { id: nextL.id, itemType: nextL.itemType || 'LESSON', title: nextL.title, locked: dripMap.get(nextL.id)?.locked ?? false } : null
   }
 }
 
-/** For the teacher/admin: full curriculum (modules -> lessons -> exercises) and each learner's progress. */
+/** For the teacher/admin: full curriculum (modules -> Lesson | Quiz | Assignment) and each learner's progress. */
 export async function manageView(course: Course) {
   const db = useDb()
   const { modules: mods, lessons } = await loadOrderedCurriculum(course.id)
   const lessonIds = lessons.map(l => l.id)
+  const assignmentIds = lessons.filter(l => l.itemType === 'ASSIGNMENT').map(l => l.id)
   const testIds = [...new Set(lessons.map(l => l.taskTestId).filter((x): x is string => !!x))]
   const liveIds = lessons.map(l => l.liveLessonId).filter((x): x is string => !!x)
 
-  const [testRows, liveRows, exRows, learnerIds, [speakingRow]] = await Promise.all([
+  const [testRows, liveRows, exRows, learnerIds, [speakingRow], assignCounts] = await Promise.all([
     testIds.length ? db.select({ id: tests.id, slug: tests.slug, title: tests.title }).from(tests).where(inArray(tests.id, testIds)) : [],
     liveIds.length ? db.select().from(liveLessons).where(inArray(liveLessons.id, liveIds)) : [],
     lessonIds.length ? db.select().from(lessonExercises).where(inArray(lessonExercises.lessonId, lessonIds)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)) : [],
     courseAudience(course),
-    db.select({ n: count() }).from(courseSpeakingQuestions).where(eq(courseSpeakingQuestions.courseId, course.id))
+    db.select({ n: count() }).from(courseSpeakingQuestions).where(eq(courseSpeakingQuestions.courseId, course.id)),
+    assignmentSubmissionCounts(assignmentIds)
   ])
 
   const exIds = exRows.map(e => e.id)
@@ -766,6 +866,7 @@ export async function manageView(course: Course) {
   const [card] = await cards([course])
 
   const lessonList = lessons.map((l) => {
+    const itemType = (l.itemType || 'LESSON') as CourseItemType
     const t = testRows.find(x => x.id === l.taskTestId)
     const live = liveRows.find(x => x.id === l.liveLessonId)
     const exercises = exRows.filter(e => e.lessonId === l.id).map(e => ({
@@ -779,14 +880,21 @@ export async function manageView(course: Course) {
       timeLimitSeconds: e.timeLimitSeconds,
       maxAttempts: e.maxAttempts,
       shuffleQuestions: e.shuffleQuestions,
+      questionOrder: e.questionOrder,
+      maxQuestions: e.maxQuestions,
+      questionLayout: e.questionLayout,
+      allowCheckButton: e.allowCheckButton,
+      answerShowing: e.answerShowing,
       showFeedback: e.showFeedback,
       requiredForCompletion: e.requiredForCompletion,
       questionCount: e.exerciseType === 'SPEAKING'
         ? (spCounts.find(q => q.exerciseId === e.id)?.n ?? 0)
         : (qCounts.find(q => q.exerciseId === e.id)?.n ?? 0)
     }))
+    const subCount = assignCounts.get(l.id)
     return {
       id: l.id,
+      itemType,
       moduleId: l.moduleId,
       position: l.position,
       title: l.title,
@@ -796,6 +904,10 @@ export async function manageView(course: Course) {
       videoUrl: l.videoUrl,
       audioUrl: l.audioUrl,
       files: l.files,
+      assignmentConfig: itemType === 'ASSIGNMENT' ? configOfAssignment(l) : null,
+      submissionCount: subCount?.total ?? 0,
+      pendingSubmissionCount: subCount?.pending ?? 0,
+      primaryExerciseId: itemType === 'QUIZ' ? (exercises[0]?.id ?? null) : null,
       availableFrom: l.availableFrom,
       availableTo: l.availableTo,
       task: l.taskTestId ? { testId: l.taskTestId, test: t?.title ?? null, skill: l.taskSkill, partNumber: l.taskPartNumber } : null,
@@ -817,6 +929,9 @@ export async function manageView(course: Course) {
       availableTo: m.availableTo
     })),
     lessons: lessonList,
+    lessonCount: lessonList.filter(i => i.itemType === 'LESSON').length,
+    quizCount: lessonList.filter(i => i.itemType === 'QUIZ').length,
+    assignmentCount: lessonList.filter(i => i.itemType === 'ASSIGNMENT').length,
     tasks,
     exerciseTotal: exRows.length,
     speakingCount: Number(speakingRow?.n ?? 0),

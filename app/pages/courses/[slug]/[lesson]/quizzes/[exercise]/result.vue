@@ -4,6 +4,7 @@ import type { LmsExerciseDto, LmsQuestionDto, LmsQuestionGrade } from '#shared/u
 
 interface ExerciseAttemptDto {
   id: string
+  questionIds?: string[] | null
   score: number
   earnedPoints: number
   totalPoints: number
@@ -17,10 +18,12 @@ interface ExerciseAttemptDto {
 
 interface ExercisePagePayload extends LmsExerciseDto {
   teaches: boolean
+  canRevealAnswers?: boolean
   course: { id: string, slug: string, title: string }
   lesson: { id: string, title: string, next: { id: string, title: string, locked: boolean } | null }
   siblings: Array<{ id: string, position: number, title: string, passed: boolean }>
   questions: LmsQuestionDto[]
+  allQuestions?: LmsQuestionDto[]
   attempts: ExerciseAttemptDto[]
 }
 
@@ -123,7 +126,14 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
 
 const gradedItems = computed(() => {
   if (!ex.value || !activeAttempt.value) return []
-  return ex.value.questions.map((question, index) => ({
+  const pool = ex.value.allQuestions ?? ex.value.questions
+  let list = ex.value.questions
+  if (activeAttempt.value.questionIds?.length) {
+    const byId = new Map(pool.map(q => [q.id, q]))
+    const matched = activeAttempt.value.questionIds.map(id => byId.get(id)).filter((q): q is LmsQuestionDto => !!q)
+    if (matched.length) list = matched
+  }
+  return list.map((question, index) => ({
     question,
     index,
     answer: activeAttempt.value!.answers?.[question.id],

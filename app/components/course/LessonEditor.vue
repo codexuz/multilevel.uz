@@ -8,6 +8,7 @@ import { uploadFile } from '~/services/http'
  */
 export interface EditableLesson {
   id: string
+  itemType?: CourseItemType
   moduleId?: string | null
   title: string
   summary?: string | null
@@ -18,6 +19,10 @@ export interface EditableLesson {
   availableFrom?: string | null
   availableTo?: string | null
   files: { name: string, url: string, size: number | null }[]
+  assignmentConfig?: AssignmentConfig | null
+  primaryExerciseId?: string | null
+  submissionCount?: number
+  pendingSubmissionCount?: number
   task: { testId: string, test: string | null, skill: string | null, partNumber: number | null } | null
   live: LiveLesson | null
   exercises?: Array<{
@@ -25,6 +30,13 @@ export interface EditableLesson {
     title: string
     exerciseType: string
     passingScore: number
+    timeLimitSeconds?: number | null
+    maxAttempts?: number | null
+    maxQuestions?: number | null
+    questionOrder?: string
+    questionLayout?: string
+    allowCheckButton?: boolean
+    answerShowing?: string
     requiredForCompletion: boolean
     questionCount: number
   }>

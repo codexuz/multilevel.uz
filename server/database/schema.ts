@@ -809,16 +809,18 @@ export const courseModules = pgTable('course_modules', {
   updatedAt: updated()
 }, t => [index('course_modules_course_idx').on(t.courseId, t.position)])
 
-/** A lesson of a course/unit: text, video, interactive exercises, exam task, PDFs, and Google Meet class. */
+/** A curriculum item of a course/unit (Tutor LMS model): LESSON | QUIZ | ASSIGNMENT. */
 export const courseLessons = pgTable('course_lessons', {
   id: uuid('id').primaryKey().defaultRandom(),
   courseId: uuid('course_id').notNull().references(() => courses.id, { onDelete: 'cascade' }),
   moduleId: uuid('module_id').references(() => courseModules.id, { onDelete: 'set null' }),
   position: integer('position').notNull().default(1),
+  /** LESSON | QUIZ | ASSIGNMENT */
+  itemType: text('item_type').notNull().default('LESSON'),
   title: text('title').notNull(),
   summary: text('summary'),
   durationMinutes: integer('duration_minutes'),
-  /** Sanitized rich text. */
+  /** Sanitized rich text (lesson content or assignment instructions). */
   body: text('body'),
   videoUrl: text('video_url'),
   /** A listening: an uploaded file (courses/ key) or an http(s) address, played with the waveform player. */
@@ -827,10 +829,21 @@ export const courseLessons = pgTable('course_lessons', {
   taskTestId: uuid('task_test_id').references(() => tests.id, { onDelete: 'set null' }),
   taskSkill: text('task_skill'),
   taskPartNumber: integer('task_part_number'),
-  /** PDFs to download: [{ name, url, size }]. */
+  /** Lesson handouts or assignment attachments: [{ name, url, size }]. */
   files: jsonb('files').notNull().default([]),
+  /** Assignment settings (deadline, totalPoints, passPoints, maxFileSizeMb, maxFiles, maxResubmissions, allowLate, requiredForCompletion). */
+  assignmentConfig: jsonb('assignment_config').$type<{
+    deadline: string | null
+    totalPoints: number
+    passPoints: number
+    maxFileSizeMb: number
+    maxFiles: number
+    maxResubmissions: number | null
+    allowLate: boolean
+    requiredForCompletion: boolean
+  } | null>(),
   liveLessonId: uuid('live_lesson_id').references(() => liveLessons.id, { onDelete: 'set null' }),
-  /** Optional content drip date window for this lesson. */
+  /** Optional content drip date window for this item. */
   availableFrom: timestamp('available_from', { withTimezone: true }),
   availableTo: timestamp('available_to', { withTimezone: true }),
   createdAt: created(),
@@ -840,19 +853,29 @@ export const courseLessons = pgTable('course_lessons', {
   index('course_lessons_module_idx').on(t.moduleId, t.position)
 ])
 
-/** An interactive exercise inside a lesson (Practice, Quiz, or Homework). */
+/** A quiz or embedded speaking/practice exercise attached to a curriculum item. */
 export const lessonExercises = pgTable('lesson_exercises', {
   id: uuid('id').primaryKey().defaultRandom(),
   lessonId: uuid('lesson_id').notNull().references(() => courseLessons.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(1),
   title: text('title').notNull(),
   instructions: text('instructions'),
-  /** PRACTICE | QUIZ | HOMEWORK */
+  /** PRACTICE | QUIZ | HOMEWORK | SPEAKING */
   exerciseType: text('exercise_type').notNull().default('PRACTICE'),
   passingScore: integer('passing_score').notNull().default(70),
   timeLimitSeconds: integer('time_limit_seconds'),
   maxAttempts: integer('max_attempts'),
   shuffleQuestions: boolean('shuffle_questions').notNull().default(false),
+  /** FIXED | RANDOM | ASCENDING | DESCENDING */
+  questionOrder: text('question_order').notNull().default('FIXED'),
+  /** Max questions presented per quiz attempt (null = all questions). */
+  maxQuestions: integer('max_questions'),
+  /** FULL_PAGE | SINGLE_QUESTION */
+  questionLayout: text('question_layout').notNull().default('FULL_PAGE'),
+  /** Whether to show a per-question Check button during the quiz. */
+  allowCheckButton: boolean('allow_check_button').notNull().default(false),
+  /** AFTER_SUBMIT | IMMEDIATE | AFTER_PASS | AFTER_MAX_ATTEMPTS | NEVER */
+  answerShowing: text('answer_showing').notNull().default('AFTER_SUBMIT'),
   /** IMMEDIATE | AFTER_SUBMIT */
   showFeedback: text('show_feedback').notNull().default('AFTER_SUBMIT'),
   requiredForCompletion: boolean('required_for_completion').notNull().default(false),
@@ -885,11 +908,13 @@ export const exerciseQuestions = pgTable('exercise_questions', {
   updatedAt: updated()
 }, t => [index('exercise_questions_exercise_idx').on(t.exerciseId, t.position)])
 
-/** A student's graded attempt at a lesson exercise. */
+/** A student's graded attempt at a lesson exercise / quiz. */
 export const exerciseAttempts = pgTable('exercise_attempts', {
   id: uuid('id').primaryKey().defaultRandom(),
   exerciseId: uuid('exercise_id').notNull().references(() => lessonExercises.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** Exact ordered subset of question IDs presented in this attempt (null = all questions). */
+  questionIds: jsonb('question_ids').$type<string[] | null>(),
   answers: jsonb('answers').notNull().default({}),
   results: jsonb('results').notNull().default({}),
   /** Percentage 0..100 */
@@ -908,6 +933,30 @@ export const exerciseAttempts = pgTable('exercise_attempts', {
 }, t => [
   index('exercise_attempts_user_idx').on(t.userId, t.submittedAt),
   index('exercise_attempts_exercise_idx').on(t.exerciseId, t.userId)
+])
+
+/** A student's submission (or resubmission) to a course ASSIGNMENT item. */
+export const courseAssignmentSubmissions = pgTable('course_assignment_submissions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  lessonId: uuid('lesson_id').notNull().references(() => courseLessons.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  attemptNumber: integer('attempt_number').notNull().default(1),
+  content: text('content'),
+  attachments: jsonb('attachments').$type<{ name: string, url: string, size: number | null }[]>().notNull().default([]),
+  /** SUBMITTED | GRADED | REVISION_REQUESTED */
+  status: text('status').notNull().default('SUBMITTED'),
+  score: integer('score'),
+  passed: boolean('passed').notNull().default(false),
+  feedback: text('feedback'),
+  isLate: boolean('is_late').notNull().default(false),
+  gradedById: uuid('graded_by_id').references(() => users.id, { onDelete: 'set null' }),
+  gradedAt: timestamp('graded_at', { withTimezone: true }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('course_assignment_sub_lesson_user_idx').on(t.lessonId, t.userId, t.attemptNumber),
+  index('course_assignment_sub_lesson_status_idx').on(t.lessonId, t.status)
 ])
 
 /** Who took a public course (a private one's students are the teacher's class students). */

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { CourseCard } from '~/components/course/Card.vue'
-import type { DripMode, DripState } from '#shared/utils/lms'
+import type { AssignmentConfig, CourseItemType, DripMode, DripState } from '#shared/utils/lms'
 
 /**
  * A course's page, for anyone who may see it: what it is (cover or intro video, summary, what
  * learners will learn, the description, requirements, who it is for), its curriculum by topic with
- * each lesson's contents and whether it is open yet, and beside it the way in (enroll, or the next
- * lesson and the learner's progress) with what the course includes. A public course is for search
- * engines too; a private one is not.
+ * each Lesson | Quiz | Assignment and whether it is open yet, and beside it the way in (enroll,
+ * teacher/admin preview, or the next item and learner progress) with what the course includes.
  */
 definePageMeta({ guestLayout: true })
 
@@ -15,10 +14,13 @@ interface LessonRow {
   id: string
   moduleId: string | null
   position: number
+  itemType?: CourseItemType
   title: string
   summary: string | null
   durationMinutes: number | null
   exerciseCount: number
+  quizQuestionCount?: number
+  assignmentConfig?: AssignmentConfig | null
   has: { text: boolean, video: boolean, audio?: boolean, task: boolean, files: boolean, live: boolean, exercises: boolean }
   done: boolean
   taskDone: boolean
@@ -42,6 +44,9 @@ interface CourseView extends Omit<CourseCard, 'lessons'> {
   requirements: string[]
   audience: string[]
   totalMinutes: number
+  lessonCount?: number
+  quizCount?: number
+  assignmentCount?: number
   exerciseTotal: number
   speakingCount?: number
   dripMode: DripMode
@@ -71,11 +76,15 @@ useSeoMeta({
 /** The intro video plays here (YouTube, Vimeo or a video file). */
 const playable = computed(() => !!(youtubeId(c.value!.introVideoUrl) || isVideoFile(c.value!.introVideoUrl) || videoEmbed(c.value!.introVideoUrl)))
 const duration = (min: number) => (min >= 60 ? t('builder.hoursMinutes', { h: Math.floor(min / 60), m: min % 60 }) : t('builder.minutes', { n: min }))
+const lessonTotal = computed(() => c.value!.lessonCount ?? c.value!.lessons.filter(l => (l.itemType ?? 'LESSON') === 'LESSON').length)
+const quizTotal = computed(() => (c.value!.quizCount ?? 0) || c.value!.exerciseTotal)
+const assignmentTotal = computed(() => c.value!.assignmentCount ?? 0)
 /** What the course includes, for the card beside it. */
 const includes = computed(() => [
-  { icon: 'i-lucide-book-open', label: t('courses.lessons', { n: c.value!.lessons.length }, c.value!.lessons.length) },
+  lessonTotal.value ? { icon: 'i-lucide-book-open', label: t('courses.lessons', { n: lessonTotal.value }, lessonTotal.value) } : null,
+  quizTotal.value ? { icon: 'i-lucide-list-checks', label: t('builder.quizCount', { n: quizTotal.value }, quizTotal.value) } : null,
+  assignmentTotal.value ? { icon: 'i-lucide-clipboard-pen', label: t('assignment.count', { n: assignmentTotal.value }, assignmentTotal.value) } : null,
   c.value!.totalMinutes ? { icon: 'i-lucide-clock', label: t('coursePage.totalTime', { time: duration(c.value!.totalMinutes) }) } : null,
-  c.value!.exerciseTotal ? { icon: 'i-lucide-list-checks', label: t('builder.quizCount', { n: c.value!.exerciseTotal }, c.value!.exerciseTotal) } : null,
   c.value!.speakingCount ? { icon: 'i-lucide-mic', label: t('speakingStudio.includesCount', { n: c.value!.speakingCount }) } : null,
   c.value!.lessons.some(l => l.has.live) ? { icon: 'i-lucide-video', label: t('coursePage.liveClasses') } : null,
   c.value!.lessons.some(l => l.has.files) ? { icon: 'i-lucide-paperclip', label: t('coursePage.downloads') } : null,
@@ -87,6 +96,7 @@ const topicLabel = (m: ModuleView, i: number) => (m.id === '__ungrouped__' ? t(c
 const done = computed(() => c.value!.lessons.filter(l => l.done).length)
 const progress = computed(() => (c.value!.lessons.length ? Math.round(done.value / c.value!.lessons.length * 100) : 0))
 const nextLesson = computed(() => c.value!.lessons.find(l => !l.done && !l.drip.locked) ?? c.value!.lessons.find(l => !l.drip.locked) ?? c.value!.lessons[0] ?? null)
+const firstPreviewLesson = computed(() => c.value!.lessons[0] ?? null)
 
 const folded = ref<Record<string, boolean>>({})
 const toggle = (id: string) => (folded.value[id] = !folded.value[id])
@@ -164,6 +174,14 @@ function lockLabel(drip: DripState): string {
     back="/courses"
   >
     <template #actions>
+      <UButton
+        v-if="c!.access.teaches && firstPreviewLesson"
+        :to="`/courses/${c!.slug}/${firstPreviewLesson.id}`"
+        :label="t('builder.previewCourse')"
+        icon="i-lucide-eye"
+        color="primary"
+        variant="soft"
+      />
       <UButton
         v-if="c!.access.teaches"
         :to="`/courses/manage/${c!.id}`"
@@ -275,7 +293,13 @@ function lockLabel(drip: DripState): string {
               {{ t('coursePage.curriculum') }}
             </h2>
             <p class="text-sm text-muted">
-              {{ [t('builder.topicCount', { n: c!.modules.filter(m => m.id !== '__ungrouped__').length }, c!.modules.filter(m => m.id !== '__ungrouped__').length), t('courses.lessons', { n: c!.lessons.length }, c!.lessons.length), c!.totalMinutes ? duration(c!.totalMinutes) : null].filter(Boolean).join(' · ') }}
+              {{ [
+                t('builder.topicCount', { n: c!.modules.filter(m => m.id !== '__ungrouped__').length }, c!.modules.filter(m => m.id !== '__ungrouped__').length),
+                lessonTotal ? t('courses.lessons', { n: lessonTotal }, lessonTotal) : null,
+                quizTotal ? t('builder.quizCount', { n: quizTotal }, quizTotal) : null,
+                assignmentTotal ? t('assignment.count', { n: assignmentTotal }, assignmentTotal) : null,
+                c!.totalMinutes ? duration(c!.totalMinutes) : null
+              ].filter(Boolean).join(' · ') }}
             </p>
           </div>
 
@@ -307,7 +331,7 @@ function lockLabel(drip: DripState): string {
                   </p>
                 </div>
                 <span class="text-xs text-muted tabular-nums shrink-0">
-                  <template v-if="c!.access.learn">{{ mod.lessons.filter(l => l.done).length }}/</template>{{ t('courses.lessons', { n: mod.lessons.length }, mod.lessons.length) }}
+                  <template v-if="c!.access.learn">{{ mod.lessons.filter(l => l.done).length }}/</template>{{ t('builder.itemsCount', { n: mod.lessons.length }) }}
                 </span>
               </button>
               <p
@@ -334,29 +358,69 @@ function lockLabel(drip: DripState): string {
                   >
                     <span
                       class="size-7 shrink-0 rounded-full grid place-items-center text-xs font-semibold"
-                      :class="l.done ? 'bg-success text-inverted' : 'bg-elevated text-toned'"
+                      :class="l.done ? 'bg-success text-inverted' : l.itemType === 'QUIZ' ? 'bg-primary/10 text-primary' : l.itemType === 'ASSIGNMENT' ? 'bg-warning/15 text-warning' : 'bg-elevated text-toned'"
                     >
                       <UIcon
                         v-if="l.done"
                         name="i-lucide-check"
                         class="size-4"
                       />
+                      <UIcon
+                        v-else-if="l.itemType === 'QUIZ'"
+                        name="i-lucide-list-checks"
+                        class="size-4"
+                      />
+                      <UIcon
+                        v-else-if="l.itemType === 'ASSIGNMENT'"
+                        name="i-lucide-clipboard-pen"
+                        class="size-4"
+                      />
                       <template v-else>{{ l.position }}</template>
                     </span>
                     <div class="flex-1 min-w-0">
-                      <p
-                        class="font-medium truncate"
-                        :class="l.drip.locked && c!.access.learn ? 'text-muted' : 'text-highlighted'"
-                      >
-                        {{ l.title }}
-                      </p>
+                      <div class="flex items-center gap-2 min-w-0">
+                        <p
+                          class="font-medium truncate"
+                          :class="l.drip.locked && c!.access.learn && !c!.access.teaches ? 'text-muted' : 'text-highlighted'"
+                        >
+                          {{ l.title }}
+                        </p>
+                        <UBadge
+                          v-if="l.itemType === 'QUIZ'"
+                          :label="t('builder.quiz')"
+                          color="primary"
+                          variant="subtle"
+                          size="xs"
+                          class="shrink-0"
+                        />
+                        <UBadge
+                          v-else-if="l.itemType === 'ASSIGNMENT'"
+                          :label="t('assignment.label')"
+                          color="warning"
+                          variant="subtle"
+                          size="xs"
+                          class="shrink-0"
+                        />
+                      </div>
                       <p class="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-                        <span v-if="l.durationMinutes">{{ duration(l.durationMinutes) }}</span>
-                        <span v-if="l.exerciseCount">{{ t('builder.quizCount', { n: l.exerciseCount }, l.exerciseCount) }}</span>
-                        <span v-if="l.drip.locked && c!.access.learn">{{ lockLabel(l.drip) }}</span>
+                        <template v-if="l.itemType === 'QUIZ'">
+                          <span v-if="l.quizQuestionCount">{{ t('quiz.questionsCount', { n: l.quizQuestionCount }) }}</span>
+                        </template>
+                        <template v-else-if="l.itemType === 'ASSIGNMENT'">
+                          <span v-if="l.assignmentConfig?.totalPoints">{{ t('assignment.pointsBadge', { n: l.assignmentConfig.totalPoints }) }}</span>
+                          <span v-if="l.assignmentConfig?.deadline">{{ t('assignment.dueShort', { date: fmtDate(l.assignmentConfig.deadline) }) }}</span>
+                        </template>
+                        <template v-else>
+                          <span v-if="l.durationMinutes">{{ duration(l.durationMinutes) }}</span>
+                          <span v-if="l.exerciseCount">{{ t('builder.quizCount', { n: l.exerciseCount }, l.exerciseCount) }}</span>
+                        </template>
+                        <span v-if="l.drip.locked && c!.access.learn && !c!.access.teaches">{{ lockLabel(l.drip) }}</span>
                       </p>
                     </div>
-                    <span class="hidden sm:flex items-center gap-1.5 text-dimmed">
+                    <span
+                      v-if="(l.itemType ?? 'LESSON') === 'LESSON'"
+                      class="hidden sm:flex items-center gap-1.5 text-dimmed"
+                    >
                       <UIcon
                         v-for="i in icons(l)"
                         :key="i"
@@ -365,9 +429,9 @@ function lockLabel(drip: DripState): string {
                       />
                     </span>
                     <UIcon
-                      :name="!c!.access.learn || l.drip.locked ? 'i-lucide-lock' : 'i-lucide-chevron-right'"
+                      :name="!c!.access.learn || (l.drip.locked && !c!.access.teaches) ? 'i-lucide-lock' : 'i-lucide-chevron-right'"
                       class="size-4 shrink-0"
-                      :class="!c!.access.learn || l.drip.locked ? 'text-dimmed' : 'text-muted'"
+                      :class="!c!.access.learn || (l.drip.locked && !c!.access.teaches) ? 'text-dimmed' : 'text-muted'"
                     />
                   </component>
                 </li>
@@ -436,16 +500,50 @@ function lockLabel(drip: DripState): string {
           >
           <div class="p-5 flex flex-col gap-4">
             <template v-if="c!.access.teaches">
-              <p class="text-sm text-muted">
-                {{ c!.published ? (c!.visibility === 'PUBLIC' ? t('courses.livepublic') : t('courses.liveprivate')) : t('courses.draftText') }}
-              </p>
-              <UButton
-                :to="`/courses/manage/${c!.id}`"
-                :label="t('courses.edit')"
-                icon="i-lucide-pencil"
-                block
-                size="lg"
-              />
+              <div class="flex flex-col gap-1.5">
+                <UBadge
+                  :label="t('builder.previewMode')"
+                  icon="i-lucide-eye"
+                  color="info"
+                  variant="subtle"
+                  size="sm"
+                  class="self-start"
+                />
+                <p class="text-sm text-muted">
+                  {{ c!.published ? (c!.visibility === 'PUBLIC' ? t('courses.livepublic') : t('courses.liveprivate')) : t('courses.draftText') }}
+                </p>
+              </div>
+              <div class="flex flex-col gap-2">
+                <UButton
+                  v-if="firstPreviewLesson"
+                  :to="`/courses/${c!.slug}/${firstPreviewLesson.id}`"
+                  :label="t('builder.previewCourse')"
+                  icon="i-lucide-eye"
+                  trailing-icon="i-lucide-arrow-right"
+                  block
+                  size="lg"
+                  data-testid="preview-course"
+                />
+                <UButton
+                  :to="`/courses/manage/${c!.id}`"
+                  :label="t('courses.edit')"
+                  icon="i-lucide-pencil"
+                  :color="firstPreviewLesson ? 'neutral' : 'primary'"
+                  :variant="firstPreviewLesson ? 'outline' : 'solid'"
+                  block
+                  :size="firstPreviewLesson ? 'md' : 'lg'"
+                />
+                <UButton
+                  v-if="(c!.speakingCount ?? 0) > 0"
+                  :to="`/courses/${c!.slug}/speaking`"
+                  :label="t('speakingStudio.title')"
+                  icon="i-lucide-mic"
+                  color="neutral"
+                  variant="ghost"
+                  block
+                  size="sm"
+                />
+              </div>
             </template>
             <template v-else-if="c!.access.learn">
               <div>

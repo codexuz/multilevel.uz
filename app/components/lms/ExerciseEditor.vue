@@ -28,11 +28,15 @@ const tabs = computed(() => [
 const settings = reactive({
   title: '',
   instructions: '',
-  exerciseType: 'PRACTICE' as ExerciseType,
+  exerciseType: 'QUIZ' as ExerciseType,
   passingScore: 70,
   timeLimitMinutes: undefined as number | undefined,
   maxAttempts: undefined as number | undefined,
-  shuffleQuestions: false,
+  questionOrder: 'FIXED' as QuizQuestionOrder,
+  maxQuestions: undefined as number | undefined,
+  questionLayout: 'FULL_PAGE' as QuizLayout,
+  allowCheckButton: false,
+  answerShowing: 'AFTER_SUBMIT' as QuizAnswerShowing,
   requiredForCompletion: false
 })
 
@@ -44,10 +48,18 @@ watch(ex, (v) => {
   settings.passingScore = v.passingScore
   settings.timeLimitMinutes = v.timeLimitSeconds ? Math.round(v.timeLimitSeconds / 60) : undefined
   settings.maxAttempts = v.maxAttempts ?? undefined
-  settings.shuffleQuestions = v.shuffleQuestions
+  settings.questionOrder = (v.questionOrder as QuizQuestionOrder) || (v.shuffleQuestions ? 'RANDOM' : 'FIXED')
+  settings.maxQuestions = v.maxQuestions ?? undefined
+  settings.questionLayout = (v.questionLayout as QuizLayout) || 'FULL_PAGE'
+  settings.allowCheckButton = !!v.allowCheckButton
+  settings.answerShowing = (v.answerShowing as QuizAnswerShowing) || (v.showFeedback === 'IMMEDIATE' ? 'IMMEDIATE' : 'AFTER_SUBMIT')
   settings.requiredForCompletion = v.requiredForCompletion
   if (v.exerciseType === 'SPEAKING' && tab.value === 'preview') tab.value = 'questions'
 }, { immediate: true })
+
+const questionOrderItems = computed(() => QUIZ_QUESTION_ORDERS.map(v => ({ label: t(`quizSettings.order.${v}`), value: v })))
+const layoutItems = computed(() => QUIZ_LAYOUTS.map(v => ({ label: t(`quizSettings.layout.${v}`), value: v })))
+const answerShowingItems = computed(() => QUIZ_ANSWER_SHOWING.map(v => ({ label: t(`quizSettings.answerShowing.${v}`), value: v })))
 
 const savingSettings = ref(false)
 async function saveSettings() {
@@ -63,7 +75,11 @@ async function saveSettings() {
         passingScore: settings.passingScore,
         timeLimitSeconds: settings.timeLimitMinutes ? settings.timeLimitMinutes * 60 : null,
         maxAttempts: settings.maxAttempts || null,
-        shuffleQuestions: settings.shuffleQuestions,
+        questionOrder: settings.questionOrder,
+        maxQuestions: settings.maxQuestions || null,
+        questionLayout: settings.questionLayout,
+        allowCheckButton: settings.allowCheckButton,
+        answerShowing: settings.answerShowing,
         requiredForCompletion: settings.requiredForCompletion
       }
     })
@@ -316,6 +332,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
             v-model="settings.timeLimitMinutes"
             :min="1"
             :max="240"
+            :placeholder="t('quizSettings.noLimit')"
             class="w-full"
           />
         </UFormField>
@@ -323,21 +340,75 @@ async function deleteQuestion(q: LmsQuestionDto) {
           <UInputNumber
             v-model="settings.maxAttempts"
             :min="1"
-            :max="50"
+            :max="100"
+            :placeholder="t('assignment.unlimited')"
             class="w-full"
           />
         </UFormField>
       </div>
-      <div class="flex flex-col gap-2">
+      <div
+        v-if="settings.exerciseType !== 'SPEAKING'"
+        class="grid sm:grid-cols-2 gap-3"
+      >
+        <UFormField
+          :label="t('quizSettings.questionOrder')"
+          :help="t('quizSettings.questionOrderHelp')"
+        >
+          <USelect
+            v-model="settings.questionOrder"
+            :items="questionOrderItems"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('quizSettings.maxQuestions')"
+          :help="t('quizSettings.maxQuestionsHelp', { total: ex.questions.length })"
+        >
+          <UInputNumber
+            v-model="settings.maxQuestions"
+            :min="1"
+            :max="Math.max(1, ex.questions.length, 500)"
+            :placeholder="t('quizSettings.allQuestions')"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <div
+        v-if="settings.exerciseType !== 'SPEAKING'"
+        class="grid sm:grid-cols-2 gap-3"
+      >
+        <UFormField
+          :label="t('quizSettings.layoutLabel')"
+          :help="t('quizSettings.layoutHelp')"
+        >
+          <USelect
+            v-model="settings.questionLayout"
+            :items="layoutItems"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('quizSettings.answerShowingLabel')"
+          :help="t('quizSettings.answerShowingHelp')"
+        >
+          <USelect
+            v-model="settings.answerShowing"
+            :items="answerShowingItems"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <div class="flex flex-col gap-2.5">
+        <USwitch
+          v-if="settings.exerciseType !== 'SPEAKING'"
+          v-model="settings.allowCheckButton"
+          :label="t('quizSettings.allowCheckButton')"
+          :description="t('quizSettings.allowCheckButtonHelp')"
+        />
         <USwitch
           v-model="settings.requiredForCompletion"
           :label="t('xe.required')"
           :description="t('xe.requiredText')"
-        />
-        <USwitch
-          v-if="settings.exerciseType !== 'SPEAKING'"
-          v-model="settings.shuffleQuestions"
-          :label="t('xe.shuffle')"
         />
       </div>
       <div class="flex justify-end">
@@ -353,6 +424,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
     <LmsExercisePlayer
       v-else-if="tab === 'preview' && !isSpeaking"
       :exercise-id="exerciseId"
+      :preview="true"
     />
 
     <!-- Question Create/Edit Modal -->

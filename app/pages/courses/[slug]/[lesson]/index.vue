@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { LiveLesson } from '~/components/online/Row.vue'
-import type { DripState } from '#shared/utils/lms'
+import type { AssignmentConfig, AssignmentSubmissionDto, CourseItemType, DripState } from '#shared/utils/lms'
 
 /**
- * Student LMS Lesson Player:
+ * Student (and Teacher/Admin Preview) Course Item Player:
  * - Course Curriculum Outline sidebar (layouts/course.vue)
- * - Content Drip lock screen
- * - Video, Audio, Google Meet, rich notes, PDFs, linked Exam Task,
- *   and Quiz Overview Cards (name, instructions, details & links to dedicated Quiz & Result pages)
+ * - Content Drip lock screen (bypassed in Teacher/Admin preview mode)
+ * - Switches cleanly across Tutor LMS top-level item types:
+ *   - LESSON: Video, Audio, Google Meet, rich notes, Speaking Widgets, legacy quizzes, Exam Task, PDFs
+ *   - QUIZ: Interactive LmsExercisePlayer (Full Page / Single Question, Check button, Answer Showing, Preview)
+ *   - ASSIGNMENT: CourseAssignmentPlayer (Attachments, Deadline, Points, Upload Limits, Resubmissions, Grading)
  */
 interface LessonExerciseSummary {
   id: string
@@ -33,6 +35,7 @@ interface LessonExerciseSummary {
 
 interface LessonView {
   id: string
+  itemType: CourseItemType
   moduleId: string | null
   module: { id: string, title: string, position: number } | null
   title: string
@@ -42,6 +45,10 @@ interface LessonView {
   videoUrl: string | null
   audioUrl?: string | null
   files: { name: string, url: string, size: number | null }[]
+  assignmentConfig: AssignmentConfig | null
+  assignmentSubmissions: AssignmentSubmissionDto[]
+  assignmentStats: { total: number, pending: number } | null
+  primaryExercise: LessonExerciseSummary | null
   task: { test: string, skill: string, partNumber: number | null, to: string, done: boolean } | null
   live: LiveLesson | null
   exercises: LessonExerciseSummary[]
@@ -50,11 +57,11 @@ interface LessonView {
   drip: DripState
   done: boolean
   course: { id: string, slug: string, title: string, teaches: boolean, dripMode: string }
-  outline: Array<{ id: string, title: string, lessons: Array<{ id: string, title: string, done: boolean, locked: boolean }> }>
+  outline: Array<{ id: string, title: string, lessons: Array<{ id: string, itemType?: CourseItemType, title: string, done: boolean, locked: boolean }> }>
   position: number
   of: number
-  prev: { id: string, title: string } | null
-  next: { id: string, title: string, locked: boolean } | null
+  prev: { id: string, itemType?: CourseItemType, title: string } | null
+  next: { id: string, itemType?: CourseItemType, title: string, locked: boolean } | null
 }
 
 definePageMeta({ layout: 'course' })
@@ -103,6 +110,7 @@ const quizStatusBadge = (ex: LessonExerciseSummary) => {
   return { label: t('quiz.notStarted'), icon: 'i-lucide-circle-dashed', color: 'neutral' as const }
 }
 
+const itemType = computed<CourseItemType>(() => l.value?.itemType || 'LESSON')
 const speakingExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType === 'SPEAKING'))
 const quizExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType !== 'SPEAKING'))
 
@@ -118,6 +126,10 @@ async function toggleDone() {
   } finally {
     busy.value = false
   }
+}
+
+async function onItemProgressChanged() {
+  await Promise.all([refresh(), refreshOutline(), refreshXp()])
 }
 </script>
 
@@ -165,7 +177,7 @@ async function toggleDone() {
     </UCard>
   </AppPage>
 
-  <!-- Active Lesson Player -->
+  <!-- Active Course Item Player -->
   <AppPage
     v-else-if="l"
     :title="l.course.title"
@@ -173,249 +185,350 @@ async function toggleDone() {
     wide
   >
     <UContainer class="max-w-4xl px-0 flex flex-col gap-5">
-      <!-- Lesson Header -->
-      <UPageHeader
-        :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of }), l.durationMinutes ? t('builder.minutes', { n: l.durationMinutes }) : ''].filter(Boolean).join(' · ')"
-        :title="l.title"
-        :description="l.summary || undefined"
-        :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
-      />
-
-      <MediaVideoPlayer
-        v-if="l.videoUrl"
-        :src="l.videoUrl"
-        :title="l.title"
-      />
-
-      <MediaWaveAudio
-        v-if="l.audioUrl"
-        :src="l.audioUrl"
-        :title="t('media.listen')"
-      />
-
-      <UCard
-        v-if="l.live"
-        :ui="{ body: 'p-0' }"
+      <!-- Teacher / Admin Preview Banner -->
+      <UAlert
+        v-if="l.course.teaches"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-eye"
+        :title="t('builder.previewBannerTitle')"
+        :description="t('builder.previewBannerDesc')"
+        data-testid="teacher-preview-banner"
       >
-        <OnlineRow :lesson="l.live" />
-      </UCard>
-
-      <div
-        v-if="l.body"
-        class="rich-content leading-7"
-        v-html="l.body"
-      />
-
-      <!-- Embedded WordPress-style Speaking Widgets appended directly to the lesson -->
-      <template v-if="speakingExercises.length">
-        <USeparator />
-
-        <div class="flex flex-col gap-5">
-          <CourseSpeakingWidget
-            v-for="ex in speakingExercises"
-            :key="ex.id"
-            :course-id="l.course.id"
-            :course-slug="l.course.slug"
-            :lesson-id="l.id"
-            :exercise="ex"
-            :teaches="l.course.teaches"
-            @changed="refresh"
-          />
-        </div>
-      </template>
-
-      <!-- Quizzes Overview Section (name, instructions, details -> links to dedicated Quiz & Result pages) -->
-      <template v-if="quizExercises.length">
-        <USeparator />
-
-        <UPageHeader
-          :title="`${t('builder.quizzes')} (${quizExercises.length})`"
-          :ui="{ root: 'border-0 py-0', title: 'text-lg sm:text-xl' }"
-        />
-
-        <UPageList class="gap-4">
-          <UCard
-            v-for="ex in quizExercises"
-            :key="ex.id"
-            variant="outline"
-            :ui="{
-              header: 'flex flex-wrap items-start justify-between gap-3',
-              body: 'flex flex-col gap-3',
-              footer: 'flex flex-wrap items-center justify-between gap-2'
-            }"
-          >
-            <template #header>
-              <UUser
-                :name="ex.title"
-                :description="t(`builder.exType.${ex.exerciseType}`)"
-                :avatar="{
-                  icon: ex.passed ? 'i-lucide-circle-check' : 'i-lucide-list-checks',
-                  ui: ex.passed ? { root: 'bg-success/15', icon: 'text-success' } : { root: 'bg-primary/10', icon: 'text-primary' }
-                }"
-                size="md"
-              />
-              <UPageList class="flex-row flex-wrap items-center gap-1.5">
-                <UBadge
-                  v-if="ex.requiredForCompletion"
-                  :label="t('builder.required')"
-                  color="warning"
-                  variant="soft"
-                  size="sm"
-                />
-                <UBadge
-                  :label="quizStatusBadge(ex).label"
-                  :icon="quizStatusBadge(ex).icon"
-                  :color="quizStatusBadge(ex).color"
-                  variant="soft"
-                  size="sm"
-                />
-              </UPageList>
-            </template>
-
-            <UAlert
-              v-if="ex.instructions"
-              color="neutral"
-              variant="soft"
-              icon="i-lucide-info"
-              :description="ex.instructions"
-            />
-
-            <UPageList class="flex-row flex-wrap gap-2">
-              <UBadge
-                icon="i-lucide-help-circle"
-                :label="t('quiz.questionsCount', { n: ex.questionCount })"
-                color="neutral"
-                variant="subtle"
-                size="md"
-              />
-              <UBadge
-                v-if="ex.totalPoints > 0"
-                icon="i-lucide-award"
-                :label="t('quiz.pointsCount', { n: ex.totalPoints })"
-                color="neutral"
-                variant="subtle"
-                size="md"
-              />
-              <UBadge
-                icon="i-lucide-target"
-                :label="t('quiz.passMark', { n: ex.passingScore })"
-                color="neutral"
-                variant="outline"
-                size="md"
-              />
-              <UBadge
-                v-if="ex.timeLimitSeconds"
-                icon="i-lucide-timer"
-                :label="t('quiz.timeLimit', { n: Math.max(1, Math.round(ex.timeLimitSeconds / 60)) })"
-                color="info"
-                variant="subtle"
-                size="md"
-              />
-              <UBadge
-                icon="i-lucide-repeat"
-                :label="ex.maxAttempts ? t('quiz.attempts', { n: ex.attemptsUsed, of: ex.maxAttempts }) : t('quiz.attemptsUsed', { n: ex.attemptsUsed })"
-                color="neutral"
-                variant="subtle"
-                size="md"
-              />
-            </UPageList>
-
-            <template v-if="ex.bestScore !== null">
-              <UPageList class="gap-1.5">
-                <UProgress
-                  :model-value="ex.bestScore"
-                  :color="ex.passed ? 'success' : 'warning'"
-                  size="sm"
-                  status
-                />
-                <UBadge
-                  :label="`${t('quiz.bestScore')}: ${ex.bestScore}%`"
-                  :color="ex.passed ? 'success' : 'warning'"
-                  variant="subtle"
-                  size="xs"
-                  class="self-start"
-                />
-              </UPageList>
-            </template>
-
-            <template #footer>
-              <UButton
-                v-if="ex.attemptsUsed > 0"
-                :to="quizResultPath(ex.id)"
-                :label="t('quiz.viewResult')"
-                icon="i-lucide-bar-chart-3"
-                color="neutral"
-                variant="outline"
-                size="sm"
-              />
-              <UButton
-                :to="canTakeQuiz(ex) ? quizPath(ex.id) : undefined"
-                :disabled="!canTakeQuiz(ex)"
-                :label="ex.attemptsUsed > 0 ? t('quiz.retake') : t('quiz.start')"
-                :icon="ex.attemptsUsed > 0 ? 'i-lucide-rotate-cw' : 'i-lucide-play'"
-                trailing-icon="i-lucide-arrow-right"
-                :color="ex.passed ? 'neutral' : 'primary'"
-                :variant="ex.passed ? 'soft' : 'solid'"
-                size="sm"
-                class="ms-auto"
-              />
-            </template>
-          </UCard>
-        </UPageList>
-      </template>
-
-      <!-- Linked Exam Platform Practice Task -->
-      <UCard
-        v-if="l.task"
-        :ui="{ body: 'p-4 flex flex-wrap items-center justify-between gap-3' }"
-        data-testid="lesson-task"
-      >
-        <UUser
-          :name="`${t('courses.taskTitle')}: ${taskName}`"
-          :description="`${l.task.test}${l.task.done ? ` · ${t('courses.taskDone')}` : ''}`"
-          :avatar="{
-            icon: l.task.done ? 'i-lucide-circle-check' : 'i-lucide-clipboard-check',
-            ui: l.task.done ? { root: 'bg-success/15', icon: 'text-success' } : { root: 'bg-primary/10', icon: 'text-primary' }
-          }"
-          size="md"
-        />
-        <UButton
-          :to="l.task.to"
-          :label="l.task.done ? t('courses.taskAgain') : t('courses.taskStart')"
-          :color="l.task.done ? 'neutral' : 'primary'"
-          :variant="l.task.done ? 'outline' : 'solid'"
-          trailing-icon="i-lucide-arrow-right"
-        />
-      </UCard>
-
-      <!-- Downloadable Handouts -->
-      <UCard
-        v-if="l.files.length"
-        :ui="{ body: 'flex flex-col gap-2' }"
-      >
-        <template #header>
-          <UUser
-            :name="t('courses.files')"
-            :avatar="{ icon: 'i-lucide-paperclip', ui: { root: 'bg-elevated', icon: 'text-muted' } }"
-            size="sm"
+        <template #actions>
+          <UButton
+            :to="`/courses/manage/${l.course.id}?lesson=${l.id}`"
+            :label="t('builder.editThisItem')"
+            icon="i-lucide-pencil"
+            color="info"
+            variant="soft"
+            size="xs"
           />
         </template>
-        <UButton
-          v-for="f in l.files"
-          :key="f.url"
-          :to="f.url"
-          target="_blank"
-          rel="noopener"
-          external
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-file-text"
-          trailing-icon="i-lucide-download"
-          :label="sizeText(f.size) ? `${f.name} (${sizeText(f.size)})` : f.name"
-          block
-          :ui="{ base: 'justify-between' }"
+      </UAlert>
+
+      <!-- Top-level QUIZ Player -->
+      <template v-if="itemType === 'QUIZ'">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UPageHeader
+            :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ')"
+            :title="l.title"
+            :description="l.summary || undefined"
+            :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
+          />
+          <div class="flex items-center gap-2">
+            <UBadge
+              :label="t('builder.quiz')"
+              icon="i-lucide-list-checks"
+              color="primary"
+              variant="subtle"
+            />
+            <UButton
+              v-if="l.primaryExercise && l.primaryExercise.attemptsUsed > 0"
+              :to="quizResultPath(l.primaryExercise.id)"
+              :label="t('quiz.viewResult')"
+              icon="i-lucide-bar-chart-3"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            />
+          </div>
+        </div>
+
+        <LmsExercisePlayer
+          v-if="l.primaryExercise"
+          :exercise-id="l.primaryExercise.id"
+          :preview="l.course.teaches"
+          @completed="onItemProgressChanged"
         />
-      </UCard>
+        <UAlert
+          v-else
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-info"
+          :title="t('quiz.noQuestions')"
+        />
+      </template>
+
+      <!-- Top-level ASSIGNMENT Player -->
+      <template v-else-if="itemType === 'ASSIGNMENT'">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UPageHeader
+            :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ')"
+            :title="l.title"
+            :description="l.summary || undefined"
+            :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
+          />
+          <UBadge
+            :label="t('assignment.label')"
+            icon="i-lucide-clipboard-pen"
+            color="warning"
+            variant="subtle"
+          />
+        </div>
+
+        <CourseAssignmentPlayer
+          v-if="l.assignmentConfig"
+          :course-id="l.course.id"
+          :lesson-id="l.id"
+          :title="l.title"
+          :body="l.body"
+          :files="l.files"
+          :config="l.assignmentConfig"
+          :submissions="l.assignmentSubmissions ?? []"
+          :teaches="l.course.teaches"
+          :stats="l.assignmentStats"
+          @submitted="onItemProgressChanged"
+        />
+      </template>
+
+      <!-- Top-level LESSON Player (as-is) -->
+      <template v-else>
+        <!-- Lesson Header -->
+        <UPageHeader
+          :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of }), l.durationMinutes ? t('builder.minutes', { n: l.durationMinutes }) : ''].filter(Boolean).join(' · ')"
+          :title="l.title"
+          :description="l.summary || undefined"
+          :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
+        />
+
+        <MediaVideoPlayer
+          v-if="l.videoUrl"
+          :src="l.videoUrl"
+          :title="l.title"
+        />
+
+        <MediaWaveAudio
+          v-if="l.audioUrl"
+          :src="l.audioUrl"
+          :title="t('media.listen')"
+        />
+
+        <UCard
+          v-if="l.live"
+          :ui="{ body: 'p-0' }"
+        >
+          <OnlineRow :lesson="l.live" />
+        </UCard>
+
+        <!-- eslint-disable-next-line vue/no-v-html -- sanitized on the server -->
+        <div
+          v-if="l.body"
+          class="rich-content leading-7"
+          v-html="l.body"
+        />
+
+        <!-- Embedded WordPress-style Speaking Widgets appended directly to the lesson -->
+        <template v-if="speakingExercises.length">
+          <USeparator />
+
+          <div class="flex flex-col gap-5">
+            <CourseSpeakingWidget
+              v-for="ex in speakingExercises"
+              :key="ex.id"
+              :course-id="l.course.id"
+              :course-slug="l.course.slug"
+              :lesson-id="l.id"
+              :exercise="ex"
+              :teaches="l.course.teaches"
+              @changed="refresh"
+            />
+          </div>
+        </template>
+
+        <!-- Legacy Quizzes attached to older lessons -->
+        <template v-if="quizExercises.length">
+          <USeparator />
+
+          <UPageHeader
+            :title="`${t('builder.quizzes')} (${quizExercises.length})`"
+            :ui="{ root: 'border-0 py-0', title: 'text-lg sm:text-xl' }"
+          />
+
+          <UPageList class="gap-4">
+            <UCard
+              v-for="ex in quizExercises"
+              :key="ex.id"
+              variant="outline"
+              :ui="{
+                header: 'flex flex-wrap items-start justify-between gap-3',
+                body: 'flex flex-col gap-3',
+                footer: 'flex flex-wrap items-center justify-between gap-2'
+              }"
+            >
+              <template #header>
+                <UUser
+                  :name="ex.title"
+                  :description="t(`builder.exType.${ex.exerciseType}`)"
+                  :avatar="{
+                    icon: ex.passed ? 'i-lucide-circle-check' : 'i-lucide-list-checks',
+                    ui: ex.passed ? { root: 'bg-success/15', icon: 'text-success' } : { root: 'bg-primary/10', icon: 'text-primary' }
+                  }"
+                  size="md"
+                />
+                <UPageList class="flex-row flex-wrap items-center gap-1.5">
+                  <UBadge
+                    v-if="ex.requiredForCompletion"
+                    :label="t('builder.required')"
+                    color="warning"
+                    variant="soft"
+                    size="sm"
+                  />
+                  <UBadge
+                    :label="quizStatusBadge(ex).label"
+                    :icon="quizStatusBadge(ex).icon"
+                    :color="quizStatusBadge(ex).color"
+                    variant="soft"
+                    size="sm"
+                  />
+                </UPageList>
+              </template>
+
+              <UAlert
+                v-if="ex.instructions"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-info"
+                :description="ex.instructions"
+              />
+
+              <UPageList class="flex-row flex-wrap gap-2">
+                <UBadge
+                  icon="i-lucide-help-circle"
+                  :label="t('quiz.questionsCount', { n: ex.questionCount })"
+                  color="neutral"
+                  variant="subtle"
+                  size="md"
+                />
+                <UBadge
+                  v-if="ex.totalPoints > 0"
+                  icon="i-lucide-award"
+                  :label="t('quiz.pointsCount', { n: ex.totalPoints })"
+                  color="neutral"
+                  variant="subtle"
+                  size="md"
+                />
+                <UBadge
+                  icon="i-lucide-target"
+                  :label="t('quiz.passMark', { n: ex.passingScore })"
+                  color="neutral"
+                  variant="outline"
+                  size="md"
+                />
+                <UBadge
+                  v-if="ex.timeLimitSeconds"
+                  icon="i-lucide-timer"
+                  :label="t('quiz.timeLimit', { n: Math.max(1, Math.round(ex.timeLimitSeconds / 60)) })"
+                  color="info"
+                  variant="subtle"
+                  size="md"
+                />
+                <UBadge
+                  icon="i-lucide-repeat"
+                  :label="ex.maxAttempts ? t('quiz.attempts', { n: ex.attemptsUsed, of: ex.maxAttempts }) : t('quiz.attemptsUsed', { n: ex.attemptsUsed })"
+                  color="neutral"
+                  variant="subtle"
+                  size="md"
+                />
+              </UPageList>
+
+              <template v-if="ex.bestScore !== null">
+                <UPageList class="gap-1.5">
+                  <UProgress
+                    :model-value="ex.bestScore"
+                    :color="ex.passed ? 'success' : 'warning'"
+                    size="sm"
+                    status
+                  />
+                  <UBadge
+                    :label="`${t('quiz.bestScore')}: ${ex.bestScore}%`"
+                    :color="ex.passed ? 'success' : 'warning'"
+                    variant="subtle"
+                    size="xs"
+                    class="self-start"
+                  />
+                </UPageList>
+              </template>
+
+              <template #footer>
+                <UButton
+                  v-if="ex.attemptsUsed > 0"
+                  :to="quizResultPath(ex.id)"
+                  :label="t('quiz.viewResult')"
+                  icon="i-lucide-bar-chart-3"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                />
+                <UButton
+                  :to="canTakeQuiz(ex) ? quizPath(ex.id) : undefined"
+                  :disabled="!canTakeQuiz(ex)"
+                  :label="ex.attemptsUsed > 0 ? t('quiz.retake') : t('quiz.start')"
+                  :icon="ex.attemptsUsed > 0 ? 'i-lucide-rotate-cw' : 'i-lucide-play'"
+                  trailing-icon="i-lucide-arrow-right"
+                  :color="ex.passed ? 'neutral' : 'primary'"
+                  :variant="ex.passed ? 'soft' : 'solid'"
+                  size="sm"
+                  class="ms-auto"
+                />
+              </template>
+            </UCard>
+          </UPageList>
+        </template>
+
+        <!-- Linked Exam Platform Practice Task -->
+        <UCard
+          v-if="l.task"
+          :ui="{ body: 'p-4 flex flex-wrap items-center justify-between gap-3' }"
+          data-testid="lesson-task"
+        >
+          <UUser
+            :name="`${t('courses.taskTitle')}: ${taskName}`"
+            :description="`${l.task.test}${l.task.done ? ` · ${t('courses.taskDone')}` : ''}`"
+            :avatar="{
+              icon: l.task.done ? 'i-lucide-circle-check' : 'i-lucide-clipboard-check',
+              ui: l.task.done ? { root: 'bg-success/15', icon: 'text-success' } : { root: 'bg-primary/10', icon: 'text-primary' }
+            }"
+            size="md"
+          />
+          <UButton
+            :to="l.task.to"
+            :label="l.task.done ? t('courses.taskAgain') : t('courses.taskStart')"
+            :color="l.task.done ? 'neutral' : 'primary'"
+            :variant="l.task.done ? 'outline' : 'solid'"
+            trailing-icon="i-lucide-arrow-right"
+          />
+        </UCard>
+
+        <!-- Downloadable Handouts -->
+        <UCard
+          v-if="l.files.length"
+          :ui="{ body: 'flex flex-col gap-2' }"
+        >
+          <template #header>
+            <UUser
+              :name="t('courses.files')"
+              :avatar="{ icon: 'i-lucide-paperclip', ui: { root: 'bg-elevated', icon: 'text-muted' } }"
+              size="sm"
+            />
+          </template>
+          <UButton
+            v-for="f in l.files"
+            :key="f.url"
+            :to="f.url"
+            target="_blank"
+            rel="noopener"
+            external
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-file-text"
+            trailing-icon="i-lucide-download"
+            :label="sizeText(f.size) ? `${f.name} (${sizeText(f.size)})` : f.name"
+            block
+            :ui="{ base: 'justify-between' }"
+          />
+        </UCard>
+      </template>
 
       <!-- Completion & Prev/Next Bar -->
       <USeparator />
@@ -425,7 +538,7 @@ async function toggleDone() {
         color="warning"
         variant="subtle"
         icon="i-lucide-alert-circle"
-        :title="t('quiz.requiredNote', { n: l.requiredPending })"
+        :title="itemType === 'ASSIGNMENT' ? t('assignment.requiredToComplete') : t('quiz.requiredNote', { n: l.requiredPending })"
       />
 
       <UPageList class="flex-row flex-wrap items-center justify-between gap-2">

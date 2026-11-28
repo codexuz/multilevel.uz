@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import type { DripState } from '#shared/utils/lms'
+import type { CourseItemType, DripState } from '#shared/utils/lms'
 
 /**
  * Learning a course: the course's own sidebar instead of the app's. At the top the way back to the
- * course's page, the course's title and how far I am; then its topics with their lessons (the
- * current topic open), each one a link: done, the one open now, open, or locked (opening a locked
- * lesson shows why and what opens it). On a phone the sidebar slides in from the menu button.
+ * course's page, the course's title and how far I am; then its topics with their curriculum items
+ * (Lesson | Quiz | Assignment), each one a link: done, open now, open, or locked. On a phone the
+ * sidebar slides in from the menu button. Teachers & admins see a Preview badge and a direct
+ * link back to the Course Builder.
  */
 provide(PANEL_LAYOUT, 'course')
-interface OutlineLesson { id: string, position: number, title: string, durationMinutes: number | null, done: boolean, drip: DripState, has: { video: boolean, audio?: boolean, exercises: boolean, live: boolean } }
+interface OutlineLesson {
+  id: string
+  position: number
+  itemType?: CourseItemType
+  title: string
+  durationMinutes: number | null
+  quizQuestionCount?: number
+  done: boolean
+  drip: DripState
+  has: { video: boolean, audio?: boolean, exercises: boolean, live: boolean }
+}
 interface Outline {
   id: string
   slug: string
@@ -44,8 +55,24 @@ function toggle(id: string) {
 }
 const topicName = (m: { id: string, title: string }, i: number) => (m.id === '__ungrouped__' ? t(c.value!.modules.length > 1 ? 'builder.outsideTopicsTitle' : 'courses.lessonsTitle') : m.title || t('builder.topicN', { n: i + 1 }))
 const lockedFor = (l: OutlineLesson) => l.drip?.locked && !c.value?.access.teaches
-const icon = (l: OutlineLesson) => (l.done ? 'i-lucide-circle-check' : l.id === current.value ? 'i-lucide-circle-dot' : lockedFor(l) ? 'i-lucide-lock' : l.has.video ? 'i-lucide-circle-play' : l.has.audio ? 'i-lucide-audio-lines' : 'i-lucide-circle')
+function icon(l: OutlineLesson) {
+  if (l.done) return 'i-lucide-circle-check'
+  if (lockedFor(l)) return 'i-lucide-lock'
+  if (l.itemType === 'QUIZ') return 'i-lucide-list-checks'
+  if (l.itemType === 'ASSIGNMENT') return 'i-lucide-clipboard-pen'
+  if (l.id === current.value) return 'i-lucide-circle-dot'
+  if (l.has.video) return 'i-lucide-circle-play'
+  if (l.has.audio) return 'i-lucide-audio-lines'
+  return 'i-lucide-circle'
+}
 const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', { h: Math.floor(n / 60), m: n % 60 }) : t('builder.minutes', { n })) : '')
+function itemSubtitle(l: OutlineLesson) {
+  if (l.itemType === 'QUIZ') {
+    return [t('builder.quiz'), l.quizQuestionCount ? t('quiz.questionsCount', { n: l.quizQuestionCount }) : ''].filter(Boolean).join(' · ')
+  }
+  if (l.itemType === 'ASSIGNMENT') return t('assignment.label')
+  return [minutes(l.durationMinutes), l.has.exercises ? t('builder.quiz') : ''].filter(Boolean).join(' · ')
+}
 </script>
 
 <template>
@@ -60,7 +87,7 @@ const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', 
       :default-size="20"
       :min-size="15"
       :max-size="28"
-      :ui="{ footer: 'border-t border-default', body: 'gap-0 px-2' }"
+      :ui="{ footer: 'border-t border-default flex-col items-stretch gap-1', body: 'gap-0 px-2' }"
     >
       <template #header="{ collapsed }">
         <UButton
@@ -78,6 +105,15 @@ const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', 
       <template #default="{ collapsed }">
         <template v-if="c && !collapsed">
           <div class="px-2 pt-1 pb-4 border-b border-default">
+            <UBadge
+              v-if="c.access.teaches"
+              :label="t('builder.previewMode')"
+              icon="i-lucide-eye"
+              color="info"
+              variant="subtle"
+              size="xs"
+              class="mb-2"
+            />
             <NuxtLink
               :to="`/courses/${slug}`"
               class="block font-semibold text-highlighted leading-snug line-clamp-2 hover:text-primary"
@@ -138,7 +174,7 @@ const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', 
                     <UIcon
                       :name="icon(l)"
                       class="size-4 mt-0.5 shrink-0"
-                      :class="l.done ? 'text-success' : ''"
+                      :class="l.done ? 'text-success' : l.itemType === 'QUIZ' ? 'text-primary' : l.itemType === 'ASSIGNMENT' ? 'text-warning' : ''"
                     />
                     <span class="min-w-0 flex-1">
                       <span
@@ -146,9 +182,9 @@ const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', 
                         :class="l.id === current ? 'font-semibold' : ''"
                       >{{ l.title }}</span>
                       <span
-                        v-if="l.durationMinutes || l.has.exercises"
+                        v-if="itemSubtitle(l)"
                         class="block text-xs text-muted"
-                      >{{ [minutes(l.durationMinutes), l.has.exercises ? t('builder.quiz') : ''].filter(Boolean).join(' · ') }}</span>
+                      >{{ itemSubtitle(l) }}</span>
                     </span>
                   </NuxtLink>
                 </li>
@@ -159,6 +195,17 @@ const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', 
       </template>
 
       <template #footer="{ collapsed }">
+        <UButton
+          v-if="c?.access.teaches"
+          :to="`/courses/manage/${c.id}`"
+          icon="i-lucide-wrench"
+          :label="collapsed ? undefined : t('builder.courseBuilder')"
+          :square="collapsed"
+          color="primary"
+          variant="soft"
+          block
+          class="justify-start"
+        />
         <UButton
           :to="homeOf(me?.role)"
           icon="i-lucide-layout-dashboard"
