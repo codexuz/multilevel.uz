@@ -98,6 +98,17 @@ async function removeDeck() {
     toast.add({ title: t('vocab.notRemoved'), description: errorMessage(e), color: 'error' })
   }
 }
+const router = useRouter()
+const deckTab = ref<'cards' | 'stats'>(route.query.tab === 'stats' ? 'stats' : 'cards')
+watch(deckTab, v => router.replace({ query: { ...route.query, tab: v === 'stats' ? 'stats' : undefined } }))
+watch(() => route.query.tab, (q) => {
+  const next = q === 'stats' ? 'stats' : 'cards'
+  if (deckTab.value !== next) deckTab.value = next
+})
+const deckTabItems = computed(() => [
+  { label: `${t('vocab.cardsTab')} (${deck.value?.cards.length ?? 0})`, value: 'cards', icon: 'i-lucide-layers' },
+  { label: t('vocab.statsTab'), value: 'stats', icon: 'i-lucide-bar-chart-3' }
+])
 const say = (text: string) => speakWord(text)
 </script>
 
@@ -107,6 +118,7 @@ const say = (text: string) => speakWord(text)
     :title="deck.title"
     icon="i-lucide-layers"
     back="/teacher/vocabulary"
+    wide
   >
     <template #actions>
       <UButton
@@ -119,7 +131,25 @@ const say = (text: string) => speakWord(text)
       />
     </template>
 
-    <div class="grid lg:grid-cols-[1fr_20rem] gap-5 items-start">
+    <div class="mb-4">
+      <UTabs
+        v-model="deckTab"
+        :items="deckTabItems"
+        :content="false"
+        size="sm"
+        data-testid="deck-tabs"
+      />
+    </div>
+
+    <VocabDeckStats
+      v-if="deckTab === 'stats'"
+      :deck-id="deck.id"
+    />
+
+    <div
+      v-else
+      class="grid lg:grid-cols-[1fr_20rem] gap-5 items-start"
+    >
       <div class="flex flex-col gap-4 min-w-0 order-2 lg:order-1">
         <div
           v-if="deck.cards.length"

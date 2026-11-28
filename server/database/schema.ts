@@ -1121,6 +1121,23 @@ export const vocabProgress = pgTable('vocab_progress', {
   lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow()
 }, t => [primaryKey({ columns: [t.userId, t.cardId] }), index('vocab_progress_user_idx').on(t.userId, t.dueAt)])
 
+/** A completed study/game round on a vocabulary deck, for per-student attempt history and analytics. */
+export const vocabAttempts = pgTable('vocab_attempts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  deckId: uuid('deck_id').notNull().references(() => vocabDecks.id, { onDelete: 'cascade' }),
+  total: integer('total').notNull().default(0),
+  correct: integer('correct').notNull().default(0),
+  wrong: integer('wrong').notNull().default(0),
+  xpGained: integer('xp_gained').notNull().default(0),
+  durationSeconds: integer('duration_seconds'),
+  items: jsonb('items').$type<{ cardId: string, term: string, correct: boolean }[]>().notNull().default([]),
+  createdAt: created()
+}, t => [
+  index('vocab_attempts_deck_user_idx').on(t.deckId, t.userId, t.createdAt),
+  index('vocab_attempts_user_idx').on(t.userId, t.createdAt)
+])
+
 // ---------- course speaking studio: prompts (as lesson exercises or course-wide), voice answers, AI/teacher/peer 0-9 ratings, likes & comments ----------
 /** A speaking prompt added inside a lesson's SPEAKING exercise (or legacy course-wide) for enrolled students to record voice answers. */
 export const courseSpeakingQuestions = pgTable('course_speaking_questions', {
