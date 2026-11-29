@@ -73,11 +73,14 @@ const currentIdx = ref(0)
 const submitting = ref(false)
 const startedAt = ref(Date.now())
 const secondsLeft = ref<number | null>(null)
+const combo = ref(0)
 let timer: ReturnType<typeof setInterval> | null = null
 
 const isSingleLayout = computed(() => (ex.value?.questionLayout ?? 'FULL_PAGE') === 'SINGLE_QUESTION')
 const showCheckBtn = computed(() => !!ex.value?.allowCheckButton || ex.value?.answerShowing === 'IMMEDIATE')
 const currentQuestion = computed(() => ex.value?.questions[currentIdx.value] ?? null)
+const currentChecked = computed(() => (currentQuestion.value ? checkedGrades.value[currentQuestion.value.id] ?? null : null))
+const praise = computed(() => [t('game.praise1'), t('game.praise2'), t('game.praise3'), t('game.praise4')][currentIdx.value % 4])
 
 const canSubmit = computed(() => {
   if (!ex.value) return false
@@ -103,7 +106,9 @@ function isAnswered(val: unknown): boolean {
 const answeredCount = computed(() => (ex.value?.questions ?? []).filter(q => isAnswered(answers.value[q.id])).length)
 const answeredPct = computed(() => {
   const total = ex.value?.questions.length ?? 0
-  return total ? Math.round((answeredCount.value / total) * 100) : 0
+  if (!total) return 0
+  if (isSingleLayout.value) return Math.round(((currentIdx.value + (currentChecked.value ? 1 : 0)) / total) * 100)
+  return Math.round((answeredCount.value / total) * 100)
 })
 
 const fmtClock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
@@ -130,6 +135,7 @@ watch(exerciseId, () => {
   answers.value = {}
   checkedGrades.value = {}
   currentIdx.value = 0
+  combo.value = 0
   startTimer()
 })
 
@@ -147,11 +153,20 @@ async function checkQuestion(q: LmsQuestionDto) {
       body: { questionId: q.id, answer: answers.value[q.id] }
     })
     checkedGrades.value = { ...checkedGrades.value, [q.id]: res.grade }
+    combo.value = res.grade.isCorrect ? combo.value + 1 : 0
   } catch (e) {
     toast.add({ title: t('quiz.notSent'), description: errorMessage(e), color: 'error' })
   } finally {
     checkingId.value = null
   }
+}
+
+function pillClass(q: LmsQuestionDto, idx: number) {
+  const g = checkedGrades.value[q.id]
+  if (idx === currentIdx.value) return 'bg-primary text-white border-primary-700'
+  if (g) return g.isCorrect ? 'bg-correct/15 text-correct border-correct/50' : 'bg-wrong/15 text-wrong border-wrong/50'
+  if (isAnswered(answers.value[q.id])) return 'bg-primary/12 text-primary border-primary/40'
+  return 'bg-default text-muted border-accented hover:bg-elevated'
 }
 
 async function submit() {
@@ -253,75 +268,65 @@ async function submit() {
           </template>
         </UPageHeader>
 
-        <!-- Quiz Details & Answered Progress -->
-        <UCard
-          variant="subtle"
-          :ui="{
-            header: 'flex flex-wrap items-center gap-2',
-            body: 'flex flex-col gap-2'
-          }"
-        >
-          <template #header>
-            <UBadge
-              icon="i-lucide-help-circle"
-              :label="t('quiz.questionsCount', { n: ex.questions.length })"
-              color="neutral"
-              variant="subtle"
-              size="md"
-            />
-            <UBadge
-              v-if="totalPoints > 0"
-              icon="i-lucide-award"
-              :label="t('quiz.pointsCount', { n: totalPoints })"
-              color="neutral"
-              variant="subtle"
-              size="md"
-            />
-            <UBadge
-              icon="i-lucide-target"
-              :label="t('quiz.passMark', { n: ex.passingScore })"
-              color="neutral"
-              variant="outline"
-              size="md"
-            />
-            <UBadge
-              v-if="ex.requiredForCompletion"
-              :label="t('builder.required')"
-              color="warning"
-              variant="soft"
-              size="md"
-            />
-            <UBadge
-              v-if="ex.timeLimitSeconds"
-              icon="i-lucide-timer"
-              :label="t('quiz.timeLimit', { n: Math.max(1, Math.round(ex.timeLimitSeconds / 60)) })"
-              color="info"
-              variant="subtle"
-              size="md"
-            />
-            <UBadge
-              icon="i-lucide-repeat"
-              :label="ex.maxAttempts ? t('quiz.attempts', { n: ex.attempts.length, of: ex.maxAttempts }) : t('quiz.attemptsUsed', { n: ex.attempts.length })"
-              color="neutral"
-              variant="subtle"
-              size="md"
-            />
-          </template>
+        <!-- Duolingo Progress HUD -->
+        <div class="rounded-2xl border-2 border-accented bg-default p-4 flex flex-col gap-3">
+          <div class="flex items-center gap-3 sm:gap-4">
+            <div
+              class="flex-1 h-4 rounded-full bg-accented/75 overflow-hidden"
+              role="progressbar"
+              :aria-valuenow="answeredPct"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="relative h-full rounded-full bg-correct transition-[width] duration-500 ease-out"
+                :style="{ width: `${Math.max(5, answeredPct)}%` }"
+              >
+                <span class="absolute inset-x-2 top-1 h-1 rounded-full bg-white/35" />
+              </div>
+            </div>
+            <span
+              class="inline-flex items-center gap-1 font-extrabold text-sm tabular-nums shrink-0"
+              :class="combo >= 2 ? 'text-flame' : 'text-dimmed'"
+            >
+              <UIcon
+                name="i-lucide-flame"
+                class="size-5"
+              />
+              {{ combo }}
+            </span>
+          </div>
 
-          <UProgress
-            :model-value="answeredPct"
-            :color="answeredPct === 100 ? 'success' : 'primary'"
-            size="sm"
-            status
-          />
-          <UBadge
-            :label="t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length })"
-            :color="answeredCount === ex.questions.length && ex.questions.length > 0 ? 'success' : 'neutral'"
-            variant="subtle"
-            size="xs"
-            class="self-start"
-          />
-        </UCard>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-muted">
+            <span class="text-highlighted">{{ t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length }) }}</span>
+            <span>·</span>
+            <span>{{ t('quiz.passMark', { n: ex.passingScore }) }}</span>
+            <template v-if="totalPoints > 0">
+              <span>·</span>
+              <span>{{ t('quiz.pointsCount', { n: totalPoints }) }}</span>
+            </template>
+            <template v-if="ex.maxAttempts">
+              <span>·</span>
+              <span>{{ t('quiz.attempts', { n: ex.attempts.length, of: ex.maxAttempts }) }}</span>
+            </template>
+          </div>
+
+          <div
+            v-if="ex.questions.length && isSingleLayout"
+            class="flex flex-wrap gap-1.5 pt-0.5"
+          >
+            <button
+              v-for="(q, idx) in ex.questions"
+              :key="q.id"
+              type="button"
+              class="size-8 rounded-xl border-2 border-b-3 text-xs font-extrabold grid place-items-center transition-all cursor-pointer active:translate-y-0.5"
+              :class="pillClass(q, idx)"
+              @click="currentIdx = idx"
+            >
+              {{ idx + 1 }}
+            </button>
+          </div>
+        </div>
 
         <!-- Max Attempts Reached Notice -->
         <UAlert
@@ -341,62 +346,100 @@ async function submit() {
 
         <!-- Questions: Single Question Layout -->
         <template v-if="ex.questions.length && isSingleLayout">
-          <div class="flex flex-wrap gap-1.5">
-            <UButton
-              v-for="(q, idx) in ex.questions"
-              :key="q.id"
-              :label="String(idx + 1)"
-              size="xs"
-              square
-              :color="idx === currentIdx ? 'primary' : checkedGrades[q.id] ? (checkedGrades[q.id]!.isCorrect ? 'success' : 'error') : 'neutral'"
-              :variant="idx === currentIdx ? 'solid' : checkedGrades[q.id] ? 'soft' : isAnswered(answers[q.id]) ? 'subtle' : 'outline'"
-              @click="currentIdx = idx"
-            />
-          </div>
-
           <div
             v-if="currentQuestion"
-            class="flex flex-col gap-3"
+            :key="currentQuestion.id"
+            class="flex flex-col gap-4 animate-[game-in_0.2s_ease-out]"
           >
             <LmsQuestionPlayer
-              :key="currentQuestion.id"
               v-model="answers[currentQuestion.id]"
               :question="currentQuestion"
               :index="currentIdx"
               :grade="checkedGrades[currentQuestion.id] ?? null"
               :disabled="!canSubmit || submitting || !!checkedGrades[currentQuestion.id]"
+              :hide-feedback="!!currentChecked"
             />
 
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div
+              class="rounded-2xl border-2 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors duration-200"
+              :class="currentChecked
+                ? (currentChecked.isCorrect ? 'bg-correct/10 border-correct/40' : 'bg-wrong/10 border-wrong/40')
+                : 'bg-default border-accented'"
+            >
+              <div
+                v-if="currentChecked"
+                class="flex items-start gap-3 flex-1 min-w-0 animate-[duo-pop_0.2s_ease-out]"
+              >
+                <span
+                  class="size-11 shrink-0 rounded-full grid place-items-center bg-default"
+                  :class="currentChecked.isCorrect ? 'text-correct' : 'text-wrong'"
+                >
+                  <UIcon
+                    :name="currentChecked.isCorrect ? 'i-lucide-check' : 'i-lucide-x'"
+                    class="size-6"
+                  />
+                </span>
+                <div class="min-w-0">
+                  <p
+                    class="text-lg font-extrabold"
+                    :class="currentChecked.isCorrect ? 'text-correct' : 'text-wrong'"
+                  >
+                    {{ currentChecked.isCorrect ? praise : t('game.correctAnswer') }}
+                  </p>
+                  <p
+                    v-if="!currentChecked.isCorrect && Array.isArray(currentChecked.expected) && currentChecked.expected.length && currentQuestion.type !== 'ORDER'"
+                    class="text-sm font-bold text-wrong"
+                  >
+                    {{ currentChecked.expected.join(' / ') }}
+                  </p>
+                  <p
+                    v-if="currentChecked.explanation"
+                    class="text-xs sm:text-sm text-toned mt-0.5"
+                  >
+                    {{ currentChecked.explanation }}
+                  </p>
+                </div>
+              </div>
               <UButton
+                v-else
                 :label="t('courses.prev')"
                 icon="i-lucide-arrow-left"
                 color="neutral"
                 variant="outline"
+                size="lg"
                 :disabled="currentIdx === 0"
                 @click="currentIdx = Math.max(0, currentIdx - 1)"
               />
-              <div class="flex items-center gap-2">
+
+              <div class="flex items-center gap-2.5 sm:ms-auto">
                 <UButton
-                  v-if="canSubmit && showCheckBtn && !checkedGrades[currentQuestion.id]"
+                  v-if="canSubmit && showCheckBtn && !currentChecked"
                   :label="t('quizSettings.checkBtn')"
                   icon="i-lucide-check-circle"
-                  color="info"
-                  variant="soft"
+                  color="success"
+                  size="lg"
+                  class="duo-press font-extrabold min-w-36 justify-center"
                   :loading="checkingId === currentQuestion.id"
                   :disabled="!isAnswered(answers[currentQuestion.id])"
                   @click="checkQuestion(currentQuestion)"
                 />
                 <UButton
                   v-if="currentIdx < ex.questions.length - 1"
-                  :label="t('courses.next')"
+                  :label="currentChecked ? t('game.continue') : t('courses.next')"
                   trailing-icon="i-lucide-arrow-right"
+                  :color="currentChecked ? (currentChecked.isCorrect ? 'success' : 'error') : 'primary'"
+                  :variant="showCheckBtn && !currentChecked ? 'outline' : 'solid'"
+                  size="lg"
+                  class="duo-press font-extrabold min-w-36 justify-center"
                   @click="currentIdx++"
                 />
                 <UButton
                   v-else-if="canSubmit"
                   :label="t('quiz.submit')"
-                  icon="i-lucide-check-check"
+                  icon="i-lucide-trophy"
+                  color="success"
+                  size="lg"
+                  class="duo-press font-extrabold min-w-40 justify-center"
                   :loading="submitting"
                   data-testid="quiz-submit"
                   @click="submit"
@@ -408,7 +451,7 @@ async function submit() {
 
         <!-- Questions: Full Page Layout -->
         <template v-else-if="ex.questions.length">
-          <UPageList class="gap-4">
+          <div class="flex flex-col gap-4">
             <div
               v-for="(q, idx) in ex.questions"
               :key="q.id"
@@ -428,46 +471,46 @@ async function submit() {
                 <UButton
                   :label="t('quizSettings.checkBtn')"
                   icon="i-lucide-check-circle"
-                  color="info"
+                  color="success"
                   variant="soft"
-                  size="xs"
+                  size="sm"
+                  class="font-extrabold"
                   :loading="checkingId === q.id"
                   :disabled="!isAnswered(answers[q.id])"
                   @click="checkQuestion(q)"
                 />
               </div>
             </div>
-          </UPageList>
+          </div>
 
           <!-- Submit Footer -->
-          <template v-if="canSubmit">
-            <USeparator />
-            <UPageList class="flex-row flex-wrap items-center justify-between gap-2">
-              <UBadge
-                :label="t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length })"
-                icon="i-lucide-check-circle-2"
-                :color="answeredCount === ex.questions.length ? 'success' : 'neutral'"
-                variant="subtle"
-                size="md"
+          <div
+            v-if="canSubmit"
+            class="rounded-2xl border-2 border-accented bg-default p-4 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span class="text-sm font-extrabold text-toned tabular-nums">
+              {{ t('quiz.answeredProgress', { done: answeredCount, total: ex.questions.length }) }}
+            </span>
+            <div class="flex items-center gap-2 ms-auto">
+              <UButton
+                :to="lessonPath"
+                :label="t('quiz.backToLesson')"
+                icon="i-lucide-arrow-left"
+                color="neutral"
+                variant="ghost"
               />
-              <UPageList class="flex-row flex-wrap items-center gap-2 ms-auto">
-                <UButton
-                  :to="lessonPath"
-                  :label="t('quiz.backToLesson')"
-                  icon="i-lucide-arrow-left"
-                  color="neutral"
-                  variant="ghost"
-                />
-                <UButton
-                  :label="t('quiz.submit')"
-                  icon="i-lucide-check-check"
-                  :loading="submitting"
-                  data-testid="quiz-submit"
-                  @click="submit"
-                />
-              </UPageList>
-            </UPageList>
-          </template>
+              <UButton
+                :label="t('quiz.submit')"
+                icon="i-lucide-trophy"
+                color="success"
+                size="lg"
+                class="duo-press font-extrabold min-w-44 justify-center"
+                :loading="submitting"
+                data-testid="quiz-submit"
+                @click="submit"
+              />
+            </div>
+          </div>
         </template>
         <UEmpty
           v-else

@@ -7,6 +7,7 @@ const props = defineProps<{
   modelValue: unknown
   grade?: LmsQuestionGrade | null
   disabled?: boolean
+  hideFeedback?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
@@ -14,6 +15,10 @@ const { t } = useI18n()
 
 const meta = computed(() => LMS_QUESTION_META[props.question.type] ?? LMS_QUESTION_META.SHORT_ANSWER)
 const cfg = computed(() => props.question.config ?? {})
+const useTwoColOptions = computed(() => {
+  const opts = cfg.value.options ?? []
+  return opts.length >= 2 && opts.length <= 6 && opts.every(o => (o.text?.length ?? 0) <= 36)
+})
 
 // ---- SENTENCE_BUILD ----
 const sbAvailable = computed(() => {
@@ -189,101 +194,138 @@ const wrReview = computed(() => props.grade?.review ?? null)
 const CRITERIA_LABEL: Record<string, string> = { content: 'quiz.critContent', ownWords: 'quiz.critOwnWords', language: 'quiz.critLanguage', organisation: 'quiz.critOrganisation' }
 
 const tfChoices = computed(() => [
-  { label: 'True', value: 'TRUE' },
-  { label: 'False', value: 'FALSE' },
-  ...(cfg.value.allowNotGiven ? [{ label: t('quiz.notGiven'), value: 'NOT_GIVEN' }] : [])
+  { label: 'True', value: 'TRUE', icon: 'i-lucide-check-circle-2' },
+  { label: 'False', value: 'FALSE', icon: 'i-lucide-x-circle' },
+  ...(cfg.value.allowNotGiven ? [{ label: t('quiz.notGiven'), value: 'NOT_GIVEN', icon: 'i-lucide-help-circle' }] : [])
 ])
+
+function singleTileState(val: string, key: string): 'selected' | 'correct' | 'wrong' | undefined {
+  if (props.grade) {
+    if (Array.isArray(props.grade.expected) && props.grade.expected.includes(key.toUpperCase())) return 'correct'
+    if (val === key) return props.grade.isCorrect ? 'correct' : 'wrong'
+    return undefined
+  }
+  return val === key ? 'selected' : undefined
+}
+
+function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined {
+  if (props.grade) {
+    if (Array.isArray(props.grade.expected) && props.grade.expected.includes(key.toUpperCase())) return 'correct'
+    if (mcqSelected.value.includes(key)) return 'wrong'
+    return undefined
+  }
+  return mcqSelected.value.includes(key) ? 'selected' : undefined
+}
 </script>
 
 <template>
-  <UCard
-    :ui="{ body: 'p-4 sm:p-5 flex flex-col gap-4' }"
-    :class="grade ? (grade.isCorrect ? 'ring-success/50' : 'ring-error/50') : ''"
+  <section
+    class="rounded-2xl border-2 bg-default p-5 sm:p-6 flex flex-col gap-5 transition-colors duration-200"
+    :class="grade
+      ? (grade.isCorrect
+        ? 'border-correct/50 bg-correct/[0.03]'
+        : 'border-wrong/50 bg-wrong/[0.03] animate-[game-shake_0.35s]')
+      : 'border-accented'"
   >
     <!-- Question Header -->
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div class="flex items-start gap-2.5 min-w-0 flex-1">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex items-start gap-3 min-w-0 flex-1">
         <span
-          class="size-7 shrink-0 rounded-full grid place-items-center text-xs font-bold"
-          :class="grade ? (grade.isCorrect ? 'bg-success text-white' : 'bg-error text-white') : 'bg-primary/10 text-primary'"
+          class="size-9 shrink-0 rounded-xl grid place-items-center text-sm font-extrabold border-b-3 transition-colors"
+          :class="grade
+            ? (grade.isCorrect
+              ? 'bg-correct text-white border-emerald-700'
+              : 'bg-wrong text-white border-rose-700')
+            : 'bg-primary/12 text-primary border-primary/25'"
         >
-          {{ index + 1 }}
+          <UIcon
+            v-if="grade"
+            :name="grade.isCorrect ? 'i-lucide-check' : 'i-lucide-x'"
+            class="size-5"
+          />
+          <template v-else>{{ index + 1 }}</template>
         </span>
+
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-1.5 mb-1">
-            <UBadge
-              :label="t(`lmsq.${question.type}.short`)"
-              :icon="meta.icon"
-              color="neutral"
-              variant="subtle"
-              size="xs"
-            />
-            <span class="text-xs text-muted">{{ question.points }} pt{{ question.points === 1 ? '' : 's' }}</span>
+          <div class="flex flex-wrap items-center gap-2 mb-1.5">
+            <span class="inline-flex items-center gap-1 rounded-lg bg-elevated px-2 py-0.5 text-xs font-bold text-toned">
+              <UIcon
+                :name="meta.icon"
+                class="size-3.5 text-primary"
+              />
+              {{ t(`lmsq.${question.type}.short`) }}
+            </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-extrabold tabular-nums"
+              :class="grade?.isCorrect ? 'bg-xp/15 text-amber-700 dark:text-xp' : 'bg-elevated text-muted'"
+            >
+              <UIcon
+                name="i-lucide-zap"
+                class="size-3.5"
+                :class="grade?.isCorrect ? 'text-xp' : 'text-muted'"
+              />
+              <template v-if="grade">{{ grade.earned }}/{{ grade.max }}</template>
+              <template v-else>+{{ question.points }}</template>
+              pt{{ (grade ? grade.max : question.points) === 1 ? '' : 's' }}
+            </span>
           </div>
           <p
             v-if="question.prompt"
-            class="text-sm sm:text-base font-medium text-highlighted leading-snug"
+            class="text-base sm:text-xl font-extrabold text-highlighted leading-snug text-pretty"
           >
             {{ question.prompt }}
           </p>
         </div>
       </div>
-
-      <UBadge
-        v-if="grade"
-        :label="`${grade.earned}/${grade.max} pt${grade.max === 1 ? '' : 's'}`"
-        :color="grade.isCorrect ? 'success' : grade.earned > 0 ? 'warning' : 'error'"
-        variant="soft"
-        size="sm"
-      />
     </div>
 
     <!-- Optional Question Image -->
     <img
-      v-if="question.imageRef"
+      v-if="question.imageRef && question.type !== 'WRITTEN_RESPONSE'"
       :src="mediaUrl(question.imageRef)"
       alt="Question illustration"
-      class="max-h-64 rounded-xl object-contain border border-default self-start"
+      class="max-h-64 rounded-2xl object-contain border-2 border-default self-start"
     >
 
-    <!-- 1. SENTENCE_BUILD -->
+    <!-- 1. SENTENCE_BUILD (Duolingo Word Bank) -->
     <div
       v-if="question.type === 'SENTENCE_BUILD'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-4"
     >
-      <div class="min-h-14 rounded-xl border-2 border-dashed border-default bg-elevated/40 p-3 flex flex-wrap items-center gap-2">
+      <div class="min-h-18 rounded-2xl border-2 border-dashed border-accented bg-muted/60 p-3.5 flex flex-wrap items-center gap-2">
         <button
           v-for="(w, wi) in sbPicked"
           :key="`${w}-${wi}`"
           type="button"
           :disabled="disabled"
-          class="px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-medium shadow-xs hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-default"
+          class="tile px-3.5 py-2 text-sm sm:text-base font-extrabold cursor-pointer disabled:cursor-default"
+          :data-state="grade ? (grade.isCorrect ? 'correct' : 'wrong') : 'selected'"
           @click="sbRemove(wi)"
         >
           {{ w }}
         </button>
         <span
           v-if="!sbPicked.length"
-          class="text-xs text-dimmed"
-        >Click words below in order to build the sentence...</span>
+          class="text-sm font-semibold text-dimmed px-1"
+        >{{ t('quiz.buildSentenceHint') }}</span>
         <UButton
           v-if="sbPicked.length && !disabled"
           icon="i-lucide-rotate-ccw"
           size="xs"
           color="neutral"
-          variant="ghost"
+          variant="soft"
           class="ms-auto"
           :aria-label="t('quiz.clear')"
           @click="sbClear"
         />
       </div>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2.5">
         <button
           v-for="(w, wi) in sbAvailable"
           :key="`pool-${w}-${wi}`"
           type="button"
           :disabled="disabled"
-          class="px-3 py-1.5 rounded-lg ring ring-default bg-default hover:bg-elevated text-sm font-medium text-highlighted transition-colors cursor-pointer disabled:opacity-50"
+          class="tile px-4 py-2 text-sm sm:text-base font-bold text-highlighted cursor-pointer disabled:opacity-45 disabled:cursor-default"
           @click="sbAdd(w)"
         >
           {{ w }}
@@ -294,24 +336,22 @@ const tfChoices = computed(() => [
     <!-- 2. ERROR_SPOT -->
     <div
       v-else-if="question.type === 'ERROR_SPOT'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-3.5"
     >
-      <div class="rounded-xl bg-elevated/50 ring ring-default p-4 flex flex-wrap gap-1.5 leading-8">
+      <div class="rounded-2xl border-2 border-default bg-muted/40 p-4 sm:p-5 flex flex-wrap gap-2 leading-8">
         <button
           v-for="(tok, ti) in errorTokens"
           :key="`${ti}-${tok}`"
           type="button"
           :disabled="disabled"
-          class="px-2 py-0.5 rounded-lg text-base font-medium transition-all cursor-pointer"
-          :class="grade?.errorSpot
+          class="tile px-3 py-1 text-sm sm:text-base font-bold cursor-pointer disabled:cursor-default"
+          :data-state="grade?.errorSpot
             ? (ti === grade.errorSpot.expectedIndex
-              ? 'bg-emerald-100 text-emerald-900 ring-2 ring-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-200'
+              ? 'correct'
               : ti === errorVal.index
-                ? 'bg-rose-100 text-rose-900 ring-2 ring-rose-500 dark:bg-rose-950/60 dark:text-rose-200'
-                : 'text-highlighted')
-            : (errorVal.index === ti
-              ? 'bg-rose-500 text-white shadow-xs'
-              : 'hover:bg-primary/10 text-highlighted')"
+                ? 'wrong'
+                : undefined)
+            : (errorVal.index === ti ? 'wrong' : undefined)"
           @click="pickErrorToken(ti)"
         >
           {{ tok }}
@@ -325,6 +365,7 @@ const tfChoices = computed(() => [
           :model-value="errorVal.correction"
           :disabled="disabled"
           :placeholder="t('quiz.correctionPlaceholder')"
+          size="lg"
           class="w-full sm:max-w-md"
           @update:model-value="setErrorCorrection(String($event))"
         />
@@ -334,96 +375,105 @@ const tfChoices = computed(() => [
     <!-- 3. MCQ (Multiple Answer) -->
     <div
       v-else-if="question.type === 'MCQ'"
-      class="grid gap-2"
+      class="grid gap-2.5"
+      :class="useTwoColOptions ? 'sm:grid-cols-2' : ''"
     >
       <button
         v-for="opt in cfg.options ?? []"
         :key="opt.key"
         type="button"
         :disabled="disabled"
-        class="flex items-center gap-3 rounded-xl p-3 text-start ring transition-all cursor-pointer disabled:cursor-default"
-        :class="grade
-          ? ((Array.isArray(grade.expected) && grade.expected.includes(opt.key.toUpperCase()))
-            ? 'ring-2 ring-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30'
-            : mcqSelected.includes(opt.key)
-              ? 'ring-2 ring-rose-500 bg-rose-50/60 dark:bg-rose-950/30'
-              : 'ring-default')
-          : (mcqSelected.includes(opt.key)
-            ? 'ring-2 ring-primary bg-primary/5'
-            : 'ring-default hover:bg-elevated/50')"
+        class="tile flex items-center gap-3.5 px-4 py-3.5 text-start cursor-pointer disabled:cursor-default"
+        :data-state="mcqTileState(opt.key)"
         @click="toggleMcq(opt.key)"
       >
         <span
-          class="size-6 rounded-md grid place-items-center text-xs font-bold shrink-0 border"
-          :class="mcqSelected.includes(opt.key) ? 'bg-primary text-white border-primary' : 'border-default text-muted'"
+          class="size-8 rounded-lg grid place-items-center text-xs font-extrabold shrink-0 border-2 transition-colors"
+          :class="mcqTileState(opt.key) === 'correct'
+            ? 'bg-correct text-white border-correct'
+            : mcqTileState(opt.key) === 'wrong'
+              ? 'bg-wrong text-white border-wrong'
+              : mcqSelected.includes(opt.key)
+                ? 'bg-primary text-white border-primary'
+                : 'border-accented bg-muted text-muted'"
         >
           <UIcon
-            v-if="mcqSelected.includes(opt.key)"
+            v-if="mcqSelected.includes(opt.key) || mcqTileState(opt.key) === 'correct'"
             name="i-lucide-check"
-            class="size-3.5"
+            class="size-4"
           />
           <template v-else>{{ opt.key }}</template>
         </span>
-        <span class="text-sm text-highlighted flex-1">{{ opt.text }}</span>
+        <span class="text-sm sm:text-base font-bold text-highlighted flex-1 leading-snug">{{ opt.text }}</span>
       </button>
     </div>
 
     <!-- 4. SINGLE_CHOICE -->
     <div
       v-else-if="question.type === 'SINGLE_CHOICE'"
-      class="grid gap-2"
+      class="grid gap-2.5"
+      :class="useTwoColOptions ? 'sm:grid-cols-2' : ''"
     >
       <button
         v-for="opt in cfg.options ?? []"
         :key="opt.key"
         type="button"
         :disabled="disabled"
-        class="flex items-center gap-3 rounded-xl p-3 text-start ring transition-all cursor-pointer disabled:cursor-default"
-        :class="grade
-          ? ((Array.isArray(grade.expected) && grade.expected.includes(opt.key.toUpperCase()))
-            ? 'ring-2 ring-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30'
-            : strVal === opt.key
-              ? 'ring-2 ring-rose-500 bg-rose-50/60 dark:bg-rose-950/30'
-              : 'ring-default')
-          : (strVal === opt.key
-            ? 'ring-2 ring-primary bg-primary/5'
-            : 'ring-default hover:bg-elevated/50')"
+        class="tile flex items-center gap-3.5 px-4 py-3.5 text-start cursor-pointer disabled:cursor-default"
+        :data-state="singleTileState(strVal, opt.key)"
         @click="setStr(opt.key)"
       >
         <span
-          class="size-6 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
-          :class="strVal === opt.key ? 'bg-primary text-white border-primary' : 'border-default text-muted'"
+          class="size-8 rounded-xl grid place-items-center text-xs font-extrabold shrink-0 border-2 transition-colors"
+          :class="singleTileState(strVal, opt.key) === 'correct'
+            ? 'bg-correct text-white border-correct'
+            : singleTileState(strVal, opt.key) === 'wrong'
+              ? 'bg-wrong text-white border-wrong'
+              : strVal === opt.key
+                ? 'bg-primary text-white border-primary'
+                : 'border-accented bg-muted text-muted'"
         >
-          {{ opt.key }}
+          <UIcon
+            v-if="singleTileState(strVal, opt.key) === 'correct'"
+            name="i-lucide-check"
+            class="size-4"
+          />
+          <UIcon
+            v-else-if="singleTileState(strVal, opt.key) === 'wrong'"
+            name="i-lucide-x"
+            class="size-4"
+          />
+          <template v-else>{{ opt.key }}</template>
         </span>
-        <span class="text-sm text-highlighted flex-1">{{ opt.text }}</span>
+        <span class="text-sm sm:text-base font-bold text-highlighted flex-1 leading-snug">{{ opt.text }}</span>
       </button>
     </div>
 
     <!-- 5. SHORT_ANSWER -->
     <div
       v-else-if="question.type === 'SHORT_ANSWER'"
-      class="flex flex-col gap-1.5"
+      class="flex flex-col gap-2"
     >
       <UInput
         :model-value="strVal"
         :disabled="disabled"
         :placeholder="cfg.placeholder || t('quiz.answerPlaceholder')"
+        size="xl"
         class="w-full sm:max-w-lg"
         @update:model-value="setStr(String($event))"
       />
       <p
         v-if="cfg.wordLimit"
-        class="text-xs text-muted"
+        class="text-xs font-bold text-muted"
       >
-        Maximum {{ cfg.wordLimit }} word{{ cfg.wordLimit === 1 ? '' : 's' }}
+        {{ t('quiz.maxWordsHint', { n: cfg.wordLimit }) }}
       </p>
     </div>
 
     <!-- 6 & 7. NOTE_COMPLETION & SUMMARY_COMPLETION -->
     <div
       v-else-if="question.type === 'NOTE_COMPLETION' || question.type === 'SUMMARY_COMPLETION'"
-      class="rounded-xl bg-elevated/40 ring ring-default p-4 text-sm sm:text-base leading-9"
+      class="rounded-2xl border-2 border-default bg-muted/40 p-4 sm:p-5 text-sm sm:text-base leading-10"
       :class="question.type === 'NOTE_COMPLETION' ? 'whitespace-pre-line font-normal' : ''"
     >
       <template
@@ -433,42 +483,42 @@ const tfChoices = computed(() => [
         <span v-if="seg.kind === 'text'">{{ seg.value }}</span>
         <span
           v-else
-          class="inline-flex items-center gap-1 mx-1 align-middle"
+          class="inline-flex items-center gap-1.5 mx-1 align-middle"
         >
-          <span class="text-[11px] font-bold text-primary">({{ seg.number }})</span>
+          <span class="size-5 rounded-md bg-primary/15 text-primary text-[11px] font-extrabold grid place-items-center">{{ seg.number }}</span>
           <input
             type="text"
             :value="gapMap[seg.number] ?? ''"
             :disabled="disabled"
-            class="w-32 sm:w-40 px-2.5 py-0.5 text-sm rounded-lg border bg-default text-highlighted focus:outline-none focus:ring-2 focus:ring-primary/50"
+            class="w-32 sm:w-44 px-3 py-1 text-sm font-bold rounded-xl border-2 border-b-4 bg-default text-highlighted focus:outline-none focus:border-primary transition-colors"
             :class="grade?.blanks?.[seg.number]
-              ? (grade.blanks[seg.number]!.correct ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30' : 'border-rose-500 bg-rose-50/40 dark:bg-rose-950/30')
-              : 'border-default'"
+              ? (grade.blanks[seg.number]!.correct ? 'border-correct bg-correct/10 text-correct' : 'border-wrong bg-wrong/10 text-wrong')
+              : 'border-accented'"
             :placeholder="t('quiz.gap', { n: seg.number })"
             @input="setGap(seg.number, ($event.target as HTMLInputElement).value)"
           >
           <span
-            v-if="grade?.blanks?.[seg.number] && !grade.blanks[seg.number]!.correct"
-            class="text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+            v-if="grade?.blanks?.[seg.number] && !grade.blanks[seg.number]!.correct && grade.blanks[seg.number]!.expected.length"
+            class="rounded-lg bg-correct/15 px-2 py-0.5 text-xs font-extrabold text-correct"
           >
-            [{{ grade.blanks[seg.number]!.expected.join(' / ') }}]
+            {{ grade.blanks[seg.number]!.expected.join(' / ') }}
           </span>
         </span>
       </template>
       <p
         v-if="cfg.wordLimit"
-        class="text-xs text-muted mt-2"
+        class="text-xs font-bold text-muted mt-3"
       >
-        Write no more than {{ cfg.wordLimit }} word{{ cfg.wordLimit === 1 ? '' : 's' }} per gap.
+        {{ t('quiz.maxWordsPerGap', { n: cfg.wordLimit }) }}
       </p>
     </div>
 
     <!-- 8. SUMMARY_DRAG_DROP -->
     <div
       v-else-if="question.type === 'SUMMARY_DRAG_DROP'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-4"
     >
-      <div class="rounded-xl bg-elevated/40 ring ring-default p-4 text-sm sm:text-base leading-9">
+      <div class="rounded-2xl border-2 border-default bg-muted/40 p-4 sm:p-5 text-sm sm:text-base leading-10">
         <template
           v-for="(seg, si) in gapSegments"
           :key="si"
@@ -476,21 +526,21 @@ const tfChoices = computed(() => [
           <span v-if="seg.kind === 'text'">{{ seg.value }}</span>
           <span
             v-else
-            class="inline-flex items-center gap-1 mx-1 align-middle"
+            class="inline-flex items-center gap-1.5 mx-1 align-middle"
           >
             <button
               type="button"
               :disabled="disabled"
-              class="min-w-24 px-2.5 py-0.5 rounded-lg border-2 border-dashed text-sm font-semibold transition-all cursor-pointer"
+              class="min-w-26 px-3 py-1 rounded-xl border-2 text-sm font-extrabold transition-all cursor-pointer"
               :class="grade?.blanks?.[seg.number]
                 ? (grade.blanks[seg.number]!.correct
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
-                  : 'border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200')
+                  ? 'border-correct bg-correct/12 text-correct'
+                  : 'border-wrong bg-wrong/12 text-wrong')
                 : activeGap === seg.number
-                  ? 'border-primary bg-primary/10 text-primary'
+                  ? 'border-primary bg-primary/12 text-primary border-b-4'
                   : gapMap[seg.number]
-                    ? 'border-primary/60 bg-primary/10 text-primary'
-                    : 'border-default bg-default text-dimmed'"
+                    ? 'border-primary/60 bg-primary/10 text-primary border-b-4'
+                    : 'border-dashed border-accented bg-default text-dimmed hover:border-primary/50'"
               @click="gapMap[seg.number] ? setGap(seg.number, '') : (activeGap = seg.number)"
               @dragover.prevent
               @drop.prevent="onDropGap(seg.number, $event)"
@@ -498,28 +548,28 @@ const tfChoices = computed(() => [
               {{ gapMap[seg.number] ? bankText(gapMap[seg.number]!) : t('quiz.gap', { n: seg.number }) }}
             </button>
             <span
-              v-if="grade?.blanks?.[seg.number] && !grade.blanks[seg.number]!.correct"
-              class="text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+              v-if="grade?.blanks?.[seg.number] && !grade.blanks[seg.number]!.correct && grade.blanks[seg.number]!.expected.length"
+              class="rounded-lg bg-correct/15 px-2 py-0.5 text-xs font-extrabold text-correct"
             >
-              [{{ grade.blanks[seg.number]!.expected.map(bankText).join(' / ') }}]
+              {{ grade.blanks[seg.number]!.expected.map(bankText).join(' / ') }}
             </span>
           </span>
         </template>
       </div>
 
-      <!-- Word Bank -->
-      <div class="flex flex-wrap gap-2">
+      <!-- Tactile Word Bank -->
+      <div class="flex flex-wrap gap-2.5">
         <button
           v-for="w in cfg.wordBank ?? []"
           :key="w.key"
           type="button"
           :draggable="!disabled"
           :disabled="disabled || (!cfg.reuseWords && usedBankKeys.has(w.key))"
-          class="px-3 py-1.5 rounded-lg ring ring-default bg-default hover:bg-elevated text-sm font-medium text-highlighted flex items-center gap-1.5 transition-all cursor-grab active:cursor-grabbing disabled:opacity-40 disabled:cursor-not-allowed"
+          class="tile px-3.5 py-2 text-sm font-bold text-highlighted flex items-center gap-2 cursor-grab active:cursor-grabbing disabled:opacity-35 disabled:cursor-not-allowed"
           @dragstart="onDragStart(w.key, $event)"
           @click="assignBankWord(w.key)"
         >
-          <span class="text-xs font-bold text-primary">{{ w.key }}</span>
+          <span class="size-5 rounded-md bg-primary/15 text-primary text-xs font-extrabold grid place-items-center">{{ w.key }}</span>
           <span>{{ w.text }}</span>
         </button>
       </div>
@@ -528,42 +578,50 @@ const tfChoices = computed(() => [
     <!-- 9. TRUE_FALSE -->
     <div
       v-else-if="question.type === 'TRUE_FALSE'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-4"
     >
       <p
         v-if="question.context"
-        class="rounded-xl bg-elevated/50 ring ring-default p-3.5 text-sm sm:text-base text-highlighted"
+        class="rounded-2xl border-2 border-default bg-muted/40 p-4 text-sm sm:text-base font-semibold text-highlighted leading-relaxed"
       >
         {{ question.context }}
       </p>
-      <div class="flex flex-wrap gap-2">
-        <UButton
+      <div
+        class="grid gap-2.5"
+        :class="tfChoices.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
+      >
+        <button
           v-for="ch in tfChoices"
           :key="ch.value"
-          :label="ch.label"
+          type="button"
           :disabled="disabled"
-          :color="grade
-            ? ((Array.isArray(grade.expected) && grade.expected.includes(ch.value)) ? 'success' : strVal === ch.value ? 'error' : 'neutral')
-            : (strVal === ch.value ? 'primary' : 'neutral')"
-          :variant="strVal === ch.value || (grade && Array.isArray(grade.expected) && grade.expected.includes(ch.value)) ? 'solid' : 'outline'"
+          class="tile flex items-center justify-center gap-2.5 px-4 py-3.5 text-sm sm:text-base font-extrabold cursor-pointer disabled:cursor-default"
+          :data-state="singleTileState(strVal, ch.value)"
           @click="setStr(ch.value)"
-        />
+        >
+          <UIcon
+            :name="ch.icon"
+            class="size-5 shrink-0"
+          />
+          <span>{{ ch.label }}</span>
+        </button>
       </div>
     </div>
 
     <!-- 10. ORDER -->
     <div
       v-else-if="question.type === 'ORDER'"
-      class="flex flex-col gap-2"
+      class="flex flex-col gap-2.5"
     >
       <div
         v-for="(item, oi) in orderItems"
         :key="item.id"
         :draggable="!disabled"
-        class="flex items-center gap-3 rounded-xl ring p-3 bg-default transition-all"
-        :class="grade
-          ? ((Array.isArray(grade.expected) && grade.expected[oi] === item.id) ? 'ring-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30' : 'ring-rose-400 bg-rose-50/30 dark:bg-rose-950/20')
-          : 'ring-default hover:bg-elevated/40 cursor-grab'"
+        class="tile flex items-center gap-3 px-4 py-3"
+        :class="disabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'"
+        :data-state="grade
+          ? ((Array.isArray(grade.expected) && grade.expected[oi] === item.id) ? 'correct' : 'wrong')
+          : undefined"
         @dragstart="dragOrderIdx = oi"
         @dragover.prevent
         @drop.prevent="onDropOrder(oi)"
@@ -572,8 +630,8 @@ const tfChoices = computed(() => [
           name="i-lucide-grip-vertical"
           class="size-4 text-dimmed shrink-0"
         />
-        <span class="size-6 rounded-full bg-elevated text-xs font-bold grid place-items-center shrink-0">{{ oi + 1 }}</span>
-        <span class="text-sm text-highlighted flex-1">{{ item.text }}</span>
+        <span class="size-7 rounded-lg bg-primary/12 text-primary text-xs font-extrabold grid place-items-center shrink-0">{{ oi + 1 }}</span>
+        <span class="text-sm sm:text-base font-bold text-highlighted flex-1">{{ item.text }}</span>
         <div
           v-if="!disabled"
           class="flex items-center gap-1 shrink-0"
@@ -582,7 +640,7 @@ const tfChoices = computed(() => [
             icon="i-lucide-arrow-up"
             size="xs"
             color="neutral"
-            variant="ghost"
+            variant="soft"
             :disabled="oi === 0"
             @click="moveOrder(oi, oi - 1)"
           />
@@ -590,7 +648,7 @@ const tfChoices = computed(() => [
             icon="i-lucide-arrow-down"
             size="xs"
             color="neutral"
-            variant="ghost"
+            variant="soft"
             :disabled="oi === orderItems.length - 1"
             @click="moveOrder(oi, oi + 1)"
           />
@@ -601,50 +659,52 @@ const tfChoices = computed(() => [
     <!-- 11. TRANSLATION -->
     <div
       v-else-if="question.type === 'TRANSLATION'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-3.5"
     >
-      <div class="rounded-xl bg-elevated/50 ring ring-default p-4 flex flex-col gap-2">
-        <div class="flex items-center gap-2 text-xs font-semibold text-muted">
+      <div class="rounded-2xl border-2 border-default bg-muted/40 p-4 sm:p-5 flex flex-col gap-2.5">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-muted">
           <UBadge
             :label="cfg.sourceLang || t('quiz.source')"
             color="neutral"
             variant="subtle"
-            size="xs"
+            size="sm"
           />
           <UIcon
             name="i-lucide-arrow-right"
-            class="size-3.5"
+            class="size-4 text-primary"
           />
           <UBadge
             :label="cfg.targetLang || t('quiz.target')"
             color="primary"
             variant="subtle"
-            size="xs"
+            size="sm"
           />
           <UButton
             v-if="cfg.hint"
             :label="showHint ? t('quiz.hideHint') : t('quiz.showHint')"
+            icon="i-lucide-lightbulb"
             size="xs"
-            color="neutral"
-            variant="ghost"
+            color="warning"
+            variant="soft"
             class="ms-auto"
             @click="showHint = !showHint"
           />
         </div>
-        <p class="text-base font-medium text-highlighted">
+        <p class="text-base sm:text-lg font-extrabold text-highlighted leading-snug">
           {{ question.context }}
         </p>
         <p
           v-if="showHint && cfg.hint"
-          class="text-xs text-primary"
+          class="text-xs sm:text-sm font-semibold text-amber-700 dark:text-xp bg-xp/10 rounded-xl px-3 py-2"
         >
-          Hint: {{ cfg.hint }}
+          {{ cfg.hint }}
         </p>
       </div>
       <UTextarea
         :model-value="strVal"
         :disabled="disabled"
         :rows="2"
+        size="lg"
         :placeholder="t('quiz.translationPlaceholder')"
         class="w-full"
         @update:model-value="setStr(String($event))"
@@ -654,7 +714,7 @@ const tfChoices = computed(() => [
     <!-- 12b. DICTATION in timed segments -->
     <div
       v-else-if="question.type === 'DICTATION' && segs.length"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-3.5"
       data-testid="dict-segments"
     >
       <LmsSegmentMedia
@@ -664,50 +724,60 @@ const tfChoices = computed(() => [
         :audio-only="cfg.audioOnly"
         @ended="segPlaying = null"
       />
-      <div class="flex items-center gap-1">
-        <span class="text-xs text-muted me-1">{{ t('quiz.speed') }}</span>
-        <UButton
+      <div class="flex items-center gap-1.5">
+        <span class="text-xs font-bold text-muted me-1">{{ t('quiz.speed') }}</span>
+        <button
           v-for="r in [0.75, 1]"
           :key="r"
-          :label="`${r}×`"
-          size="xs"
-          :color="playbackRate === r ? 'primary' : 'neutral'"
-          :variant="playbackRate === r ? 'soft' : 'ghost'"
+          type="button"
+          class="tile px-3 py-1 text-xs font-extrabold cursor-pointer"
+          :data-state="playbackRate === r ? 'selected' : undefined"
           @click="playbackRate = r"
-        />
+        >
+          {{ r === 0.75 ? '0.75×' : '1×' }}
+        </button>
         <span
           v-if="cfg.maxPlays"
-          class="ms-auto text-xs text-muted"
+          class="ms-auto text-xs font-bold text-muted"
         >{{ t('quiz.playsEach', { n: cfg.maxPlays }) }}</span>
       </div>
       <div
         v-for="(seg, si) in segs"
         :key="seg.id"
-        class="rounded-lg ring ring-default p-2.5 flex flex-col gap-2"
-        :class="grade?.segments?.[seg.id] ? (grade.segments[seg.id]!.exact ? 'ring-success/50' : 'ring-warning/50') : ''"
+        class="rounded-2xl border-2 p-3.5 flex flex-col gap-2.5 bg-muted/30"
+        :class="grade?.segments?.[seg.id] ? (grade.segments[seg.id]!.exact ? 'border-correct/50' : 'border-warning/50') : 'border-default'"
       >
-        <div class="flex items-center gap-2">
-          <UButton
-            :icon="segPlaying === seg.id ? 'i-lucide-volume-2' : (grade ? 'i-lucide-rotate-ccw' : 'i-lucide-play')"
-            size="sm"
-            :color="segPlaying === seg.id ? 'primary' : 'neutral'"
-            :variant="segPlaying === seg.id ? 'solid' : 'outline'"
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            class="grid place-items-center size-11 rounded-xl bg-primary text-white shadow-[0_3px_0_0_var(--ui-color-primary-700)] active:translate-y-0.5 active:shadow-[0_1px_0_0_var(--ui-color-primary-700)] cursor-pointer disabled:opacity-40"
             :disabled="!grade && segLeft(seg.id) === 0"
             :aria-label="t('quiz.play')"
             :data-testid="`seg-play-${si}`"
             @click="playSeg(seg, !!grade)"
-          />
-          <span class="text-sm font-bold text-highlighted">{{ t('quiz.segment', { n: si + 1 }) }}</span>
-          <span class="text-xs text-muted tabular-nums">{{ fmtSeg(seg.start) }}–{{ fmtSeg(seg.end) }}</span>
+          >
+            <UIcon
+              :name="segPlaying === seg.id ? 'i-lucide-volume-2' : (grade ? 'i-lucide-rotate-ccw' : 'i-lucide-play')"
+              class="size-5"
+            />
+          </button>
+          <div>
+            <p class="text-sm font-extrabold text-highlighted">
+              {{ t('quiz.segment', { n: si + 1 }) }}
+            </p>
+            <p class="text-xs text-muted tabular-nums">
+              {{ fmtSeg(seg.start) }}–{{ fmtSeg(seg.end) }}
+            </p>
+          </div>
           <span
             v-if="!grade && segLeft(seg.id) != null"
-            class="ms-auto text-xs tabular-nums"
+            class="ms-auto text-xs font-bold tabular-nums"
             :class="segLeft(seg.id) ? 'text-muted' : 'text-error'"
           >{{ t('quiz.playsLeft', { n: segLeft(seg.id) }) }}</span>
           <span
             v-else-if="grade?.segments?.[seg.id]"
-            class="ms-auto text-xs font-bold tabular-nums"
-            :class="grade.segments[seg.id]!.exact ? 'text-success' : 'text-warning'"
+            class="ms-auto text-sm font-extrabold tabular-nums"
+            :class="grade.segments[seg.id]!.exact ? 'text-correct' : 'text-warning'"
           >{{ Math.round(grade.segments[seg.id]!.accuracy * 100) }}%</span>
         </div>
         <UTextarea
@@ -722,12 +792,12 @@ const tfChoices = computed(() => [
         />
         <div
           v-if="grade?.segments?.[seg.id]?.diff?.length"
-          class="flex flex-wrap gap-1 text-sm"
+          class="flex flex-wrap gap-1.5 text-sm"
         >
           <span
             v-for="(d, di) in grade.segments[seg.id]!.diff"
             :key="di"
-            class="px-1.5 py-0.5 rounded font-medium"
+            class="px-2 py-0.5 rounded-lg font-bold"
             :class="d.status === 'match'
               ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
               : d.status === 'missing'
@@ -738,10 +808,10 @@ const tfChoices = computed(() => [
       </div>
     </div>
 
-    <!-- 13. WRITTEN_RESPONSE: the article or picture, and the answer -->
+    <!-- 13. WRITTEN_RESPONSE -->
     <div
       v-else-if="question.type === 'WRITTEN_RESPONSE'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-3.5"
       data-testid="written-response"
     >
       <UTabs
@@ -752,7 +822,7 @@ const tfChoices = computed(() => [
         size="sm"
         class="lg:hidden"
       />
-      <div class="grid lg:grid-cols-2 gap-3">
+      <div class="grid lg:grid-cols-2 gap-3.5">
         <div
           v-if="question.context || question.imageRef"
           :class="wrTab === 'source' ? '' : 'max-lg:hidden'"
@@ -761,17 +831,17 @@ const tfChoices = computed(() => [
             v-if="cfg.mode === 'DESCRIBE_IMAGE' && question.imageRef"
             :src="mediaUrl(question.imageRef)"
             :alt="t('quiz.picture')"
-            class="w-full rounded-lg ring ring-default"
+            class="w-full rounded-2xl border-2 border-default"
           >
           <div
             v-else-if="question.context"
-            class="rounded-lg ring ring-default bg-elevated/30 p-3 text-sm leading-relaxed text-toned whitespace-pre-line max-h-[28rem] overflow-y-auto"
+            class="rounded-2xl border-2 border-default bg-muted/40 p-4 text-sm leading-relaxed text-toned whitespace-pre-line max-h-[28rem] overflow-y-auto"
           >
             {{ question.context }}
           </div>
         </div>
         <div
-          class="flex flex-col gap-1.5"
+          class="flex flex-col gap-2"
           :class="[wrTab === 'answer' || !(question.context || question.imageRef) ? '' : 'max-lg:hidden', !(question.context || question.imageRef) ? 'lg:col-span-2' : '']"
         >
           <UTextarea
@@ -786,7 +856,7 @@ const tfChoices = computed(() => [
             @update:model-value="setStr(String($event))"
           />
           <p
-            class="text-xs tabular-nums"
+            class="text-xs font-bold tabular-nums"
             :class="(cfg.minWords && wrWords < cfg.minWords) || (cfg.maxWords && wrWords > cfg.maxWords) ? 'text-warning' : 'text-muted'"
           >
             {{ t('quiz.wordCount', { n: wrWords }) }}<template v-if="cfg.minWords || cfg.maxWords">
@@ -796,15 +866,15 @@ const tfChoices = computed(() => [
         </div>
       </div>
 
-      <!-- The marking -->
+      <!-- Written response review -->
       <div
         v-if="wrReview"
-        class="rounded-xl ring ring-default p-3 flex flex-col gap-3"
+        class="rounded-2xl border-2 border-default p-4 flex flex-col gap-3"
         data-testid="wr-review"
       >
         <div
           v-if="wrReview.status === 'PENDING'"
-          class="flex items-center gap-2 text-sm text-warning font-bold"
+          class="flex items-center gap-2 text-sm text-warning font-extrabold"
         >
           <UIcon
             name="i-lucide-hourglass"
@@ -823,27 +893,27 @@ const tfChoices = computed(() => [
           </div>
           <p
             v-if="wrReview.teacherComment"
-            class="text-sm rounded-lg bg-success/10 text-toned p-2.5"
+            class="text-sm rounded-xl bg-correct/10 text-toned p-3 font-medium"
           >
             <strong>{{ t('quiz.teacherSays') }}</strong> {{ wrReview.teacherComment }}
           </p>
           <div
             v-if="wrReview.criteria?.length"
-            class="grid sm:grid-cols-2 gap-2"
+            class="grid sm:grid-cols-2 gap-2.5"
           >
             <div
               v-for="c in wrReview.criteria"
               :key="c.key"
-              class="rounded-lg bg-elevated/40 p-2.5"
+              class="rounded-xl border border-default bg-muted/40 p-3"
             >
-              <div class="flex items-center justify-between text-xs font-bold">
+              <div class="flex items-center justify-between text-xs font-extrabold">
                 <span>{{ t(CRITERIA_LABEL[c.key] ?? c.key) }}</span>
                 <span class="tabular-nums">{{ c.score }}/10</span>
               </div>
-              <div class="h-1.5 rounded-full bg-accented/70 overflow-hidden mt-1.5">
+              <div class="h-2 rounded-full bg-accented/70 overflow-hidden mt-1.5">
                 <div
                   class="h-full rounded-full"
-                  :class="c.score >= 7 ? 'bg-success' : c.score >= 5 ? 'bg-warning' : 'bg-error'"
+                  :class="c.score >= 7 ? 'bg-correct' : c.score >= 5 ? 'bg-xp' : 'bg-wrong'"
                   :style="{ width: `${c.score * 10}%` }"
                 />
               </div>
@@ -854,7 +924,7 @@ const tfChoices = computed(() => [
           </div>
           <ul
             v-if="wrReview.keyPoints?.length"
-            class="flex flex-col gap-1 text-sm"
+            class="flex flex-col gap-1.5 text-sm"
           >
             <li
               v-for="(k, ki) in wrReview.keyPoints"
@@ -864,15 +934,15 @@ const tfChoices = computed(() => [
               <UIcon
                 :name="k.covered === 'YES' ? 'i-lucide-circle-check' : k.covered === 'PARTLY' ? 'i-lucide-circle-dot' : 'i-lucide-circle-x'"
                 class="size-4 mt-0.5 shrink-0"
-                :class="k.covered === 'YES' ? 'text-success' : k.covered === 'PARTLY' ? 'text-warning' : 'text-error'"
+                :class="k.covered === 'YES' ? 'text-correct' : k.covered === 'PARTLY' ? 'text-warning' : 'text-wrong'"
               />{{ k.point }}
             </li>
           </ul>
           <div
             v-if="wrReview.copied?.phrases?.length"
-            class="rounded-lg bg-warning/10 p-2.5 text-xs flex flex-col gap-1"
+            class="rounded-xl bg-warning/10 p-3 text-xs flex flex-col gap-1"
           >
-            <p class="font-bold text-warning">
+            <p class="font-extrabold text-warning">
               {{ t('quiz.copied', { n: wrReview.copied.percent }) }}
             </p>
             <p
@@ -893,10 +963,10 @@ const tfChoices = computed(() => [
       </div>
     </div>
 
-    <!-- 12. DICTATION -->
+    <!-- 12. DICTATION (Iconic Duolingo Speaker + Slow Mode) -->
     <div
       v-else-if="question.type === 'DICTATION'"
-      class="flex flex-col gap-3"
+      class="flex flex-col gap-3.5"
     >
       <audio
         v-if="question.audioRef"
@@ -904,26 +974,39 @@ const tfChoices = computed(() => [
         :src="mediaUrl(question.audioRef)"
         class="hidden"
       />
-      <div class="flex flex-wrap items-center gap-2 rounded-xl bg-elevated/50 ring ring-default p-3">
-        <UButton
-          :label="speakingTts ? t('quiz.playing') : t('quiz.play')"
-          icon="i-lucide-volume-2"
+      <div class="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-default bg-muted/40 p-4">
+        <button
+          type="button"
+          class="grid place-items-center size-14 rounded-2xl bg-primary text-white shadow-[0_4px_0_0_var(--ui-color-primary-700)] active:translate-y-0.5 active:shadow-[0_1px_0_0_var(--ui-color-primary-700)] cursor-pointer disabled:opacity-40 shrink-0"
           :disabled="!canPlayMore"
+          :aria-label="speakingTts ? t('quiz.playing') : t('quiz.play')"
           @click="playDictation"
-        />
-        <div class="flex items-center gap-1">
-          <UButton
+        >
+          <UIcon
+            name="i-lucide-volume-2"
+            class="size-7"
+            :class="speakingTts ? 'animate-pulse' : ''"
+          />
+        </button>
+        <div class="flex items-center gap-2">
+          <button
             v-for="r in [0.75, 1, 1.25]"
             :key="r"
-            :label="`${r}x`"
-            size="xs"
-            :color="playbackRate === r ? 'primary' : 'neutral'"
-            :variant="playbackRate === r ? 'soft' : 'ghost'"
+            type="button"
+            class="tile px-3 py-1.5 text-xs font-extrabold cursor-pointer flex items-center gap-1"
+            :data-state="playbackRate === r ? 'selected' : undefined"
             @click="playbackRate = r"
-          />
+          >
+            <UIcon
+              v-if="r === 0.75"
+              name="i-lucide-turtle"
+              class="size-3.5"
+            />
+            {{ r }}×
+          </button>
         </div>
-        <span class="ms-auto text-xs text-muted">
-          Played {{ playCount }} time{{ playCount === 1 ? '' : 's' }}{{ cfg.maxPlays ? ` / ${cfg.maxPlays}` : '' }}
+        <span class="ms-auto text-xs font-bold text-muted tabular-nums">
+          {{ playCount }}{{ cfg.maxPlays ? ` / ${cfg.maxPlays}` : '' }}
         </span>
       </div>
 
@@ -931,6 +1014,7 @@ const tfChoices = computed(() => [
         :model-value="strVal"
         :disabled="disabled"
         :rows="2"
+        size="lg"
         :placeholder="t('quiz.dictationPlaceholder')"
         class="w-full"
         @update:model-value="setStr(String($event))"
@@ -939,12 +1023,12 @@ const tfChoices = computed(() => [
       <!-- Word-by-word Dictation diff on review -->
       <div
         v-if="grade?.diff?.length"
-        class="rounded-xl bg-elevated/60 p-3 flex flex-wrap gap-1.5 text-sm"
+        class="rounded-2xl border-2 border-default bg-muted/40 p-3.5 flex flex-wrap gap-1.5 text-sm"
       >
         <span
           v-for="(d, di) in grade.diff"
           :key="di"
-          class="px-1.5 py-0.5 rounded font-medium"
+          class="px-2 py-0.5 rounded-lg font-bold"
           :class="d.status === 'match'
             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
             : d.status === 'missing'
@@ -956,37 +1040,46 @@ const tfChoices = computed(() => [
       </div>
     </div>
 
-    <!-- Graded Feedback & Explanation (a written response has its own marking above) -->
+    <!-- Graded Feedback & Explanation -->
     <div
-      v-if="grade"
-      class="rounded-xl p-3 text-xs sm:text-sm flex flex-col gap-1"
-      :class="grade.isCorrect ? 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200' : 'bg-rose-50/70 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'"
+      v-if="grade && !hideFeedback && question.type !== 'WRITTEN_RESPONSE'"
+      class="rounded-2xl border-2 p-3.5 sm:p-4 text-sm flex items-start gap-3 animate-[duo-pop_0.2s_ease-out]"
+      :class="grade.isCorrect
+        ? 'bg-correct/10 border-correct/40 text-emerald-900 dark:text-emerald-200'
+        : 'bg-wrong/10 border-wrong/40 text-rose-900 dark:text-rose-200'"
     >
-      <div class="flex items-center gap-1.5 font-semibold">
+      <span
+        class="size-8 shrink-0 rounded-full grid place-items-center bg-default"
+        :class="grade.isCorrect ? 'text-correct' : 'text-wrong'"
+      >
         <UIcon
-          :name="grade.isCorrect ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
-          class="size-4 shrink-0"
+          :name="grade.isCorrect ? 'i-lucide-check' : 'i-lucide-x'"
+          class="size-5"
         />
-        <span>{{ grade.isCorrect ? t('quiz.correct') : t('quiz.review') }}</span>
+      </span>
+      <div class="flex flex-col gap-1 min-w-0">
+        <p class="font-extrabold">
+          {{ grade.isCorrect ? t('quiz.correct') : t('quiz.review') }}
+        </p>
+        <p
+          v-if="!grade.isCorrect && Array.isArray(grade.expected) && grade.expected.length && question.type !== 'ORDER'"
+          class="text-xs sm:text-sm"
+        >
+          {{ t('game.correctAnswer') }}: <strong class="font-extrabold">{{ grade.expected.join(' / ') }}</strong>
+        </p>
+        <p
+          v-if="!grade.isCorrect && grade.errorSpot && typeof grade.expected === 'object' && grade.expected"
+          class="text-xs sm:text-sm"
+        >
+          {{ t('quiz.correction') }}: <strong class="font-extrabold">{{ ((grade.expected as any).corrections ?? []).join(' / ') }}</strong>
+        </p>
+        <p
+          v-if="grade.explanation"
+          class="text-xs sm:text-sm opacity-90 mt-0.5"
+        >
+          {{ grade.explanation }}
+        </p>
       </div>
-      <p
-        v-if="!grade.isCorrect && Array.isArray(grade.expected) && question.type !== 'ORDER'"
-        class="text-xs opacity-90"
-      >
-        Accepted answer: <strong class="font-semibold">{{ grade.expected.join(' / ') }}</strong>
-      </p>
-      <p
-        v-if="!grade.isCorrect && grade.errorSpot && typeof grade.expected === 'object' && grade.expected"
-        class="text-xs opacity-90"
-      >
-        Correction: <strong class="font-semibold">{{ ((grade.expected as any).corrections ?? []).join(' / ') }}</strong>
-      </p>
-      <p
-        v-if="grade.explanation"
-        class="text-xs opacity-90 mt-0.5"
-      >
-        {{ grade.explanation }}
-      </p>
     </div>
-  </UCard>
+  </section>
 </template>

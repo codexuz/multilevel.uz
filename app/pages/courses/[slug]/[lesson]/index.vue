@@ -207,21 +207,43 @@ async function onItemProgressChanged() {
         </template>
       </UAlert>
 
-      <!-- Top-level QUIZ Player -->
+      <!-- Top-level QUIZ Player (Exercises) -->
       <template v-if="itemType === 'QUIZ'">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <UPageHeader
-            :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ')"
-            :title="l.title"
-            :description="l.summary || undefined"
-            :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
-          />
-          <div class="flex items-center gap-2">
+        <header class="rounded-2xl border-2 border-primary/25 bg-primary/[0.04] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <span
+              class="size-12 shrink-0 rounded-2xl grid place-items-center text-white shadow-[0_4px_0_0_rgba(0,0,0,0.18)]"
+              :class="l.done ? 'bg-correct' : 'bg-primary'"
+            >
+              <UIcon
+                :name="l.done ? 'i-lucide-trophy' : 'i-lucide-sparkles'"
+                class="size-6"
+              />
+            </span>
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-primary">
+                {{ [l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ') }}
+              </p>
+              <h1 class="text-xl sm:text-2xl font-extrabold text-highlighted leading-snug text-balance">
+                {{ l.title }}
+              </h1>
+              <p
+                v-if="l.summary"
+                class="text-xs sm:text-sm text-muted mt-0.5"
+              >
+                {{ l.summary }}
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
             <UBadge
-              :label="t('builder.quiz')"
-              icon="i-lucide-list-checks"
-              color="primary"
-              variant="subtle"
+              v-if="l.done"
+              :label="t('quiz.passedBadge')"
+              icon="i-lucide-circle-check"
+              color="success"
+              variant="soft"
+              size="md"
             />
             <UButton
               v-if="l.primaryExercise && l.primaryExercise.attemptsUsed > 0"
@@ -233,7 +255,7 @@ async function onItemProgressChanged() {
               size="sm"
             />
           </div>
-        </div>
+        </header>
 
         <LmsExercisePlayer
           v-if="l.primaryExercise"
@@ -250,22 +272,43 @@ async function onItemProgressChanged() {
         />
       </template>
 
-      <!-- Top-level ASSIGNMENT Player -->
+      <!-- Top-level ASSIGNMENT Player (Quest) -->
       <template v-else-if="itemType === 'ASSIGNMENT'">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <UPageHeader
-            :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ')"
-            :title="l.title"
-            :description="l.summary || undefined"
-            :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
-          />
+        <header class="rounded-2xl border-2 border-xp/35 bg-xp/[0.06] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <span
+              class="size-12 shrink-0 rounded-2xl grid place-items-center text-white shadow-[0_4px_0_0_rgba(0,0,0,0.18)]"
+              :class="l.done ? 'bg-correct' : 'bg-xp'"
+            >
+              <UIcon
+                :name="l.done ? 'i-lucide-check' : 'i-lucide-clipboard-pen'"
+                class="size-6"
+              />
+            </span>
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-amber-700 dark:text-xp">
+                {{ [l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of })].filter(Boolean).join(' · ') }}
+              </p>
+              <h1 class="text-xl sm:text-2xl font-extrabold text-highlighted leading-snug text-balance">
+                {{ l.title }}
+              </h1>
+              <p
+                v-if="l.summary"
+                class="text-xs sm:text-sm text-muted mt-0.5"
+              >
+                {{ l.summary }}
+              </p>
+            </div>
+          </div>
+
           <UBadge
             :label="t('assignment.label')"
             icon="i-lucide-clipboard-pen"
             color="warning"
             variant="subtle"
+            size="md"
           />
-        </div>
+        </header>
 
         <CourseAssignmentPlayer
           v-if="l.assignmentConfig"
@@ -282,21 +325,52 @@ async function onItemProgressChanged() {
         />
       </template>
 
-      <!-- Top-level LESSON Player (as-is) -->
+      <!-- Top-level LESSON Player (Lecture / Guidebook) -->
       <template v-else>
-        <!-- Lesson Header -->
-        <UPageHeader
-          :headline="[l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of }), l.durationMinutes ? t('builder.minutes', { n: l.durationMinutes }) : ''].filter(Boolean).join(' · ')"
-          :title="l.title"
-          :description="l.summary || undefined"
-          :ui="{ root: 'border-0 py-0', headline: 'text-xs font-medium text-muted', title: 'text-2xl sm:text-3xl', description: 'text-sm mt-1' }"
-        />
+        <header class="rounded-2xl border-2 border-accented bg-default p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span
+              class="size-12 shrink-0 rounded-2xl grid place-items-center text-white shadow-[0_4px_0_0_rgba(0,0,0,0.18)]"
+              :class="l.done ? 'bg-correct' : 'bg-primary'"
+            >
+              <UIcon
+                :name="l.done ? 'i-lucide-check' : l.videoUrl ? 'i-lucide-play' : 'i-lucide-book-open'"
+                class="size-6"
+              />
+            </span>
+            <div class="min-w-0">
+              <p class="text-xs font-extrabold text-muted">
+                {{ [l.module?.title, t('courses.lessonOf', { n: l.position, of: l.of }), l.durationMinutes ? t('builder.minutes', { n: l.durationMinutes }) : ''].filter(Boolean).join(' · ') }}
+              </p>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-highlighted leading-snug text-balance mt-0.5">
+                {{ l.title }}
+              </h1>
+              <p
+                v-if="l.summary"
+                class="text-sm text-muted mt-1.5"
+              >
+                {{ l.summary }}
+              </p>
+            </div>
+          </div>
+          <UBadge
+            :label="t('duo.lecture')"
+            icon="i-lucide-book-open"
+            color="primary"
+            variant="subtle"
+            size="md"
+          />
+        </header>
 
-        <MediaVideoPlayer
+        <div
           v-if="l.videoUrl"
-          :src="l.videoUrl"
-          :title="l.title"
-        />
+          class="rounded-2xl overflow-hidden border-2 border-accented"
+        >
+          <MediaVideoPlayer
+            :src="l.videoUrl"
+            :title="l.title"
+          />
+        </div>
 
         <MediaWaveAudio
           v-if="l.audioUrl"
@@ -312,9 +386,9 @@ async function onItemProgressChanged() {
         </UCard>
 
         <!-- eslint-disable-next-line vue/no-v-html -- sanitized on the server -->
-        <div
+        <article
           v-if="l.body"
-          class="rich-content leading-7"
+          class="rounded-2xl border-2 border-default bg-default p-5 sm:p-7 rich-content leading-7 text-toned"
           v-html="l.body"
         />
 
@@ -530,30 +604,42 @@ async function onItemProgressChanged() {
         </UCard>
       </template>
 
-      <!-- Completion & Prev/Next Bar -->
-      <USeparator />
-
+      <!-- Completion (Lecture only) & Gamified Prev/Next Step Bar -->
       <UAlert
-        v-if="!l.course.teaches && !l.done && l.requiredPending > 0"
+        v-if="!l.course.teaches && itemType === 'LESSON' && !l.done && l.requiredPending > 0"
         color="warning"
         variant="subtle"
         icon="i-lucide-alert-circle"
-        :title="itemType === 'ASSIGNMENT' ? t('assignment.requiredToComplete') : t('quiz.requiredNote', { n: l.requiredPending })"
+        :title="t('quiz.requiredNote', { n: l.requiredPending })"
       />
 
-      <UPageList class="flex-row flex-wrap items-center justify-between gap-2">
+      <div class="rounded-2xl border-2 border-accented bg-default p-4 flex flex-wrap items-center justify-between gap-3">
+        <!-- Only LESSON (lecture) has manual Finish Lecture button; QUIZ & ASSIGNMENT auto-complete on pass/submit -->
         <UButton
-          v-if="!l.course.teaches"
-          :label="l.done ? t('courses.doneMarked') : t('courses.markDone')"
+          v-if="!l.course.teaches && itemType === 'LESSON'"
+          :label="l.done ? t('courses.doneMarked') : t('duo.finishLecture')"
           :icon="l.done ? 'i-lucide-circle-check' : 'i-lucide-check'"
-          :color="l.done ? 'success' : 'primary'"
+          color="success"
           :variant="l.done ? 'soft' : 'solid'"
+          size="lg"
+          :class="l.done ? 'font-extrabold' : 'duo-press font-extrabold'"
           :loading="busy"
           :disabled="!l.done && !l.canMarkDone"
           data-testid="mark-done"
           @click="toggleDone"
         />
-        <UPageList class="flex-row flex-wrap items-center gap-2 ms-auto">
+        <div
+          v-else-if="!l.course.teaches && l.done"
+          class="inline-flex items-center gap-2 rounded-xl bg-correct/12 px-3 py-1.5 text-sm font-extrabold text-correct"
+        >
+          <UIcon
+            name="i-lucide-circle-check"
+            class="size-4"
+          />
+          <span>{{ itemType === 'QUIZ' ? t('quiz.passedBadge') : t('courses.doneMarked') }}</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 ms-auto">
           <UButton
             v-if="l.prev"
             :to="`/courses/${l.course.slug}/${l.prev.id}`"
@@ -561,6 +647,8 @@ async function onItemProgressChanged() {
             icon="i-lucide-arrow-left"
             color="neutral"
             variant="ghost"
+            size="md"
+            class="font-bold"
           />
           <UButton
             v-if="l.next"
@@ -568,11 +656,13 @@ async function onItemProgressChanged() {
             :disabled="l.next.locked"
             :label="l.next.locked ? t('lesson.nextLocked') : t('courses.next')"
             :trailing-icon="l.next.locked ? 'i-lucide-lock' : 'i-lucide-arrow-right'"
-            color="neutral"
-            variant="outline"
+            :color="l.done && !l.next.locked ? 'primary' : 'neutral'"
+            :variant="l.done && !l.next.locked ? 'solid' : 'outline'"
+            size="md"
+            :class="l.done && !l.next.locked ? 'duo-press font-extrabold' : 'font-bold'"
           />
-        </UPageList>
-      </UPageList>
+        </div>
+      </div>
     </UContainer>
   </AppPage>
 </template>
