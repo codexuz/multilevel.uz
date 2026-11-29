@@ -33,6 +33,7 @@ interface Outline {
 const { t } = useI18n()
 const route = useRoute()
 const { me } = useMe()
+const { xp } = useXp()
 const slug = String(route.params.slug)
 const { data: c } = await useFetch<Outline>(`/api/courses/${slug}`, { key: `course-outline-${slug}` })
 
@@ -56,14 +57,21 @@ function toggle(id: string) {
 const topicName = (m: { id: string, title: string }, i: number) => (m.id === '__ungrouped__' ? t(c.value!.modules.length > 1 ? 'builder.outsideTopicsTitle' : 'courses.lessonsTitle') : m.title || t('builder.topicN', { n: i + 1 }))
 const lockedFor = (l: OutlineLesson) => l.drip?.locked && !c.value?.access.teaches
 function icon(l: OutlineLesson) {
-  if (l.done) return 'i-lucide-circle-check'
+  if (l.done) return 'i-lucide-check'
   if (lockedFor(l)) return 'i-lucide-lock'
-  if (l.itemType === 'QUIZ') return 'i-lucide-list-checks'
+  if (l.itemType === 'QUIZ') return 'i-lucide-sparkles'
   if (l.itemType === 'ASSIGNMENT') return 'i-lucide-clipboard-pen'
-  if (l.id === current.value) return 'i-lucide-circle-dot'
-  if (l.has.video) return 'i-lucide-circle-play'
+  if (l.has.video) return 'i-lucide-play'
   if (l.has.audio) return 'i-lucide-audio-lines'
-  return 'i-lucide-circle'
+  return 'i-lucide-book-open'
+}
+function nodeBadgeClass(l: OutlineLesson) {
+  if (l.id === current.value) return 'bg-primary text-white ring-4 ring-primary/20'
+  if (l.done) return 'bg-correct text-white'
+  if (lockedFor(l)) return 'bg-elevated text-dimmed'
+  if (l.itemType === 'QUIZ') return 'bg-primary/15 text-primary'
+  if (l.itemType === 'ASSIGNMENT') return 'bg-xp/20 text-amber-700 dark:text-xp'
+  return 'bg-elevated text-toned'
 }
 const minutes = (n: number | null) => (n ? (n >= 60 ? t('builder.hoursMinutes', { h: Math.floor(n / 60), m: n % 60 }) : t('builder.minutes', { n })) : '')
 function itemSubtitle(l: OutlineLesson) {
@@ -71,7 +79,7 @@ function itemSubtitle(l: OutlineLesson) {
     return [t('builder.quiz'), l.quizQuestionCount ? t('quiz.questionsCount', { n: l.quizQuestionCount }) : ''].filter(Boolean).join(' · ')
   }
   if (l.itemType === 'ASSIGNMENT') return t('assignment.label')
-  return [minutes(l.durationMinutes), l.has.exercises ? t('builder.quiz') : ''].filter(Boolean).join(' · ')
+  return [t('duo.lecture'), minutes(l.durationMinutes)].filter(Boolean).join(' · ')
 }
 </script>
 
@@ -84,7 +92,7 @@ function itemSubtitle(l: OutlineLesson) {
       id="course"
       collapsible
       resizable
-      :default-size="20"
+      :default-size="21"
       :min-size="15"
       :max-size="28"
       :ui="{ footer: 'border-t border-default flex-col items-stretch gap-1', body: 'gap-0 px-2' }"
@@ -97,14 +105,14 @@ function itemSubtitle(l: OutlineLesson) {
           :square="collapsed"
           color="neutral"
           variant="ghost"
-          class="-ms-1"
+          class="-ms-1 font-bold"
           data-testid="course-back"
         />
       </template>
 
       <template #default="{ collapsed }">
         <template v-if="c && !collapsed">
-          <div class="px-2 pt-1 pb-4 border-b border-default">
+          <div class="px-2 pt-1 pb-4 border-b border-default flex flex-col gap-2.5">
             <UBadge
               v-if="c.access.teaches"
               :label="t('builder.previewMode')"
@@ -112,27 +120,55 @@ function itemSubtitle(l: OutlineLesson) {
               color="info"
               variant="subtle"
               size="xs"
-              class="mb-2"
+              class="self-start"
             />
             <NuxtLink
               :to="`/courses/${slug}`"
-              class="block font-semibold text-highlighted leading-snug line-clamp-2 hover:text-primary"
+              class="block font-extrabold text-highlighted leading-snug line-clamp-2 hover:text-primary"
             >
               {{ c.title }}
             </NuxtLink>
-            <div class="mt-3 flex items-baseline justify-between text-xs text-muted tabular-nums">
-              <span>{{ t('courses.progress', { done, of: total }) }}</span>
-              <span>{{ pct }}%</span>
+
+            <!-- Duolingo Streak & XP Mini HUD -->
+            <div
+              v-if="xp"
+              class="flex items-center gap-2"
+            >
+              <span class="inline-flex items-center gap-1 rounded-xl bg-flame/12 px-2.5 py-1 text-xs font-extrabold text-flame tabular-nums">
+                <UIcon
+                  name="i-lucide-flame"
+                  class="size-3.5"
+                />
+                {{ xp.streak }}
+              </span>
+              <span class="inline-flex items-center gap-1 rounded-xl bg-xp/15 px-2.5 py-1 text-xs font-extrabold text-amber-700 dark:text-xp tabular-nums">
+                <UIcon
+                  name="i-lucide-zap"
+                  class="size-3.5 text-xp"
+                />
+                {{ xp.total }} XP
+              </span>
             </div>
-            <UProgress
-              :model-value="pct"
-              size="xs"
-              class="mt-1.5"
-            />
+
+            <!-- Glossy Duolingo Progress Bar -->
+            <div>
+              <div class="flex items-baseline justify-between text-xs font-bold text-muted tabular-nums mb-1.5">
+                <span>{{ t('courses.progress', { done, of: total }) }}</span>
+                <span class="text-correct font-extrabold">{{ pct }}%</span>
+              </div>
+              <div class="h-3 rounded-full bg-accented/80 overflow-hidden">
+                <div
+                  class="relative h-full rounded-full bg-correct transition-[width] duration-500 ease-out"
+                  :style="{ width: `${Math.max(pct > 0 ? 8 : 0, pct)}%` }"
+                >
+                  <span class="absolute inset-x-1.5 top-0.5 h-0.5 rounded-full bg-white/40" />
+                </div>
+              </div>
+            </div>
           </div>
 
           <nav
-            class="py-2 flex flex-col"
+            class="py-2 flex flex-col gap-1"
             :aria-label="t('coursePage.curriculum')"
             data-testid="course-outline"
           >
@@ -142,7 +178,7 @@ function itemSubtitle(l: OutlineLesson) {
             >
               <button
                 type="button"
-                class="w-full flex items-start gap-2 rounded-lg px-2 py-2 text-start hover:bg-elevated/60 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+                class="w-full flex items-start gap-2 rounded-xl px-2 py-2 text-start hover:bg-elevated/60 cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                 :aria-expanded="open.has(m.id)"
                 @click="toggle(m.id)"
               >
@@ -152,38 +188,43 @@ function itemSubtitle(l: OutlineLesson) {
                   :class="open.has(m.id) ? 'rotate-90' : ''"
                 />
                 <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-semibold text-highlighted leading-snug">{{ topicName(m, mi) }}</span>
-                  <span class="block text-xs text-muted tabular-nums">{{ m.lessons.filter(l => l.done).length }}/{{ m.lessons.length }}</span>
+                  <span class="block text-sm font-extrabold text-highlighted leading-snug">{{ topicName(m, mi) }}</span>
+                  <span class="block text-xs font-bold text-muted tabular-nums">{{ m.lessons.filter(l => l.done).length }}/{{ m.lessons.length }}</span>
                 </span>
               </button>
               <ol
                 v-show="open.has(m.id)"
-                class="pb-1"
+                class="relative ms-4 ps-3 pb-2 flex flex-col gap-1 before:content-[''] before:absolute before:left-[1.15rem] before:top-2 before:bottom-4 before:w-0.5 before:bg-accented"
               >
                 <li
                   v-for="l in m.lessons"
                   :key="l.id"
+                  class="relative"
                 >
                   <NuxtLink
                     :to="`/courses/${slug}/${l.id}`"
-                    class="flex items-start gap-2.5 rounded-lg ms-4 px-2 py-1.5 text-sm transition-colors"
-                    :class="l.id === current ? 'bg-primary/10 text-primary' : lockedFor(l) ? 'text-dimmed hover:bg-elevated/60' : 'text-toned hover:bg-elevated/60 hover:text-highlighted'"
+                    class="flex items-start gap-2.5 rounded-xl px-2 py-1.5 text-sm transition-colors"
+                    :class="l.id === current ? 'bg-primary/10 text-primary' : lockedFor(l) ? 'text-dimmed hover:bg-elevated/50' : 'text-toned hover:bg-elevated/60 hover:text-highlighted'"
                     :aria-current="l.id === current ? 'page' : undefined"
                     data-testid="outline-lesson"
                   >
-                    <UIcon
-                      :name="icon(l)"
-                      class="size-4 mt-0.5 shrink-0"
-                      :class="l.done ? 'text-success' : l.itemType === 'QUIZ' ? 'text-primary' : l.itemType === 'ASSIGNMENT' ? 'text-warning' : ''"
-                    />
+                    <span
+                      class="relative z-10 size-7 mt-0.5 shrink-0 rounded-full grid place-items-center transition-all"
+                      :class="nodeBadgeClass(l)"
+                    >
+                      <UIcon
+                        :name="icon(l)"
+                        class="size-3.5"
+                      />
+                    </span>
                     <span class="min-w-0 flex-1">
                       <span
                         class="block leading-snug line-clamp-2"
-                        :class="l.id === current ? 'font-semibold' : ''"
+                        :class="l.id === current ? 'font-extrabold' : 'font-bold'"
                       >{{ l.title }}</span>
                       <span
                         v-if="itemSubtitle(l)"
-                        class="block text-xs text-muted"
+                        class="block text-[11px] font-semibold text-muted"
                       >{{ itemSubtitle(l) }}</span>
                     </span>
                   </NuxtLink>
@@ -204,7 +245,7 @@ function itemSubtitle(l: OutlineLesson) {
           color="primary"
           variant="soft"
           block
-          class="justify-start"
+          class="justify-start font-bold"
         />
         <UButton
           :to="homeOf(me?.role)"
@@ -214,7 +255,7 @@ function itemSubtitle(l: OutlineLesson) {
           color="neutral"
           variant="ghost"
           block
-          class="justify-start"
+          class="justify-start font-bold"
         />
       </template>
     </UDashboardSidebar>

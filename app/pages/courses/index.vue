@@ -21,10 +21,30 @@ const { data, status } = await useFetch<{ courses: CourseCard[] }>('/api/courses
   query: { exam: computed(() => (exam.value === 'ALL' ? undefined : exam.value)) },
   default: () => ({ courses: [] })
 })
-const { data: mine } = await useFetch<{ learning: CourseCard[], teaching: CourseCard[] }>('/api/me/courses', {
+const { data: mine, refresh: refreshMine } = await useFetch<{ learning: CourseCard[], teaching: CourseCard[] }>('/api/me/courses', {
   default: () => ({ learning: [], teaching: [] }),
   immediate: loggedIn.value
 })
+const toast = useToast()
+const enrolledIds = computed(() => new Set(mine.value.learning.map(c => c.id)))
+const teachingIds = computed(() => new Set(mine.value.teaching.map(c => c.id)))
+const enrollingId = ref<string | null>(null)
+
+async function enrollCourse(course: CourseCard) {
+  if (enrollingId.value) return
+  enrollingId.value = course.id
+  try {
+    await $fetch(`/api/courses/${course.id}/enroll`, { method: 'POST' })
+    await refreshMine()
+    toast.add({ title: t('courses.enrolled'), color: 'success' })
+    await navigateTo(`/courses/${course.slug}`)
+  } catch (e) {
+    toast.add({ title: t('courses.notEnrolled'), description: errorMessage(e), color: 'error' })
+  } finally {
+    enrollingId.value = null
+  }
+}
+
 const exams = computed(() => [
   { label: t('courses.allExams'), value: 'ALL' },
   { label: 'IELTS', value: 'IELTS' },
@@ -62,7 +82,7 @@ const isTeacher = computed(() => !!me.value && (me.value.role === 'teacher' || m
 
     <div class="flex flex-col gap-6 max-w-6xl w-full">
       <div class="flex flex-col gap-1">
-        <h1 class="text-2xl sm:text-3xl font-bold text-highlighted">
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-highlighted">
           {{ t('courses.catalogue') }}
         </h1>
         <p class="text-muted">
@@ -93,13 +113,14 @@ const isTeacher = computed(() => !!me.value && (me.value.role === 'teacher' || m
       <template v-if="tab === 'mine' && showMine">
         <div
           v-if="mine.learning.length"
-          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"
+          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-5"
         >
           <CourseCard
             v-for="c in mine.learning"
             :key="c.id"
             :course="c"
             :to="`/courses/${c.slug}`"
+            enrolled
           />
         </div>
         <UEmpty
@@ -115,23 +136,27 @@ const isTeacher = computed(() => !!me.value && (me.value.role === 'teacher' || m
       <template v-else>
         <div
           v-if="status === 'pending' && !data.courses.length"
-          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"
+          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-5"
         >
           <USkeleton
             v-for="i in 3"
             :key="i"
-            class="h-64 rounded-xl"
+            class="h-72 rounded-2xl"
           />
         </div>
         <div
           v-else-if="data.courses.length"
-          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"
+          class="grid sm:grid-cols-2 xl:grid-cols-3 gap-5"
         >
           <CourseCard
             v-for="c in data.courses"
             :key="c.id"
             :course="c"
             :to="`/courses/${c.slug}`"
+            :enrolled="enrolledIds.has(c.id) || teachingIds.has(c.id)"
+            :can-enroll="c.visibility === 'PUBLIC' && !enrolledIds.has(c.id) && !teachingIds.has(c.id) && !isTeacher"
+            :enrolling="enrollingId === c.id"
+            @enroll="enrollCourse"
           />
         </div>
         <UEmpty

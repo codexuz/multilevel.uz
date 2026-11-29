@@ -2185,7 +2185,17 @@
     "durationMinSec": "{m} daq {s} son",
     "durationSec": "{s} son",
     "notFound": "Test topilmadi",
-    "answeredShort": "javob berildi"
+    "answeredShort": "javob berildi",
+    "buildSentenceHint": "Gap tuzish uchun quyidagi so‘zlarni tartib bilan bosing...",
+    "celebrationKeepTrying": "Yaxshi urinish — davom eting!",
+    "celebrationPassed": "Test yakunlandi!",
+    "hideAnswers": "Tahlilni yashirish",
+    "maxWordsHint": "Ko‘pi bilan {n} ta so‘z",
+    "maxWordsPerGap": "Har bir bo‘sh joyga ko‘pi bilan {n} ta so‘z yozing.",
+    "pointsShort": "Ballar",
+    "quizCompletedDesc": "Testdan o‘tildi va keyingi bosqich ochildi!",
+    "reviewAnswers": "Javoblarni ko‘rish",
+    "targetLabel": "O‘tish chegarasi"
   },
   "xe": {
     "questionsTab": "Savollar ({n})",
@@ -3034,5 +3044,17 @@
     "waitingReviewBanner": "Topshirildi — o‘qituvchi tekshiruvi kutilmoqda",
     "yourAnswer": "Yozma javobingiz",
     "yourAnswerPlaceholder": "Javobingiz yoki o‘qituvchi uchun izoh yozing..."
+  },
+  "duo": {
+    "continueBubble": "Davom etish",
+    "courseOverview": "Kurs haqida",
+    "finishLecture": "Ma‘ruzani tugatish",
+    "hideOverview": "Yashirish",
+    "learningPath": "O‘quv yo‘li",
+    "lecture": "Ma‘ruza",
+    "listView": "Ro‘yxat",
+    "pathView": "Yo‘l",
+    "startBubble": "Boshlash",
+    "streakLabel": "Kunlik seriya"
   }
 }

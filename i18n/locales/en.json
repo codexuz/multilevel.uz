@@ -2185,7 +2185,17 @@
     "durationMinSec": "{m}m {s}s",
     "durationSec": "{s}s",
     "notFound": "Quiz not found",
-    "answeredShort": "answered"
+    "answeredShort": "answered",
+    "buildSentenceHint": "Tap words below in order to build the sentence...",
+    "celebrationKeepTrying": "Good effort — keep going!",
+    "celebrationPassed": "Quiz complete!",
+    "hideAnswers": "Hide review",
+    "maxWordsHint": "Maximum {n} word(s)",
+    "maxWordsPerGap": "Write no more than {n} word(s) per gap.",
+    "pointsShort": "Points",
+    "quizCompletedDesc": "Quiz passed and unlocked on your path!",
+    "reviewAnswers": "Review answers",
+    "targetLabel": "Pass goal"
   },
   "xe": {
     "questionsTab": "Questions ({n})",
@@ -3034,5 +3044,17 @@
     "waitingReviewBanner": "Submitted — waiting for teacher review",
     "yourAnswer": "Your written response",
     "yourAnswerPlaceholder": "Write your answer or notes for the teacher..."
+  },
+  "duo": {
+    "continueBubble": "Continue",
+    "courseOverview": "About this course",
+    "finishLecture": "Finish lecture",
+    "hideOverview": "Hide details",
+    "learningPath": "Learning path",
+    "lecture": "Lecture",
+    "listView": "List",
+    "pathView": "Path",
+    "startBubble": "Start",
+    "streakLabel": "Day streak"
   }
 }

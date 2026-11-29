@@ -2185,7 +2185,17 @@
     "durationMinSec": "{m} мин {s} с",
     "durationSec": "{s} с",
     "notFound": "Тест не найден",
-    "answeredShort": "отвечено"
+    "answeredShort": "отвечено",
+    "buildSentenceHint": "Нажимайте слова ниже по порядку, чтобы собрать предложение...",
+    "celebrationKeepTrying": "Хорошая попытка — продолжайте!",
+    "celebrationPassed": "Тест пройден!",
+    "hideAnswers": "Скрыть разбор",
+    "maxWordsHint": "Максимум {n} слов(а)",
+    "maxWordsPerGap": "Пишите не более {n} слов(а) в каждый пропуск.",
+    "pointsShort": "Баллы",
+    "quizCompletedDesc": "Тест пройден и засчитан на вашем пути!",
+    "reviewAnswers": "Разбор ответов",
+    "targetLabel": "Порог"
   },
   "xe": {
     "questionsTab": "Вопросы ({n})",
@@ -3034,5 +3044,17 @@
     "waitingReviewBanner": "Отправлено — ожидает проверки преподавателем",
     "yourAnswer": "Ваш письменный ответ",
     "yourAnswerPlaceholder": "Напишите ответ или комментарий для преподавателя..."
+  },
+  "duo": {
+    "continueBubble": "Продолжить",
+    "courseOverview": "О курсе",
+    "finishLecture": "Завершить лекцию",
+    "hideOverview": "Скрыть",
+    "learningPath": "Путь обучения",
+    "lecture": "Лекция",
+    "listView": "Список",
+    "pathView": "Путь",
+    "startBubble": "Начать",
+    "streakLabel": "Дней подряд"
   }
 }

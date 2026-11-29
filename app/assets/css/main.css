@@ -225,7 +225,29 @@ mark.exam-highlight.has-note { background: #bfdbfe; }
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.12), 0 0 0 1px var(--ui-border);
 }
 
-/* Word games (components/game): a wrong pick shakes; a question slides in. */
+/* Word games & Duolingo-style course UI: tactile stepping stones, chunky 3D press buttons, micro-motion. */
+.duo-node {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, filter 150ms ease;
+}
+.duo-node:where(:not(:disabled)):hover {
+  filter: brightness(1.04);
+}
+.duo-node:where(:not(:disabled)):active {
+  transform: translateY(4px);
+}
+.duo-press {
+  border-bottom-width: 4px;
+  transition: transform 110ms ease-out, border-bottom-width 110ms ease-out, background-color 150ms;
+}
+.duo-press:where(:not(:disabled)):active {
+  transform: translateY(3px);
+  border-bottom-width: 1px;
+}
+
 @keyframes game-shake {
   0%, 100% { transform: translateX(0); }
   20%, 60% { transform: translateX(-6px); }
@@ -235,8 +257,18 @@ mark.exam-highlight.has-note { background: #bfdbfe; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+@keyframes duo-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes duo-pop {
+  0% { transform: scale(0.92); opacity: 0; }
+  70% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
-  [class*="animate-[game-"] { animation: none !important; }
+  [class*="animate-[game-"],
+  [class*="animate-[duo-"] { animation: none !important; }
 }
 
 /*
