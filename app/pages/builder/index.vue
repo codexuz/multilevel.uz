@@ -42,11 +42,24 @@ watch(search, (v) => {
 const testStatus = ref(str(route.query.status, 'ALL'))
 /** Admin owner filter: platform tests/items vs teacher-created private ones. */
 const owner = ref(str(route.query.owner, 'ALL'))
+/** Teachers who made their own tests or items: the admin can look at one teacher's ("teacher:<id>"). */
+const { data: contentTeachers } = useLazyFetch<{ id: string, name: string, tests: number, items: number }[]>('/api/admin/library/teachers', { immediate: isAdmin.value, default: () => [] })
 const ownerItems = computed(() => [
   { label: t('builder.ownerAll'), value: 'ALL' },
   { label: t('builder.ownerPlatform'), value: 'platform' },
-  { label: t('builder.ownerTeachers'), value: 'teachers' }
+  { label: t('builder.ownerTeachers'), value: 'teachers' },
+  ...(contentTeachers.value ?? []).map(x => ({
+    label: x.name,
+    value: `teacher:${x.id}`,
+    icon: 'i-lucide-user',
+    description: t('builder.teacherCounts', { tests: x.tests, items: x.items })
+  }))
 ])
+/** The owner filter as query parameters: ?owner=platform|teachers, or ?teacher=<id>. */
+const ownerParams = computed(() => {
+  if (!isAdmin.value || owner.value === 'ALL') return {}
+  return owner.value.startsWith('teacher:') ? { teacher: owner.value.slice(8) } : { owner: owner.value }
+})
 /** Tests with all four skills (FULL), or not yet (PARTIAL). */
 const completeness = ref(str(route.query.full, 'ALL'))
 const completenessItems = [{ label: 'Full or not', value: 'ALL' }, { label: 'Full tests', value: 'FULL' }, { label: 'Not full', value: 'PARTIAL' }]
@@ -175,7 +188,7 @@ const { data, status, refresh } = useAsyncData(
       search: q.value || undefined,
       exam: exam.value,
       used: used.value === 'ALL' ? undefined : used.value,
-      owner: isAdmin.value && owner.value !== 'ALL' ? owner.value : undefined
+      ...ownerParams.value
     }
     if (tab.value === 'tests') {
       return libraryAPI.tests({
@@ -341,11 +354,14 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
             size="sm"
           />
           <div class="flex flex-wrap items-center gap-2 ml-auto">
-            <USelect
+            <USelectMenu
               v-if="isAdmin"
               v-model="owner"
               :items="ownerItems"
-              class="w-40"
+              value-key="value"
+              :search-input="{ placeholder: t('builder.findTeacher') }"
+              class="w-48"
+              :content="{ align: 'end' }"
               data-testid="owner-filter"
             />
             <template v-if="tab === 'tests'">

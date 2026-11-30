@@ -1960,7 +1960,9 @@
     "previewCourse": "Kursni ko‘rish",
     "previewCoursePage": "Kurs sahifasi",
     "previewMode": "Ko‘rish rejimi",
-    "previewPlayer": "Kurs pleyerini ko‘rish"
+    "previewPlayer": "Kurs pleyerini ko‘rish",
+    "teacherCounts": "Testlar: {tests} · elementlar: {items}",
+    "findTeacher": "O‘qituvchini qidirish…"
   },
   "coursePage": {
     "totalTime": "Jami {time}",

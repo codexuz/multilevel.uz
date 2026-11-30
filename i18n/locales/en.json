@@ -1960,7 +1960,9 @@
     "previewCourse": "Preview course",
     "previewCoursePage": "Course landing page",
     "previewMode": "Preview mode",
-    "previewPlayer": "Preview course player"
+    "previewPlayer": "Preview course player",
+    "teacherCounts": "Tests: {tests} · library items: {items}",
+    "findTeacher": "Find a teacher…"
   },
   "coursePage": {
     "totalTime": "{time} in total",

@@ -1960,7 +1960,9 @@
     "previewCourse": "Предпросмотр курса",
     "previewCoursePage": "Страница курса",
     "previewMode": "Режим предпросмотра",
-    "previewPlayer": "Предпросмотр плеера курса"
+    "previewPlayer": "Предпросмотр плеера курса",
+    "teacherCounts": "Тестов: {tests} · материалов: {items}",
+    "findTeacher": "Найти учителя…"
   },
   "coursePage": {
     "totalTime": "Всего {time}",
