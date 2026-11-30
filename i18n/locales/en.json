@@ -1062,7 +1062,15 @@
     "openTest": "Open the test",
     "takeOut": "Take out",
     "removeAssignmentTitle": "Remove this assignment?",
-    "noAudioParts": "{parts}: no recording of their own, so they can only be set as the whole Listening test."
+    "noAudioParts": "{parts}: no recording of their own, so they can only be set as the whole Listening test.",
+    "piecesN": "{n} pieces",
+    "onTheList": "On the list",
+    "addPiece": "Add to the list",
+    "addWholeTest": "Add all its skills",
+    "piecesToSet": "To set: {n}",
+    "piecesHint": "Pick a test, skill and part, then Add. Mix parts and skills from different tests. With nothing added, Set it sets what is picked.",
+    "setPieces": "Set {n} pieces",
+    "piecesDone": "{done} of {of} done"
   },
   "merge": {
     "title": "Combine accounts",
@@ -2805,7 +2813,8 @@
     "leaveTitle": "Leave {name}?",
     "leaveText": "Its work, online classes and decks stop coming to you. Your results stay yours. You can join again with the code.",
     "left": "You left {name}",
-    "open": "Open the group"
+    "open": "Open the group",
+    "piecesDone": "{done} of {of} pieces done"
   },
   "vocabWidget": {
     "title": "Vocabulary Translator",

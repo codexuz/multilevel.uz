@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import {
-  assignments, classGroups, classMembers, mockCandidates, mockSessions, parts, questionGroups,
+  assignmentPieces, assignments, classGroups, classMembers, mockCandidates, mockSessions, parts, questionGroups,
   speakingParts, testGroups, testStudents, tests, users, writingTasks
 } from '../database/schema'
 import type { AuthUser } from './auth'
@@ -122,7 +122,8 @@ export async function canViewTest(
         .limit(1),
       db.select({ id: assignments.id })
         .from(assignments)
-        .where(and(eq(assignments.testId, test.id), inArray(assignments.groupId, groupIds)))
+        .innerJoin(assignmentPieces, eq(assignmentPieces.assignmentId, assignments.id))
+        .where(and(eq(assignmentPieces.testId, test.id), inArray(assignments.groupId, groupIds)))
         .limit(1)
     ])
     if (byGroup.length || byAssign.length) return true
@@ -241,7 +242,8 @@ export async function listStudentTeacherTests(userId: string, exam?: Exam | null
       ? db.select({ testId: testGroups.testId, groupId: testGroups.groupId }).from(testGroups).where(inArray(testGroups.groupId, groupIds))
       : Promise.resolve([]),
     groupIds.length
-      ? db.select({ testId: assignments.testId, groupId: assignments.groupId }).from(assignments).where(inArray(assignments.groupId, groupIds))
+      ? db.select({ testId: assignmentPieces.testId, groupId: assignments.groupId }).from(assignments)
+          .innerJoin(assignmentPieces, eq(assignmentPieces.assignmentId, assignments.id)).where(inArray(assignments.groupId, groupIds))
       : Promise.resolve([])
   ])
 

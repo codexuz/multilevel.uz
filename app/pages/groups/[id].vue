@@ -13,7 +13,9 @@ const { confirm } = useDialogs()
 const { refresh: refreshMe } = useMe()
 const id = computed(() => String(route.params.id))
 
-interface Work { id: string, skill: string, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, mine: { attemptId: string, score: number | null, band: number | null, status: string, at: string } | null }
+interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string }
+interface WorkPiece { id: string, skill: string, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, mine?: HandIn | null }
+interface Work { id: string, skill: string, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, pieces: WorkPiece[], mine: HandIn | null }
 interface Deck { id: string, title: string, topic: string | null, level: string | null, cards: number, known: number, toPlay: number }
 interface Mate { id: string, name: string, avatarUrl: string | null, weekXp: number, me: boolean }
 interface GroupPage {
@@ -49,13 +51,17 @@ const isIelts = (w: Work) => w.exam === 'IELTS'
 const scoreOf = (w: Work) => (w.mine ? (isIelts(w) && w.mine.band != null ? t('tp.band', { band: fmtBand(w.mine.band) }) : w.mine.score != null ? `${w.mine.score}/75` : t('groups.waitingMark')) : '')
 const day = (d: string) => localeDate(d, intlLocale(), { day: 'numeric', month: 'short' })
 const overdue = (w: Work) => !w.mine && !!w.dueAt && new Date(w.dueAt).getTime() < Date.now()
-const workTitle = (w: Work) => `${skillLabel(w.skill)}${w.partNumber ? ` · ${partName(w.skill, w.partNumber, w.exam)}` : ''}`
+const pieceTitle = (p: { skill: string, partNumber: number | null }, exam: string) => `${skillLabel(p.skill)}${p.partNumber ? ` · ${partName(p.skill, p.partNumber, exam)}` : ''}`
+const many = (w: Work) => (w.pieces?.length ?? 0) > 1
+const workTitle = (w: Work) => (many(w) ? t('groups.piecesDone', { done: w.pieces.filter(p => p.mine).length, of: w.pieces.length }) : pieceTitle(w, w.exam))
+/** The title of a piece of work: one test's name, or the tests of its pieces. */
+const workHeading = (w: Work) => (many(w) ? [...new Set(w.pieces.map(p => p.test?.title).filter(Boolean))].join(', ') : w.test?.title) || t('sdash.test')
 
-/** My average per skill over this group's work I handed in (band for IELTS, score of 75 otherwise). */
+/** My average per skill over every piece of this group's work I handed in (band for IELTS, score of 75 otherwise). */
 const averages = computed(() => ['LISTENING', 'READING', 'WRITING', 'SPEAKING'].map((s) => {
-  const list = done.value.filter(w => w.skill === s)
-  const ielts = list.some(isIelts)
-  const vals = list.map(w => (ielts ? w.mine!.band : w.mine!.score)).filter((v): v is number => v != null)
+  const list = (data.value?.work ?? []).flatMap(w => (w.pieces?.length ? w.pieces : [{ ...w, mine: w.mine }]).filter(p => p.skill === s && p.mine).map(p => ({ exam: w.exam, mine: p.mine! })))
+  const ielts = list.some(x => x.exam === 'IELTS')
+  const vals = list.map(x => (ielts ? x.mine.band : x.mine.score)).filter((v): v is number => v != null)
   const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
   return { skill: s, n: list.length, value: avg == null ? '—' : ielts ? fmtBand(Math.round(avg * 2) / 2) : `${Math.round(avg)}/75`, pct: avg == null ? 0 : ielts ? avg / 9 * 100 : avg / 75 * 100 }
 }))
@@ -153,7 +159,7 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
               />
               <div class="min-w-0 flex-1">
                 <p class="font-bold text-highlighted truncate">
-                  {{ w.test?.title || t('sdash.test') }}
+                  {{ workHeading(w) }}
                 </p>
                 <p class="text-xs text-muted">
                   {{ workTitle(w) }}<span
@@ -169,12 +175,47 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
                 </p>
               </div>
               <UButton
-                v-if="w.to"
+                v-if="w.to && !many(w)"
                 :to="w.to"
                 :label="t('courses.taskStart')"
                 trailing-icon="i-lucide-arrow-right"
                 size="sm"
               />
+              <!-- Several pieces: each with its own start, ticked once handed in -->
+              <ol
+                v-if="many(w)"
+                class="basis-full flex flex-col gap-1.5 ps-8"
+                data-testid="work-pieces"
+              >
+                <li
+                  v-for="p in w.pieces"
+                  :key="p.id"
+                  class="flex items-center gap-2 rounded-lg bg-elevated/40 px-2.5 py-1.5"
+                >
+                  <UIcon
+                    :name="p.mine ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+                    class="size-4 shrink-0"
+                    :class="p.mine ? 'text-success' : 'text-dimmed'"
+                  />
+                  <span class="text-sm font-bold text-highlighted">{{ pieceTitle(p, w.exam) }}</span>
+                  <span class="text-xs text-muted truncate flex-1 min-w-0">{{ p.test?.title }}</span>
+                  <UButton
+                    v-if="p.mine"
+                    :to="`/results/${p.mine.attemptId}`"
+                    :label="isIelts(w) && p.mine.band != null ? fmtBand(p.mine.band) : p.mine.score != null ? `${p.mine.score}/75` : t('groups.waitingMark')"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                  />
+                  <UButton
+                    v-else-if="p.to"
+                    :to="p.to"
+                    :label="t('courses.taskStart')"
+                    trailing-icon="i-lucide-arrow-right"
+                    size="xs"
+                  />
+                </li>
+              </ol>
             </div>
           </div>
           <div
@@ -209,10 +250,10 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
               />
               <div class="min-w-0 flex-1">
                 <p class="font-bold text-highlighted truncate">
-                  {{ w.test?.title || t('sdash.test') }}
+                  {{ workHeading(w) }}
                 </p>
                 <p class="text-xs text-muted">
-                  {{ workTitle(w) }} · {{ day(w.mine!.at) }}
+                  {{ many(w) ? w.pieces.map(p => pieceTitle(p, w.exam)).join(', ') : workTitle(w) }} · {{ day(w.mine!.at) }}
                 </p>
               </div>
               <span class="font-extrabold tabular-nums text-highlighted">{{ scoreOf(w) }}</span>

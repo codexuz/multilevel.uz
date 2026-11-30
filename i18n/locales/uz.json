@@ -1062,7 +1062,15 @@
     "openTest": "Testni ochish",
     "takeOut": "Chiqarish",
     "removeAssignmentTitle": "Bu topshiriq o‘chirilsinmi?",
-    "noAudioParts": "{parts}: alohida audiosi yo‘q, shuning uchun faqat to‘liq Listening testi sifatida berish mumkin."
+    "noAudioParts": "{parts}: alohida audiosi yo‘q, shuning uchun faqat to‘liq Listening testi sifatida berish mumkin.",
+    "piecesN": "{n} ta qism",
+    "onTheList": "Ro‘yxatda",
+    "addPiece": "Ro‘yxatga qo‘shish",
+    "addWholeTest": "Barcha ko‘nikmalarini qo‘shish",
+    "piecesToSet": "Beriladi: {n}",
+    "piecesHint": "Test, ko‘nikma va qismni tanlab Qo‘shish bosing. Turli testlardan qism va ko‘nikmalarni aralashtiring. Hech narsa qo‘shilmasa, tanlangani beriladi.",
+    "setPieces": "{n} ta qismni berish",
+    "piecesDone": "{of} dan {done} tasi bajarildi"
   },
   "merge": {
     "title": "Hisoblarni birlashtirish",
@@ -2805,7 +2813,8 @@
     "leaveTitle": "{name} guruhidan chiqasizmi?",
     "leaveText": "Uning topshiriqlari, onlayn darslari va to‘plamlari endi sizga kelmaydi. Natijalaringiz o‘zingizda qoladi. Kod bilan qayta qo‘shilishingiz mumkin.",
     "left": "Siz {name} guruhidan chiqdingiz",
-    "open": "Guruhni ochish"
+    "open": "Guruhni ochish",
+    "piecesDone": "{of} qismdan {done} tasi bajarildi"
   },
   "vocabWidget": {
     "title": "Lug‘at tarjimoni",

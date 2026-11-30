@@ -1,12 +1,13 @@
 import type { H3Event } from 'h3'
 import { randomBytes } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
-import { assignments, attempts, classGroups, classMembers, tests, users } from '../database/schema'
+import { assignmentPieces, assignments, attempts, classGroups, classMembers, tests, users } from '../database/schema'
 
 /**
  * Teachers' classes: a teacher makes a class (/teach, /classes) and shares its join link; students
- * join with it. The teacher sets work (assignments: a section of a test, done when a member hands it
- * in after it was set), sees each student's results, and marks their Writing and Speaking. Classes
+ * join with it. The teacher sets work (assignments: one or more pieces, each a whole skill of a test
+ * or one of its parts, from any tests; done when a member has handed in every piece since it was
+ * set), sees each student's results, and marks their Writing and Speaking. Classes
  * are free and have no limit on students. Making a class makes the user a teacher.
  */
 
@@ -147,38 +148,127 @@ export async function groupStudents(groupId: string) {
 }
 
 type Assignment = { id: string, groupId: string, testId: string, skill: string, partNumber: number | null, createdAt: Date }
+/** A student's hand-in of one piece: the attempt and its result. */
+export interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: Date }
+/** One piece of an assignment as lists show it: what to sit, and where. */
+export interface AssignmentPiece { id: string, testId: string, skill: string, partNumber: number | null, test: { slug: string, title: string, module: string } | null, to: string | null }
 
-/** Each member's first hand-in of an assignment since it was set (the same section, or the same part). */
-export async function assignmentHandIns(a: Assignment, memberIds: string[]) {
-  if (!memberIds.length) return new Map<string, { attemptId: string, score: number | null, band: number | null, status: string, at: Date }>()
-  const rows = await useDb().select({ id: attempts.id, userId: attempts.userId, score: attempts.score, band: attempts.band, status: attempts.status, at: attempts.submittedAt })
-    .from(attempts).where(and(
-      inArray(attempts.userId, memberIds), eq(attempts.testId, a.testId), eq(attempts.skill, a.skill),
-      a.partNumber == null ? isNull(attempts.partNumber) : eq(attempts.partNumber, a.partNumber),
-      gte(attempts.submittedAt, a.createdAt)
-    )).orderBy(attempts.submittedAt)
-  const first = new Map<string, { attemptId: string, score: number | null, band: number | null, status: string, at: Date }>()
-  for (const r of rows) if (!first.has(r.userId)) first.set(r.userId, { attemptId: r.id, score: r.score, band: r.band, status: r.status, at: r.at })
-  return first
+const pieceTo = (slug: string, skill: string, partNumber: number | null) => `/tests/${slug}/${skill.toLowerCase()}${partNumber ? `?part=${partNumber}` : ''}`
+
+/** The pieces of some assignments, in order, with their tests (an assignment with none is its own first piece). */
+export async function piecesOf(list: Assignment[]): Promise<Map<string, AssignmentPiece[]>> {
+  const out = new Map<string, AssignmentPiece[]>()
+  if (!list.length) return out
+  const db = useDb()
+  const rows = await db.select({ p: assignmentPieces, slug: tests.slug, title: tests.title, module: tests.module }).from(assignmentPieces)
+    .leftJoin(tests, eq(tests.id, assignmentPieces.testId))
+    .where(inArray(assignmentPieces.assignmentId, list.map(a => a.id))).orderBy(assignmentPieces.position)
+  for (const r of rows) {
+    const piece: AssignmentPiece = {
+      id: r.p.id, testId: r.p.testId, skill: r.p.skill, partNumber: r.p.partNumber,
+      test: r.slug ? { slug: r.slug, title: r.title!, module: r.module! } : null,
+      to: r.slug ? pieceTo(r.slug, r.p.skill, r.p.partNumber) : null
+    }
+    out.set(r.p.assignmentId, [...(out.get(r.p.assignmentId) ?? []), piece])
+  }
+  // Set before pieces existed and not backfilled: the assignment itself.
+  const missing = list.filter(a => !out.has(a.id))
+  if (missing.length) {
+    const ts = await db.select({ id: tests.id, slug: tests.slug, title: tests.title, module: tests.module }).from(tests).where(inArray(tests.id, missing.map(a => a.testId)))
+    for (const a of missing) {
+      const t = ts.find(x => x.id === a.testId)
+      out.set(a.id, [{ id: a.id, testId: a.testId, skill: a.skill, partNumber: a.partNumber, test: t ? { slug: t.slug, title: t.title, module: t.module } : null, to: t ? pieceTo(t.slug, a.skill, a.partNumber) : null }])
+    }
+  }
+  return out
 }
 
-/** An assignment as lists show it: what to sit, where, and how many have done it. */
-export async function assignmentView(a: Assignment & { note: string | null, dueAt: Date | null }, memberIds: string[]) {
-  const [[t], done] = await Promise.all([
-    useDb().select({ slug: tests.slug, title: tests.title, module: tests.module }).from(tests).where(eq(tests.id, a.testId)).limit(1),
-    assignmentHandIns(a, memberIds)
-  ])
-  // An IELTS test is marked in bands (its average to one decimal), a Multilevel one out of 75.
-  const exam = examOfTest(t)
-  const ielts = exam === 'IELTS'
-  const scores = [...done.values()].map(d => (ielts ? d.band : d.score)).filter((s): s is number => s != null)
-  const mean = scores.length ? scores.reduce((x, y) => x + y, 0) / scores.length : null
+/** Each member's first hand-in of each piece since the assignment was set: { userId: { pieceId: hand-in } }. */
+export async function assignmentProgress(a: Assignment, pieces: AssignmentPiece[], memberIds: string[]) {
+  const progress = new Map<string, Record<string, HandIn>>()
+  if (!memberIds.length || !pieces.length) return progress
+  const rows = await useDb().select({ id: attempts.id, userId: attempts.userId, testId: attempts.testId, skill: attempts.skill, partNumber: attempts.partNumber, score: attempts.score, band: attempts.band, status: attempts.status, at: attempts.submittedAt })
+    .from(attempts).where(and(
+      inArray(attempts.userId, memberIds), inArray(attempts.testId, [...new Set(pieces.map(p => p.testId))]),
+      gte(attempts.submittedAt, a.createdAt)
+    )).orderBy(attempts.submittedAt)
+  for (const r of rows) {
+    const piece = pieces.find(p => p.testId === r.testId && p.skill === r.skill && (p.partNumber ?? null) === (r.partNumber ?? null))
+    if (!piece) continue
+    const mine = progress.get(r.userId) ?? {}
+    if (!mine[piece.id]) mine[piece.id] = { attemptId: r.id, score: r.score, band: r.band, status: r.status, at: r.at }
+    progress.set(r.userId, mine)
+  }
+  return progress
+}
+
+/**
+ * A member's hand-in of the whole assignment, once every piece is done: its result is the mean of the
+ * pieces' (bands to the nearest half, scores to a whole number) once all are marked; otherwise it waits.
+ */
+export function wholeHandIn(pieces: AssignmentPiece[], done: Record<string, HandIn> | undefined): (HandIn & { pieces: Record<string, HandIn> }) | null {
+  if (!done || !pieces.length || pieces.some(p => !done[p.id])) return null
+  const list = pieces.map(p => done[p.id]!)
+  if (list.length === 1) return { ...list[0]!, pieces: done }
+  const mean = (xs: (number | null)[]) => (xs.every(x => x != null) ? (xs as number[]).reduce((x, y) => x + y, 0) / xs.length : null)
+  const band = mean(list.map(h => h.band))
+  const score = mean(list.map(h => h.score))
+  const waiting = list.find(h => h.score == null && h.band == null)
   return {
-    id: a.id, skill: a.skill, partNumber: a.partNumber, note: a.note, dueAt: a.dueAt, createdAt: a.createdAt,
-    test: t ? { slug: t.slug, title: t.title } : null,
-    to: t ? `/tests/${t.slug}/${a.skill.toLowerCase()}${a.partNumber ? `?part=${a.partNumber}` : ''}` : null,
-    exam, done: done.size, of: memberIds.length,
-    average: mean == null ? null : ielts ? Math.round(mean * 10) / 10 : Math.round(mean)
+    attemptId: list[0]!.attemptId,
+    score: score == null ? null : Math.round(score),
+    band: band == null ? null : roundToHalfBand(band),
+    status: waiting?.status ?? list[0]!.status,
+    at: list.reduce((m, h) => (h.at > m ? h.at : m), list[0]!.at),
+    pieces: done
+  }
+}
+
+/** Each member's hand-in of an assignment, for those who have done every piece. */
+export async function assignmentHandIns(a: Assignment, memberIds: string[], pieces?: AssignmentPiece[]) {
+  const list = pieces ?? (await piecesOf([a])).get(a.id) ?? []
+  const progress = await assignmentProgress(a, list, memberIds)
+  const out = new Map<string, HandIn & { pieces: Record<string, HandIn> }>()
+  for (const [userId, done] of progress) {
+    const whole = wholeHandIn(list, done)
+    if (whole) out.set(userId, whole)
+  }
+  return out
+}
+
+/**
+ * An assignment as lists show it: its pieces (each with how many have done it, and for one student
+ * their hand-in), how many have done all of it and their average. Its skill, part, test and link are
+ * its first piece's, as before.
+ */
+export async function assignmentView(a: Assignment & { note: string | null, dueAt: Date | null }, memberIds: string[], pieceMap?: Map<string, AssignmentPiece[]>) {
+  const pieces = (pieceMap ?? await piecesOf([a])).get(a.id) ?? []
+  const progress = await assignmentProgress(a, pieces, memberIds)
+  const whole = new Map<string, NonNullable<ReturnType<typeof wholeHandIn>>>()
+  for (const [userId, done] of progress) {
+    const w = wholeHandIn(pieces, done)
+    if (w) whole.set(userId, w)
+  }
+  // An IELTS test is marked in bands (its average to one decimal), a Multilevel one out of 75.
+  const first = pieces[0] ?? null
+  const exam = examOfTest(first?.test ?? null)
+  const ielts = exam === 'IELTS'
+  const scores = [...whole.values()].map(d => (ielts ? d.band : d.score)).filter((s): s is number => s != null)
+  const mean = scores.length ? scores.reduce((x, y) => x + y, 0) / scores.length : null
+  const one = memberIds.length === 1 ? memberIds[0]! : null
+  return {
+    id: a.id, skill: first?.skill ?? a.skill, partNumber: first?.partNumber ?? a.partNumber, note: a.note, dueAt: a.dueAt, createdAt: a.createdAt,
+    test: first?.test ? { slug: first.test.slug, title: first.test.title } : null,
+    to: first?.to ?? null,
+    pieces: pieces.map(p => ({
+      ...p,
+      test: p.test ? { slug: p.test.slug, title: p.test.title } : null,
+      done: [...progress.values()].filter(d => d[p.id]).length,
+      ...(one ? { mine: progress.get(one)?.[p.id] ?? null } : {})
+    })),
+    exam, done: whole.size, of: memberIds.length,
+    average: mean == null ? null : ielts ? Math.round(mean * 10) / 10 : Math.round(mean),
+    ...(one ? { mine: whole.get(one) ?? null } : {})
   }
 }
 
@@ -200,12 +290,12 @@ export async function sendWorkDueReminders(now = new Date()) {
     await db.update(assignments).set({ dueRemindedAt: now }).where(eq(assignments.id, a.id))
     const members = (await db.select({ id: classMembers.userId }).from(classMembers).where(eq(classMembers.groupId, a.groupId))).map(m => m.id)
     if (!members.length) continue
-    const done = await assignmentHandIns(a, members)
-    const [t] = await db.select({ slug: tests.slug, title: tests.title }).from(tests).where(eq(tests.id, a.testId)).limit(1)
-    if (!t) continue
-    const path = `/tests/${t.slug}/${a.skill.toLowerCase()}${a.partNumber ? `?part=${a.partNumber}` : ''}`
+    const pieces = (await piecesOf([a])).get(a.id) ?? []
+    const done = await assignmentHandIns(a, members, pieces)
+    const first = pieces[0]
+    if (!first?.to || !first.test) continue
     for (const id of members.filter(m => !done.has(m))) {
-      if (await notifyTelegram(id, l => ({ text: MSG.workDue(l, group, MSG.workWhat(l, a.skill, a.partNumber, t.title), a.dueAt!), path, button: MSG.start[l] })).catch(() => false)) sent++
+      if (await notifyTelegram(id, l => ({ text: MSG.workDue(l, group, MSG.workList(l, pieces), a.dueAt!), path: pieces.length > 1 ? `/groups/${a.groupId}` : first.to!, button: MSG.start[l] })).catch(() => false)) sent++
     }
   }
   return { assignments: due.length, sent }
