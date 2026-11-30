@@ -1188,7 +1188,9 @@ export const vocabAttempts = pgTable('vocab_attempts', {
   index('vocab_attempts_user_idx').on(t.userId, t.createdAt)
 ])
 
-// ---------- course speaking studio: prompts (as lesson exercises or course-wide), voice answers, AI/teacher/peer 0-9 ratings, likes & comments ----------
+// ---------- course speaking studio (REMOVED from the app) ----------
+// Its tables stay so the prompts, recordings, ratings and comments already made are not lost; nothing
+// reads or writes them now. Drop them in a migration once that data is no longer wanted.
 /** A speaking prompt added inside a lesson's SPEAKING exercise (or legacy course-wide) for enrolled students to record voice answers. */
 export const courseSpeakingQuestions = pgTable('course_speaking_questions', {
   id: uuid('id').primaryKey().defaultRandom(),

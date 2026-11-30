@@ -30,7 +30,6 @@ interface LessonExerciseSummary {
   lastScore: number | null
   lastSubmittedAt: string | null
   reviewStatus: string | null
-  speakingQuestions?: any[]
 }
 
 interface LessonView {
@@ -113,8 +112,7 @@ const quizStatusBadge = (ex: LessonExerciseSummary) => {
 const itemType = computed<CourseItemType>(() => l.value?.itemType || 'LESSON')
 /** The lesson's exercises after its lecture, and the first one still to pass (the "Continue" step). */
 const nextStep = computed(() => (l.value?.course.teaches ? null : quizExercises.value.find(e => !e.passed) ?? null))
-const speakingExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType === 'SPEAKING'))
-const quizExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType !== 'SPEAKING'))
+const quizExercises = computed(() => l.value?.exercises ?? [])
 
 const busy = ref(false)
 async function toggleDone() {
@@ -454,25 +452,7 @@ async function onItemProgressChanged() {
           v-html="l.body"
         />
 
-        <!-- Embedded WordPress-style Speaking Widgets appended directly to the lesson -->
-        <template v-if="speakingExercises.length">
-          <USeparator />
-
-          <div class="flex flex-col gap-5">
-            <CourseSpeakingWidget
-              v-for="ex in speakingExercises"
-              :key="ex.id"
-              :course-id="l.course.id"
-              :course-slug="l.course.slug"
-              :lesson-id="l.id"
-              :exercise="ex"
-              :teaches="l.course.teaches"
-              @changed="refresh"
-            />
-          </div>
-        </template>
-
-        <!-- Legacy Quizzes attached to older lessons -->
+        <!-- The lesson's quizzes -->
         <template v-if="quizExercises.length">
           <USeparator />
 

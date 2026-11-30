@@ -16,13 +16,12 @@ const { confirm } = useDialogs()
 const toast = useToast()
 
 const { data: ex, refresh } = await useFetch<ExerciseFull>(() => `/api/course-exercises/${props.exerciseId}`)
-const isSpeaking = computed(() => ex.value?.exerciseType === 'SPEAKING')
 
 const tab = ref<'questions' | 'settings' | 'preview'>('questions')
 const tabs = computed(() => [
-  { label: isSpeaking.value ? t('speakingStudio.promptsTab') : t('xe.questionsTab', { n: ex.value?.questions?.length ?? 0 }), value: 'questions', icon: isSpeaking.value ? 'i-lucide-mic' : 'i-lucide-list-checks' },
+  { label: t('xe.questionsTab', { n: ex.value?.questions?.length ?? 0 }), value: 'questions', icon: 'i-lucide-list-checks' },
   { label: t('xe.settingsTab'), value: 'settings', icon: 'i-lucide-sliders-horizontal' },
-  ...(!isSpeaking.value ? [{ label: t('builder.preview'), value: 'preview', icon: 'i-lucide-eye' }] : [])
+  { label: t('builder.preview'), value: 'preview', icon: 'i-lucide-eye' }
 ])
 
 const settings = reactive({
@@ -54,7 +53,6 @@ watch(ex, (v) => {
   settings.allowCheckButton = !!v.allowCheckButton
   settings.answerShowing = (v.answerShowing as QuizAnswerShowing) || (v.showFeedback === 'IMMEDIATE' ? 'IMMEDIATE' : 'AFTER_SUBMIT')
   settings.requiredForCompletion = v.requiredForCompletion
-  if (v.exerciseType === 'SPEAKING' && tab.value === 'preview') tab.value = 'questions'
 }, { immediate: true })
 
 const questionOrderItems = computed(() => QUIZ_QUESTION_ORDERS.map(v => ({ label: t(`quizSettings.order.${v}`), value: v })))
@@ -154,7 +152,7 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
         :content="false"
       />
       <UButton
-        v-if="tab === 'questions' && !isSpeaking"
+        v-if="tab === 'questions'"
         :label="t('xe.addQuestion')"
         icon="i-lucide-plus"
         size="sm"
@@ -162,19 +160,9 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
       />
     </div>
 
-    <!-- Speaking Studio Exercise Prompts (appended as a widget to the lesson) -->
-    <CourseBuilderSpeaking
-      v-if="tab === 'questions' && isSpeaking && ex.course"
-      :course-id="ex.course.id"
-      :course-slug="ex.course.slug"
-      :exercise-id="ex.id"
-      :lesson-id="ex.lessonId"
-      @changed="emit('updated')"
-    />
-
     <!-- Question type picker, by kind -->
     <UCard
-      v-if="tab === 'questions' && !isSpeaking && pickingType"
+      v-if="tab === 'questions' && pickingType"
       :ui="{ body: 'p-4 flex flex-col gap-3' }"
     >
       <div class="flex items-center justify-between">
@@ -226,7 +214,7 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
     </UCard>
 
     <!-- Questions List -->
-    <template v-if="tab === 'questions' && !isSpeaking">
+    <template v-if="tab === 'questions'">
       <ol
         v-if="ex.questions.length"
         class="rounded-xl ring ring-default divide-y divide-default overflow-hidden"
@@ -329,10 +317,7 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
           class="w-full"
         />
       </UFormField>
-      <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
-        class="grid sm:grid-cols-3 gap-3"
-      >
+      <div class="grid sm:grid-cols-3 gap-3">
         <UFormField :label="t('xe.passScore')">
           <UInputNumber
             v-model="settings.passingScore"
@@ -361,7 +346,6 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
         </UFormField>
       </div>
       <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
         class="grid sm:grid-cols-2 gap-3"
       >
         <UFormField
@@ -388,7 +372,6 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
         </UFormField>
       </div>
       <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
         class="grid sm:grid-cols-2 gap-3"
       >
         <UFormField
@@ -414,7 +397,6 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
       </div>
       <div class="flex flex-col gap-2.5">
         <USwitch
-          v-if="settings.exerciseType !== 'SPEAKING'"
           v-model="settings.allowCheckButton"
           :label="t('quizSettings.allowCheckButton')"
           :description="t('quizSettings.allowCheckButtonHelp')"
@@ -436,7 +418,7 @@ const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'
 
     <!-- Live Interactive Student Preview -->
     <LmsExercisePlayer
-      v-else-if="tab === 'preview' && !isSpeaking"
+      v-else-if="tab === 'preview'"
       :exercise-id="exerciseId"
       :preview="true"
     />

@@ -66,7 +66,7 @@ export interface AssignmentSubmissionDto {
   submittedAt: string
 }
 
-export const EXERCISE_TYPES = ['PRACTICE', 'QUIZ', 'HOMEWORK', 'SPEAKING'] as const
+export const EXERCISE_TYPES = ['PRACTICE', 'QUIZ', 'HOMEWORK'] as const
 export type ExerciseType = (typeof EXERCISE_TYPES)[number]
 
 export const LMS_QUESTION_TYPE_LIST = [

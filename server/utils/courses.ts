@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { H3Event } from 'h3'
-import { and, asc, count, desc, eq, inArray, max, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, max, ne, sql } from 'drizzle-orm'
 import {
   attempts,
   classGroups,
@@ -9,8 +9,6 @@ import {
   courseEnrollments,
   courseLessons,
   courseModules,
-  courseSpeakingQuestions,
-  courseSpeakingRecordings,
   courses,
   exerciseAttempts,
   exerciseQuestions,
@@ -34,6 +32,8 @@ type Viewer = { id: string, role: string } | null
 
 export const VISIBILITIES = ['PRIVATE', 'PUBLIC'] as const
 const SKILLS = ['LISTENING', 'READING', 'WRITING', 'SPEAKING']
+/** Exercises still in use: the speaking studio's prompt sets (type SPEAKING) were removed with it. */
+const LIVE_EXERCISE = ne(lessonExercises.exerciseType, 'SPEAKING')
 const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 
 const nameOf = (u: { name: string | null, telegramUsername: string | null }) => u.name || (u.telegramUsername ? `@${u.telegramUsername}` : 'Teacher')
@@ -515,7 +515,7 @@ export async function courseView(viewer: Viewer, course: Course) {
   const { modules: mods, lessons } = await loadOrderedCurriculum(course.id)
   const [card] = await cards([course])
   const lessonIds = lessons.map(l => l.id)
-  const [doneRows, exRows, handedIn, [speakingRow]] = await Promise.all([
+  const [doneRows, exRows, handedIn] = await Promise.all([
     viewer && access.learn && lessonIds.length
       ? db.select({ id: lessonProgress.lessonId }).from(lessonProgress).where(and(eq(lessonProgress.userId, viewer.id), inArray(lessonProgress.lessonId, lessonIds)))
       : [],
@@ -529,10 +529,9 @@ export async function courseView(viewer: Viewer, course: Course) {
           timeLimitSeconds: lessonExercises.timeLimitSeconds,
           maxQuestions: lessonExercises.maxQuestions,
           questionLayout: lessonExercises.questionLayout
-        }).from(lessonExercises).where(inArray(lessonExercises.lessonId, lessonIds)).orderBy(asc(lessonExercises.position))
+        }).from(lessonExercises).where(and(inArray(lessonExercises.lessonId, lessonIds), LIVE_EXERCISE)).orderBy(asc(lessonExercises.position))
       : [],
-    viewer && access.learn ? tasksDone(viewer.id, lessons) : Promise.resolve(new Set<string>()),
-    db.select({ n: count() }).from(courseSpeakingQuestions).where(eq(courseSpeakingQuestions.courseId, course.id))
+    viewer && access.learn ? tasksDone(viewer.id, lessons) : Promise.resolve(new Set<string>())
   ])
   const exIds = exRows.map(e => e.id)
   const qCounts = exIds.length
@@ -625,7 +624,6 @@ export async function courseView(viewer: Viewer, course: Course) {
     quizCount,
     assignmentCount,
     exerciseTotal: exRows.length,
-    speakingCount: Number(speakingRow?.n ?? 0),
     modules: moduleList,
     lessons: lessonItems
   }
@@ -666,7 +664,7 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
   const [testRow, liveRow, exRows, taskDoneSet, myAssignSubs, assignCounts] = await Promise.all([
     lesson.taskTestId ? db.select({ slug: tests.slug, title: tests.title }).from(tests).where(eq(tests.id, lesson.taskTestId)).limit(1) : Promise.resolve([]),
     lesson.liveLessonId ? db.select().from(liveLessons).where(eq(liveLessons.id, lesson.liveLessonId)).limit(1) : Promise.resolve([]),
-    db.select().from(lessonExercises).where(eq(lessonExercises.lessonId, lesson.id)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)),
+    db.select().from(lessonExercises).where(and(eq(lessonExercises.lessonId, lesson.id), LIVE_EXERCISE)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)),
     viewer ? tasksDone(viewer.id, [lesson]) : Promise.resolve(new Set<string>()),
     itemType === 'ASSIGNMENT' && viewer
       ? db.select().from(courseAssignmentSubmissions).where(and(eq(courseAssignmentSubmissions.lessonId, lesson.id), eq(courseAssignmentSubmissions.userId, viewer.id))).orderBy(desc(courseAssignmentSubmissions.attemptNumber))
@@ -679,8 +677,7 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
   const live = liveRow[0]
 
   const exIds = exRows.map(e => e.id)
-  const speakingExIds = exRows.filter(e => e.exerciseType === 'SPEAKING').map(e => e.id)
-  const [qStats, myExAttempts, speakingQs] = await Promise.all([
+  const [qStats, myExAttempts] = await Promise.all([
     exIds.length
       ? db.select({
           exerciseId: exerciseQuestions.exerciseId,
@@ -688,62 +685,10 @@ export async function lessonView(viewer: Viewer, lesson: Lesson) {
           points: sql<number>`coalesce(sum(${exerciseQuestions.points}), 0)::int`
         }).from(exerciseQuestions).where(inArray(exerciseQuestions.exerciseId, exIds)).groupBy(exerciseQuestions.exerciseId)
       : [],
-    viewer && exIds.length ? db.select().from(exerciseAttempts).where(and(eq(exerciseAttempts.userId, viewer.id), inArray(exerciseAttempts.exerciseId, exIds))).orderBy(desc(exerciseAttempts.submittedAt)) : [],
-    speakingExIds.length
-      ? db.select().from(courseSpeakingQuestions).where(inArray(courseSpeakingQuestions.exerciseId, speakingExIds)).orderBy(asc(courseSpeakingQuestions.position), asc(courseSpeakingQuestions.createdAt))
-      : []
+    viewer && exIds.length ? db.select().from(exerciseAttempts).where(and(eq(exerciseAttempts.userId, viewer.id), inArray(exerciseAttempts.exerciseId, exIds))).orderBy(desc(exerciseAttempts.submittedAt)) : []
   ])
 
-  const speakingQIds = speakingQs.map(q => q.id)
-  const [spRecCounts, mySpRecCounts] = speakingQIds.length
-    ? await Promise.all([
-        db.select({ questionId: courseSpeakingRecordings.questionId, n: count() }).from(courseSpeakingRecordings).where(inArray(courseSpeakingRecordings.questionId, speakingQIds)).groupBy(courseSpeakingRecordings.questionId),
-        viewer
-          ? db.select({ questionId: courseSpeakingRecordings.questionId, n: count() }).from(courseSpeakingRecordings).where(and(inArray(courseSpeakingRecordings.questionId, speakingQIds), eq(courseSpeakingRecordings.userId, viewer.id))).groupBy(courseSpeakingRecordings.questionId)
-          : Promise.resolve([])
-      ])
-    : [[], []]
-  const spRecMap = new Map(spRecCounts.map(r => [r.questionId, Number(r.n)]))
-  const mySpRecMap = new Map(mySpRecCounts.map(r => [r.questionId, Number(r.n)]))
-
   const exercises = exRows.map((e) => {
-    const isSpeaking = e.exerciseType === 'SPEAKING'
-    if (isSpeaking) {
-      const qs = speakingQs.filter(q => q.exerciseId === e.id).map(q => ({
-        ...q,
-        recordingsCount: spRecMap.get(q.id) ?? 0,
-        myRecordingsCount: mySpRecMap.get(q.id) ?? 0
-      }))
-      const myRecs = qs.reduce((s, q) => s + q.myRecordingsCount, 0)
-      return {
-        id: e.id,
-        position: e.position,
-        title: e.title,
-        instructions: e.instructions,
-        exerciseType: e.exerciseType,
-        passingScore: e.passingScore,
-        timeLimitSeconds: e.timeLimitSeconds,
-        maxAttempts: e.maxAttempts,
-        shuffleQuestions: e.shuffleQuestions,
-        questionOrder: e.questionOrder,
-        maxQuestions: e.maxQuestions,
-        questionLayout: e.questionLayout,
-        allowCheckButton: e.allowCheckButton,
-        answerShowing: e.answerShowing,
-        showFeedback: e.showFeedback,
-        requiredForCompletion: e.requiredForCompletion,
-        questionCount: qs.length,
-        totalPoints: qs.length,
-        attemptsUsed: myRecs,
-        bestScore: null,
-        passed: myRecs > 0,
-        lastAttemptId: null,
-        lastScore: null,
-        lastSubmittedAt: null,
-        reviewStatus: null,
-        speakingQuestions: qs
-      }
-    }
     const mine = myExAttempts.filter(a => a.exerciseId === e.id)
     const best = mine.reduce<number | null>((acc, a) => (acc == null ? a.score : Math.max(acc, a.score)), null)
     const passed = mine.some(a => a.passed)
@@ -856,19 +801,17 @@ export async function manageView(course: Course) {
   const testIds = [...new Set(lessons.map(l => l.taskTestId).filter((x): x is string => !!x))]
   const liveIds = lessons.map(l => l.liveLessonId).filter((x): x is string => !!x)
 
-  const [testRows, liveRows, exRows, learnerIds, [speakingRow], assignCounts] = await Promise.all([
+  const [testRows, liveRows, exRows, learnerIds, assignCounts] = await Promise.all([
     testIds.length ? db.select({ id: tests.id, slug: tests.slug, title: tests.title }).from(tests).where(inArray(tests.id, testIds)) : [],
     liveIds.length ? db.select().from(liveLessons).where(inArray(liveLessons.id, liveIds)) : [],
-    lessonIds.length ? db.select().from(lessonExercises).where(inArray(lessonExercises.lessonId, lessonIds)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)) : [],
+    lessonIds.length ? db.select().from(lessonExercises).where(and(inArray(lessonExercises.lessonId, lessonIds), LIVE_EXERCISE)).orderBy(asc(lessonExercises.position), asc(lessonExercises.createdAt)) : [],
     courseAudience(course),
-    db.select({ n: count() }).from(courseSpeakingQuestions).where(eq(courseSpeakingQuestions.courseId, course.id)),
     assignmentSubmissionCounts(assignmentIds)
   ])
 
   const exIds = exRows.map(e => e.id)
-  const [qCounts, spCounts, learners, progress, exAttempts] = await Promise.all([
+  const [qCounts, learners, progress, exAttempts] = await Promise.all([
     exIds.length ? db.select({ exerciseId: exerciseQuestions.exerciseId, n: count() }).from(exerciseQuestions).where(inArray(exerciseQuestions.exerciseId, exIds)).groupBy(exerciseQuestions.exerciseId) : [],
-    exIds.length ? db.select({ exerciseId: courseSpeakingQuestions.exerciseId, n: count() }).from(courseSpeakingQuestions).where(inArray(courseSpeakingQuestions.exerciseId, exIds)).groupBy(courseSpeakingQuestions.exerciseId) : [],
     learnerIds.length ? db.select({ id: users.id, name: users.name, telegramUsername: users.telegramUsername, avatarUrl: users.avatarUrl }).from(users).where(inArray(users.id, learnerIds)) : [],
     learnerIds.length && lessonIds.length
       ? db.select({ userId: lessonProgress.userId, n: count() }).from(lessonProgress)
@@ -906,9 +849,7 @@ export async function manageView(course: Course) {
       answerShowing: e.answerShowing,
       showFeedback: e.showFeedback,
       requiredForCompletion: e.requiredForCompletion,
-      questionCount: e.exerciseType === 'SPEAKING'
-        ? (spCounts.find(q => q.exerciseId === e.id)?.n ?? 0)
-        : (qCounts.find(q => q.exerciseId === e.id)?.n ?? 0)
+      questionCount: qCounts.find(q => q.exerciseId === e.id)?.n ?? 0
     }))
     const subCount = assignCounts.get(l.id)
     return {
@@ -953,7 +894,6 @@ export async function manageView(course: Course) {
     assignmentCount: lessonList.filter(i => i.itemType === 'ASSIGNMENT').length,
     tasks,
     exerciseTotal: exRows.length,
-    speakingCount: Number(speakingRow?.n ?? 0),
     learners: learners.map((u) => {
       const mineEx = exAttempts.filter(a => a.userId === u.id)
       const passedExercises = new Set(mineEx.filter(a => a.passed).map(a => a.exerciseId)).size

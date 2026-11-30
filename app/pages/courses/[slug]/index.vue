@@ -53,7 +53,6 @@ interface CourseView extends Omit<CourseCard, 'lessons'> {
   quizCount?: number
   assignmentCount?: number
   exerciseTotal: number
-  speakingCount?: number
   dripMode: DripMode
   dripStartAt: string | null
   dripEndAt: string | null
@@ -90,7 +89,6 @@ const includes = computed(() => [
   quizTotal.value ? { icon: 'i-lucide-sparkles', label: t('builder.quizCount', { n: quizTotal.value }, quizTotal.value) } : null,
   assignmentTotal.value ? { icon: 'i-lucide-clipboard-pen', label: t('assignment.count', { n: assignmentTotal.value }, assignmentTotal.value) } : null,
   c.value!.totalMinutes ? { icon: 'i-lucide-clock', label: t('coursePage.totalTime', { time: duration(c.value!.totalMinutes) }) } : null,
-  c.value!.speakingCount ? { icon: 'i-lucide-mic', label: t('speakingStudio.includesCount', { n: c.value!.speakingCount }) } : null,
   c.value!.lessons.some(l => l.has.live) ? { icon: 'i-lucide-video', label: t('coursePage.liveClasses') } : null,
   c.value!.lessons.some(l => l.has.files) ? { icon: 'i-lucide-paperclip', label: t('coursePage.downloads') } : null,
   { icon: 'i-lucide-calendar-clock', label: t(`builder.drip.${c.value!.dripMode ?? 'ALWAYS_OPEN'}`) },
@@ -145,7 +143,6 @@ const stepPath = (l: LessonRow, st: ExerciseStep) => `/courses/${c.value!.slug}/
 function stepIcon(l: LessonRow, st: ExerciseStep) {
   if (st.passed) return 'i-lucide-star'
   if (isLocked(l)) return 'i-lucide-lock'
-  if (st.exerciseType === 'SPEAKING') return 'i-lucide-mic'
   return st.exerciseType === 'QUIZ' ? 'i-lucide-list-checks' : 'i-lucide-dumbbell'
 }
 function stepSurface(l: LessonRow, st: ExerciseStep, modIdx: number) {
@@ -764,16 +761,6 @@ function lockLabel(drip: DripState): string {
                   :size="firstPreviewLesson ? 'md' : 'lg'"
                   class="font-bold"
                 />
-                <UButton
-                  v-if="(c!.speakingCount ?? 0) > 0"
-                  :to="`/courses/${c!.slug}/speaking`"
-                  :label="t('speakingStudio.title')"
-                  icon="i-lucide-mic"
-                  color="neutral"
-                  variant="ghost"
-                  block
-                  size="sm"
-                />
               </div>
             </template>
 
@@ -839,17 +826,6 @@ function lockLabel(drip: DripState): string {
                 block
                 size="lg"
                 class="duo-press font-extrabold"
-              />
-              <UButton
-                v-if="(c!.speakingCount ?? 0) > 0"
-                :to="`/courses/${c!.slug}/speaking`"
-                :label="t('speakingStudio.title')"
-                icon="i-lucide-mic"
-                color="neutral"
-                variant="outline"
-                block
-                size="md"
-                class="font-bold"
               />
               <UButton
                 v-if="c!.visibility === 'PUBLIC'"

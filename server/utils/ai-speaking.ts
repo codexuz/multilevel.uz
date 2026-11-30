@@ -425,7 +425,7 @@ export async function assessSpeaking(input: unknown, userId: string, locale: str
   }
 }
 
-export interface CourseSpeakingAiReview {
+export interface ClipAiReview {
   overall: number
   fluency: number
   vocabulary: number
@@ -457,7 +457,7 @@ export async function assessSingleSpeakingClip(input: {
   articleContext?: string | null
   durationSeconds?: number | null
   userId?: string
-}): Promise<CourseSpeakingAiReview> {
+}): Promise<ClipAiReview> {
   if (!clipAiEnabled()) {
     throw createError({ statusCode: 503, message: 'AI speaking assessment is not configured on this server' })
   }
