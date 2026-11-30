@@ -16,7 +16,8 @@ const props = withDefaults(defineProps<{
   leaveTo?: string
   /** The last section of the paper: its submission page hands the whole test in. */
   last?: boolean
-}>(), { timerMinutes: 60, timerSeconds: null, initialEssays: () => ({}), last: true })
+  practice?: boolean
+}>(), { timerMinutes: 60, timerSeconds: null, initialEssays: () => ({}), last: true, practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -28,8 +29,8 @@ provideIxTheme()
 const chrome = provideIxChrome()
 const current = ref(0)
 const essays = ref<Record<string, string>>({ ...props.initialEssays })
-const started = ref(props.autoStart)
-const running = ref(props.autoStart)
+const started = ref(props.autoStart || props.practice)
+const running = ref(props.autoStart && !props.practice)
 const submitted = ref(false)
 
 const part = computed(() => props.parts[current.value])
@@ -49,7 +50,7 @@ function setEssay(text: string) {
 
 function start() {
   started.value = true
-  running.value = true
+  if (!props.practice) running.value = true
   emit('start')
 }
 
@@ -85,18 +86,40 @@ const subtitle = computed(() => [
       :running="running"
       :started="started"
       :leave-to="leaveTo"
+      :practice="practice"
       @time-up="submit"
     />
 
-    <IxPartHeader v-if="!chrome.submissionOpen.value" :label="label(current)" :instruction="subtitle" />
+    <IxPartHeader
+      v-if="!chrome.submissionOpen.value"
+      :label="label(current)"
+      :instruction="subtitle"
+    />
 
     <div class="ix-body">
-      <IxSubmissionPage v-if="chrome.submissionOpen.value" :parts="summary" :last="last" @submit="submit" />
-      <IxSplitPane v-else :labels="['Task', 'Answer']">
+      <IxSubmissionPage
+        v-if="chrome.submissionOpen.value"
+        :parts="summary"
+        :last="last"
+        @submit="submit"
+      />
+      <IxSplitPane
+        v-else
+        :labels="['Task', 'Answer']"
+      >
         <template #left>
           <IxHighlightablePanel>
-            <div v-if="part.prompt" class="ix-task" v-html="part.prompt" />
-            <img v-if="part.image_url" :src="part.image_url" alt="Task image" class="ix-image">
+            <div
+              v-if="part.prompt"
+              class="ix-task"
+              v-html="part.prompt"
+            />
+            <img
+              v-if="part.image_url"
+              :src="part.image_url"
+              alt="Task image"
+              class="ix-image"
+            >
           </IxHighlightablePanel>
         </template>
         <template #right>
@@ -113,12 +136,19 @@ const subtitle = computed(() => [
             data-testid="essay"
             @input="setEssay(($event.target as HTMLTextAreaElement).value)"
           />
-          <p class="ix-words" data-testid="word-count">
+          <p
+            class="ix-words"
+            data-testid="word-count"
+          >
             Words: {{ wordCount }}
           </p>
         </template>
       </IxSplitPane>
-      <IxStartCover v-if="!started" :text="`This is the Writing test. It has ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}.`" @go="start" />
+      <IxStartCover
+        v-if="!started"
+        :text="`This is the Writing test. It has ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}.`"
+        @go="start"
+      />
     </div>
 
     <IxPartNavigator

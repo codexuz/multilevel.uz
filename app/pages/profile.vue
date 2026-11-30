@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Order } from '~/utils/billing'
+import { uploadFile } from '~/services/http'
 
 const { t } = useI18n()
 
@@ -18,6 +19,66 @@ const aiLeft = computed(() => {
 })
 const toast = useToast()
 const { data: purchases } = await useFetch<Order[]>('/api/me/orders', { default: () => [] })
+
+// ─── Edit profile (display name & avatar image) ───
+const editOpen = ref(false)
+const editName = ref('')
+const editAvatar = ref<string | null>(null)
+const uploadingAvatar = ref(false)
+const savingProfile = ref(false)
+const avatarInput = ref<HTMLInputElement | null>(null)
+
+function openEditProfile() {
+  editName.value = me.value?.name || ''
+  editAvatar.value = me.value?.avatarUrl || null
+  editOpen.value = true
+}
+
+async function onPickAvatar(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+    toast.add({ title: t('profile.invalidPhoto'), color: 'warning' })
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.add({ title: t('profile.photoTooLarge'), color: 'warning' })
+    return
+  }
+  uploadingAvatar.value = true
+  try {
+    const uploaded = await uploadFile(file, { purpose: 'avatar' })
+    editAvatar.value = uploaded.url
+  } catch (err) {
+    toast.add({ title: t('profile.uploadFailed'), description: errorMessage(err), color: 'error' })
+  } finally {
+    uploadingAvatar.value = false
+  }
+}
+
+async function saveProfile() {
+  const trimmed = editName.value.replace(/\s+/g, ' ').trim()
+  if (trimmed.length < 2 || trimmed.length > 80) {
+    toast.add({ title: t('profile.nameLengthError'), color: 'warning' })
+    return
+  }
+  savingProfile.value = true
+  try {
+    await $fetch('/api/me', {
+      method: 'PATCH',
+      body: { name: trimmed, avatarUrl: editAvatar.value }
+    })
+    await refresh()
+    editOpen.value = false
+    toast.add({ title: t('profile.updated'), color: 'success' })
+  } catch (err) {
+    toast.add({ title: t('common.notSaved'), description: errorMessage(err), color: 'error' })
+  } finally {
+    savingProfile.value = false
+  }
+}
 
 const { data } = await useFetch<{ items: { skill: string, exam?: string, score: number | null, band?: number | null, status: string }[], total: number }>('/api/me/attempts', { query: { limit: 100 } })
 // The exam shown: IELTS results are bands, Multilevel ones scores out of 75.
@@ -86,21 +147,130 @@ const accountLinks = computed(() => [
     icon="i-lucide-user"
   >
     <div class="flex flex-col gap-6 max-w-3xl">
-      <div class="flex items-center gap-4">
-        <UAvatar
-          :src="me?.avatarUrl || undefined"
-          :alt="me?.name || 'User'"
-          size="xl"
-        />
-        <div>
-          <h1 class="text-2xl font-bold text-highlighted">
-            {{ me?.name || 'Your profile' }}
-          </h1>
-          <p class="text-muted text-sm">
-            {{ accountHandle(me) }}
-          </p>
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-4 min-w-0">
+          <button
+            type="button"
+            class="relative group rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-primary shrink-0"
+            :aria-label="t('profile.editProfile')"
+            @click="openEditProfile"
+          >
+            <UAvatar
+              :src="me?.avatarUrl || undefined"
+              :alt="me?.name || 'User'"
+              size="xl"
+            />
+            <span class="absolute -bottom-0.5 -end-0.5 size-6 rounded-full bg-primary text-white grid place-items-center ring-2 ring-default group-hover:scale-105 transition-transform">
+              <UIcon
+                name="i-lucide-camera"
+                class="size-3.5"
+              />
+            </span>
+          </button>
+          <div class="min-w-0">
+            <h1 class="text-2xl font-bold text-highlighted truncate">
+              {{ me?.name || t('profile.defaultName') }}
+            </h1>
+            <p class="text-muted text-sm truncate">
+              {{ accountHandle(me) }}
+            </p>
+          </div>
         </div>
+        <UButton
+          :label="t('profile.editProfile')"
+          icon="i-lucide-pencil"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          data-testid="edit-profile-btn"
+          @click="openEditProfile"
+        />
       </div>
+
+      <UModal
+        v-model:open="editOpen"
+        :title="t('profile.editProfile')"
+        :ui="{ content: 'max-w-md', footer: 'justify-end' }"
+      >
+        <template #body>
+          <form
+            id="edit-profile-form"
+            class="flex flex-col gap-5"
+            @submit.prevent="saveProfile"
+          >
+            <div class="flex items-center gap-4">
+              <UAvatar
+                :src="editAvatar || undefined"
+                :alt="editName || me?.name || 'User'"
+                size="3xl"
+              />
+              <div class="flex flex-col gap-2">
+                <input
+                  ref="avatarInput"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                  class="hidden"
+                  @change="onPickAvatar"
+                >
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    :label="t('profile.changePhoto')"
+                    icon="i-lucide-upload"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    :loading="uploadingAvatar"
+                    @click="avatarInput?.click()"
+                  />
+                  <UButton
+                    v-if="editAvatar"
+                    :label="t('profile.removePhoto')"
+                    icon="i-lucide-trash-2"
+                    color="error"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="uploadingAvatar"
+                    @click="editAvatar = null"
+                  />
+                </div>
+                <p class="text-xs text-muted">
+                  {{ t('profile.photoHint') }}
+                </p>
+              </div>
+            </div>
+
+            <UFormField
+              :label="t('profile.nameLabel')"
+              required
+            >
+              <UInput
+                v-model="editName"
+                :placeholder="t('profile.namePlaceholder')"
+                :maxlength="80"
+                class="w-full"
+                data-testid="edit-profile-name"
+              />
+            </UFormField>
+          </form>
+        </template>
+        <template #footer>
+          <UButton
+            :label="t('common.cancel')"
+            color="neutral"
+            variant="ghost"
+            @click="editOpen = false"
+          />
+          <UButton
+            type="submit"
+            form="edit-profile-form"
+            :label="t('common.save')"
+            icon="i-lucide-check"
+            :loading="savingProfile"
+            :disabled="uploadingAvatar"
+            data-testid="save-profile-btn"
+          />
+        </template>
+      </UModal>
 
       <!-- Your level, as SmallTalk2Me shows it -->
       <UCard>

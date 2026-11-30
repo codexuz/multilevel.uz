@@ -49,6 +49,14 @@ const howChecked = (skill: string) => tr(ielts ? `test.howIelts.${skill}` : `tes
 const creditsText = (n: number) => tr('test.credits', { n }, n)
 /** Sitting a section needs sign-in: a guest goes to sign in first and comes back to it. */
 const sitTo = (path: string) => (loggedIn.value ? path : `/login?next=${encodeURIComponent(path)}`)
+const sitMode = ref<'exam' | 'practice'>(route.query.mode === 'practice' ? 'practice' : 'exam')
+function skillHref(skill: string, part?: number | null) {
+  const qs = new URLSearchParams()
+  if (part) qs.set('part', String(part))
+  if (sitMode.value === 'practice' && skill !== 'SPEAKING') qs.set('mode', 'practice')
+  const q = qs.toString()
+  return `/tests/${t.slug}/${String(skill).toLowerCase()}${q ? `?${q}` : ''}`
+}
 
 useSeoMeta({
   title: t.title,
@@ -223,6 +231,52 @@ if (!isPrivate) {
         :actions="[{ label: tr('nav.signIn'), to: `/login?next=${encodeURIComponent(route.fullPath)}`, color: 'info', variant: 'outline' }]"
       />
 
+      <!-- Mode Switcher: Exam mode (timed) vs Practice mode (no timer + Listening audio player) -->
+      <div
+        class="rounded-xl border border-default bg-muted/50 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        data-testid="test-mode-switcher"
+      >
+        <div class="flex items-start gap-3 min-w-0">
+          <span
+            class="size-9 rounded-lg grid place-items-center shrink-0"
+            :class="sitMode === 'practice' ? 'bg-success/15 text-success' : 'bg-primary/10 text-primary'"
+          >
+            <UIcon
+              :name="sitMode === 'practice' ? 'i-lucide-infinity' : 'i-lucide-timer'"
+              class="size-5"
+            />
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-highlighted">
+              {{ sitMode === 'practice' ? tr('practiceMode.title') : tr('practiceMode.examTitle') }}
+            </p>
+            <p class="text-xs text-muted">
+              {{ sitMode === 'practice' ? tr('practiceMode.desc') : tr('practiceMode.examDesc') }}
+            </p>
+          </div>
+        </div>
+        <div class="inline-flex rounded-lg border border-default bg-default p-1 self-start sm:self-center shrink-0">
+          <UButton
+            :label="tr('practiceMode.examTab')"
+            icon="i-lucide-timer"
+            size="xs"
+            :color="sitMode === 'exam' ? 'primary' : 'neutral'"
+            :variant="sitMode === 'exam' ? 'soft' : 'ghost'"
+            data-testid="mode-exam-btn"
+            @click="sitMode = 'exam'"
+          />
+          <UButton
+            :label="tr('practiceMode.practiceTab')"
+            icon="i-lucide-infinity"
+            size="xs"
+            :color="sitMode === 'practice' ? 'success' : 'neutral'"
+            :variant="sitMode === 'practice' ? 'soft' : 'ghost'"
+            data-testid="mode-practice-btn"
+            @click="sitMode = 'practice'"
+          />
+        </div>
+      </div>
+
       <div class="grid sm:grid-cols-2 gap-4">
         <UCard
           v-for="s in skills"
@@ -242,7 +296,10 @@ if (!isPrivate) {
                 {{ skillLabel(s.skill) }}
               </h2>
             </div>
-            <span class="text-sm text-muted">{{ tr('common.minutes', { n: minutes(s.durationSeconds) }) }}{{ s.questions ? ` · ${tr('common.questions', { n: s.questions }, s.questions)}` : '' }}</span>
+            <span class="text-sm text-muted">
+              <template v-if="sitMode === 'practice' && s.skill !== 'SPEAKING'">{{ tr('practiceMode.untimed') }}</template>
+              <template v-else>{{ tr('common.minutes', { n: minutes(s.durationSeconds) }) }}</template>{{ s.questions ? ` · ${tr('common.questions', { n: s.questions }, s.questions)}` : '' }}
+            </span>
           </div>
           <ul class="text-sm text-toned flex flex-col gap-1">
             <li
@@ -267,7 +324,7 @@ if (!isPrivate) {
               </UTooltip>
               <NuxtLink
                 v-else-if="(!locked || canOpen(t, p.itemId)) && (p.partNumber || p.taskNumber)"
-                :to="sitTo(`/tests/${t.slug}/${String(s.skill).toLowerCase()}?part=${p.partNumber ?? p.taskNumber}`)"
+                :to="sitTo(skillHref(s.skill, p.partNumber ?? p.taskNumber))"
                 class="shrink-0 text-xs font-semibold text-primary hover:underline"
                 :aria-label="tr('test.practiseAlone', { part: partLine(p) })"
               >{{ tr('tests.practise') }}</NuxtLink>
@@ -290,9 +347,10 @@ if (!isPrivate) {
           <UButton
             v-else
             class="mt-auto self-start"
-            :to="sitTo(`/tests/${t.slug}/${String(s.skill).toLowerCase()}`)"
-            :label="loggedIn ? tr('test.startSkill', { skill: skillLabel(s.skill) }) : tr('test.signInToStart', { skill: skillLabel(s.skill) })"
-            :icon="loggedIn ? 'i-lucide-play' : 'i-lucide-log-in'"
+            :to="sitTo(skillHref(s.skill))"
+            :label="loggedIn ? (sitMode === 'practice' && s.skill !== 'SPEAKING' ? tr('practiceMode.startSkill', { skill: skillLabel(s.skill) }) : tr('test.startSkill', { skill: skillLabel(s.skill) })) : tr('test.signInToStart', { skill: skillLabel(s.skill) })"
+            :icon="loggedIn ? (sitMode === 'practice' && s.skill !== 'SPEAKING' ? 'i-lucide-infinity' : 'i-lucide-play') : 'i-lucide-log-in'"
+            :color="sitMode === 'practice' && s.skill !== 'SPEAKING' ? 'success' : 'primary'"
           />
         </UCard>
       </div>

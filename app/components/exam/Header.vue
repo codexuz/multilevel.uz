@@ -6,7 +6,10 @@ const props = withDefaults(defineProps<{
   started: boolean
   canSubmit?: boolean
   leaveTo?: string
-}>(), { canSubmit: true })
+  practice?: boolean
+  partLabel?: string | null
+  questionNumber?: number | null
+}>(), { canSubmit: true, practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -36,9 +39,9 @@ const fullscreen = ref(false)
 watch(() => props.initialSeconds, v => (seconds.value = v))
 
 let timer: ReturnType<typeof setInterval> | undefined
-watch(() => props.running, (running) => {
+watch([() => props.running, () => props.practice], ([running, practice]) => {
   clearInterval(timer)
-  if (!running) return
+  if (!running || practice) return
   timer = setInterval(() => {
     if (seconds.value <= 1) {
       seconds.value = 0
@@ -106,6 +109,17 @@ function leave() {
 
     <div class="flex items-center gap-2">
       <UBadge
+        v-if="practice"
+        :label="t('practiceMode.badge')"
+        icon="i-lucide-infinity"
+        color="success"
+        variant="subtle"
+        size="lg"
+        class="font-bold"
+        data-testid="practice-mode-badge"
+      />
+      <UBadge
+        v-else
         :label="formatTime(seconds)"
         icon="i-lucide-timer"
         :color="timeColor"
@@ -114,7 +128,7 @@ function leave() {
         class="tabular-nums font-bold tracking-wider"
       />
       <UButton
-        v-if="!started"
+        v-if="!started && !practice"
         :label="t('common.start')"
         color="error"
         class="px-5"
@@ -131,6 +145,10 @@ function leave() {
         color="neutral"
         :ui="{ label: 'max-sm:hidden' }"
         @click="() => { confirmOpen = true }"
+      />
+      <ExamReportButton
+        :part-label="partLabel"
+        :question-number="questionNumber"
       />
       <UTooltip :text="fullscreen ? t('exam.exitFullscreen') : t('exam.fullscreen')">
         <UButton
