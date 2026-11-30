@@ -93,6 +93,7 @@ async function removeCourse(c: AdminCourseRow) {
     icon="i-lucide-book-open"
   >
     <template #actions>
+      <CourseImportButton />
       <UButton
         :label="t('acourses.import')"
         icon="i-lucide-download"

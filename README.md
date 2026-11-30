@@ -98,7 +98,7 @@ Any user can become a teacher from `/teach` or by creating their first class at 
 
 ### Gamified courses
 
-- **Courses (`/courses`, `/courses/manage/{id}`)**: Teachers and admins build multi-module courses (`courses`, `course_modules`, `course_lessons`) containing video/article lessons, interactive quizzes (`lesson_exercises`, `exercise_questions`), and file/text assignments (`course_assignment_submissions`). Students progress along a Duolingo-style path (unit → lesson → exercises) or a standard curriculum view.
+- **Courses (`/courses`, `/courses/manage/{id}`)**: Teachers and admins build multi-module courses (`courses`, `course_modules`, `course_lessons`) containing video/article lessons, interactive quizzes (`lesson_exercises`, `exercise_questions`), and file/text assignments (`course_assignment_submissions`). Students progress along a Duolingo-style path (unit → lesson → exercises) or a standard curriculum view. A course exports to one JSON file (`mockmee/course`, from Export in the builder) and imports as a new private draft (Import course), with every unit, item, exercise and question (`server/utils/course-file.ts`).
 - **Exercise questions**: 16 types, among them matching pairs, sort into groups and speaking (read aloud, checked word by word, or answer by voice, marked by AI and then the teacher). Choices, pairs and cards can carry pictures and sounds.
 
 ### Vocabulary, Tilmoch translator & Speechify TTS

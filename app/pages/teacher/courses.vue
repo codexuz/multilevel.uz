@@ -49,6 +49,7 @@ const visibilityItems = computed(() => [
         variant="ghost"
         class="hidden sm:inline-flex"
       />
+      <CourseImportButton />
       <UButton
         :label="t('courses.new')"
         icon="i-lucide-plus"

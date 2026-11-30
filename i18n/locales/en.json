@@ -3092,5 +3092,17 @@
     "title": "Untimed practice mode",
     "unmute": "Unmute",
     "untimed": "No timer"
+  },
+  "courseFile": {
+    "import": "Import course",
+    "export": "Export",
+    "tooBig": "This file is too big (50 MB at most)",
+    "notJson": "This is not a JSON file",
+    "imported": "Imported: {title}",
+    "importedText": "Items: {items} · questions: {questions} · saved as a private draft.",
+    "notImported": "Not imported",
+    "skippedTitle": "Not brought across: {n}",
+    "skippedText": "Everything else is in the course. Add these again in the builder if you need them.",
+    "openIt": "Open in the builder"
   }
 }
