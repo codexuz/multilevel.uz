@@ -82,7 +82,10 @@ export const LMS_QUESTION_TYPE_LIST = [
   'ORDER',
   'TRANSLATION',
   'DICTATION',
-  'WRITTEN_RESPONSE'
+  'WRITTEN_RESPONSE',
+  'MATCHING',
+  'CATEGORIZE',
+  'SPEAKING'
 ] as const
 
 export type LmsQuestionType = (typeof LMS_QUESTION_TYPE_LIST)[number]
@@ -92,7 +95,7 @@ export interface LmsQuestionTypeMeta {
   label: string
   shortLabel: string
   icon: string
-  category: 'Choice' | 'Completion' | 'Construct' | 'Language'
+  category: 'Choice' | 'Completion' | 'Construct' | 'Language' | 'Speaking'
   description: string
 }
 
@@ -200,6 +203,30 @@ export const LMS_QUESTION_META: Record<LmsQuestionType, LmsQuestionTypeMeta> = {
     icon: 'i-lucide-pen-line',
     category: 'Language',
     description: 'Summarise an article, describe a picture or answer a prompt in writing; marked by AI against key points, then by the teacher.'
+  },
+  MATCHING: {
+    type: 'MATCHING',
+    label: 'Matching pairs',
+    shortLabel: 'Matching',
+    icon: 'i-lucide-link-2',
+    category: 'Construct',
+    description: 'Tap to match each item with its pair: words and meanings, pictures and words, sounds and spellings.'
+  },
+  CATEGORIZE: {
+    type: 'CATEGORIZE',
+    label: 'Sort into groups',
+    shortLabel: 'Sort',
+    icon: 'i-lucide-columns-3',
+    category: 'Construct',
+    description: 'Put each word, picture or sound into the right group (e.g. countable / uncountable).'
+  },
+  SPEAKING: {
+    type: 'SPEAKING',
+    label: 'Speaking',
+    shortLabel: 'Speaking',
+    icon: 'i-lucide-mic',
+    category: 'Speaking',
+    description: 'Record a spoken answer: read a sentence aloud (checked word by word) or answer a question (marked by AI, then the teacher).'
   }
 }
 
@@ -223,9 +250,54 @@ export const DRIP_MODE_META: Record<DripMode, { label: string, description: stri
   }
 }
 
-export interface LmsOptionItem {
-  key: string
+/** A choice, match side or sortable card: text, and optionally a picture and/or a sound. */
+export interface LmsMedia {
   text: string
+  imageRef?: string | null
+  audioRef?: string | null
+}
+
+export interface LmsOptionItem extends LmsMedia {
+  key: string
+}
+
+/** MATCHING: one pair, as the teacher wrote it (left goes with right). */
+export interface LmsMatchPair { id: string, left: LmsMedia, right: LmsMedia }
+/** MATCHING for students: the left items, and the right items shuffled under keys that do not give the pairs away. */
+export interface LmsMatchSide extends LmsMedia { id: string }
+
+/** CATEGORIZE: a group, and a card that belongs to one (`category` is stripped for students). */
+export interface LmsCategory { id: string, label: string }
+export interface LmsSortItem extends LmsMedia { id: string, category?: string }
+
+export const SPEAKING_MODES = ['READ_ALOUD', 'RESPOND'] as const
+export type SpeakingMode = (typeof SPEAKING_MODES)[number]
+
+/** A spoken answer: the recording (our storage) and how long it is. */
+export interface SpokenAnswer { audioUrl: string, durationSeconds: number | null }
+
+/** What was heard in a spoken answer, and how it was marked. */
+export interface SpokenResult {
+  audioUrl: string
+  durationSeconds: number | null
+  transcript?: string
+  /** READ_ALOUD: the target text word by word (missing = not heard). */
+  diff?: Array<{ word: string, status: 'match' | 'missing' | 'extra' }>
+  accuracy?: number
+  /** RESPOND: the AI's bands (0..9). */
+  bands?: { overall: number, fluency: number, vocabulary: number, grammar: number, pronunciation: number }
+  strengths?: string[]
+  improvements?: string[]
+}
+
+/** A short, stable, opaque key: MATCHING right sides are sent to students under it. */
+export function opaqueKey(...parts: string[]) {
+  let h = 0x811C9DC5
+  for (const ch of parts.join('|')) {
+    h ^= ch.codePointAt(0)!
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return `k${h.toString(36)}`
 }
 
 export interface LmsOrderItem {
@@ -275,6 +347,18 @@ export interface LmsQuestionConfig {
   /** WRITTEN_RESPONSE (teacher only): the ideas a good answer covers, and a model answer. */
   keyPoints?: string[]
   modelAnswer?: string
+  /** MATCHING (teacher): the pairs. Students get matchLeft and matchRight instead. */
+  pairs?: LmsMatchPair[]
+  matchLeft?: LmsMatchSide[]
+  matchRight?: LmsMatchSide[]
+  /** CATEGORIZE: the groups and the cards to sort. */
+  categories?: LmsCategory[]
+  sortItems?: LmsSortItem[]
+  /** SPEAKING: read a text aloud, or answer freely; how long the answer may be, and thinking time first. */
+  speakingMode?: SpeakingMode
+  targetText?: string
+  maxSeconds?: number | null
+  prepSeconds?: number | null
 }
 
 /** One timed piece of a dictation recording, in seconds. */
@@ -353,8 +437,12 @@ export interface LmsQuestionGrade {
   diff?: Array<{ word: string, status: 'match' | 'missing' | 'extra' }>
   /** DICTATION with segments: each segment's word diff and accuracy (0..1). */
   segments?: Record<string, { given: string, expected: string, diff: Array<{ word: string, status: 'match' | 'missing' | 'extra' }>, accuracy: number, exact: boolean }>
-  /** WRITTEN_RESPONSE */
+  /** WRITTEN_RESPONSE and SPEAKING: the AI's (then the teacher's) mark. */
   review?: WrittenReview
+  /** SPEAKING: the recording and what was heard. */
+  spoken?: SpokenResult
+  /** MATCHING (per left item) and CATEGORIZE (per card): what was given and whether it was right. */
+  matches?: Record<string, { given: string | null, correct: boolean }>
   errorSpot?: { selectedIndex: number | null, expectedIndex: number, indexCorrect: boolean, correctionCorrect?: boolean }
   expected?: unknown
   explanation?: string | null
@@ -638,6 +726,42 @@ export function defaultQuestionTemplate(type: LmsQuestionType): {
         prompt: 'Read the article and write a summary of its main ideas in your own words.',
         context: null,
         config: { mode: 'SUMMARY', minWords: 60, maxWords: 120, keyPoints: [], modelAnswer: '' },
+        acceptedAnswers: []
+      }
+    case 'MATCHING':
+      return {
+        prompt: 'Match each word with its meaning.',
+        context: null,
+        config: {
+          pairs: [
+            { id: 'p1', left: { text: 'reliable' }, right: { text: 'you can trust it' } },
+            { id: 'p2', left: { text: 'crowded' }, right: { text: 'full of people' } },
+            { id: 'p3', left: { text: 'affordable' }, right: { text: 'not too expensive' } },
+            { id: 'p4', left: { text: 'spacious' }, right: { text: 'with a lot of room' } }
+          ]
+        },
+        acceptedAnswers: []
+      }
+    case 'CATEGORIZE':
+      return {
+        prompt: 'Put each word in the right group.',
+        context: null,
+        config: {
+          categories: [{ id: 'c1', label: 'Countable' }, { id: 'c2', label: 'Uncountable' }],
+          sortItems: [
+            { id: 'i1', text: 'apple', category: 'c1' },
+            { id: 'i2', text: 'advice', category: 'c2' },
+            { id: 'i3', text: 'chair', category: 'c1' },
+            { id: 'i4', text: 'information', category: 'c2' }
+          ]
+        },
+        acceptedAnswers: []
+      }
+    case 'SPEAKING':
+      return {
+        prompt: 'Read the sentence aloud.',
+        context: null,
+        config: { speakingMode: 'READ_ALOUD', targetText: 'I have lived in Tashkent for five years.', maxSeconds: 30, prepSeconds: null },
         acceptedAnswers: []
       }
   }

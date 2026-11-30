@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LmsAcceptedAnswers, LmsOptionItem, LmsOrderItem, LmsQuestionConfig, LmsQuestionDto, LmsQuestionType, WrittenMode } from '#shared/utils/lms'
+import type { LmsAcceptedAnswers, LmsCategory, LmsMatchPair, LmsOptionItem, LmsOrderItem, LmsQuestionConfig, LmsQuestionDto, LmsQuestionType, LmsSortItem, SpeakingMode, WrittenMode } from '#shared/utils/lms'
 import { uploadFile } from '~/services/http'
 
 const props = defineProps<{
@@ -41,7 +41,7 @@ const esTokens = computed(() => tokenizeErrorSentence(context.value))
 // MCQ & SINGLE_CHOICE
 const options = ref<LmsOptionItem[]>(
   initCfg.options?.length
-    ? initCfg.options.map(o => ({ key: String(o.key).toUpperCase(), text: String(o.text ?? '') }))
+    ? initCfg.options.map(o => ({ key: String(o.key).toUpperCase(), text: String(o.text ?? ''), imageRef: o.imageRef ?? null, audioRef: o.audioRef ?? null }))
     : [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }]
 )
 const selectedCorrectKeys = ref<string[]>(Array.isArray(initAcc) ? initAcc.map(x => String(x).toUpperCase()) : ['A'])
@@ -170,6 +170,33 @@ async function onUploadMedia(e: Event) {
   }
 }
 
+// MATCHING: pairs, each side text with an optional picture or sound
+const newId = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+const clonePairs = (list?: LmsMatchPair[]) => (list ?? []).map(p => ({ id: p.id, left: { ...p.left }, right: { ...p.right } }))
+const pairs = ref<LmsMatchPair[]>(clonePairs(initCfg.pairs))
+const addPair = () => pairs.value.push({ id: newId('p'), left: { text: '' }, right: { text: '' } })
+
+// CATEGORIZE: 2–4 groups and the cards that go in them
+const categories = ref<LmsCategory[]>((initCfg.categories ?? []).map(c => ({ ...c })))
+const sortItems = ref<LmsSortItem[]>((initCfg.sortItems ?? []).map(i => ({ ...i })))
+const categoryItems = computed(() => categories.value.map((c, i) => ({ label: c.label || t('qe.groupN', { n: i + 1 }), value: c.id })))
+const addCategory = () => categories.value.push({ id: newId('c'), label: '' })
+function removeCategory(idx: number) {
+  const [gone] = categories.value.splice(idx, 1)
+  for (const it of sortItems.value) if (it.category === gone?.id) it.category = categories.value[0]?.id
+}
+const addSortItem = () => sortItems.value.push({ id: newId('i'), text: '', category: categories.value[0]?.id })
+
+// SPEAKING: read a text aloud, or answer the prompt (a picture or sound below can be what they talk about)
+const spMode = ref<SpeakingMode>(initCfg.speakingMode ?? 'READ_ALOUD')
+const spTarget = ref(initCfg.targetText ?? '')
+const spMax = ref<number | undefined>(initCfg.maxSeconds ?? undefined)
+const spPrep = ref<number | undefined>(initCfg.prepSeconds ?? undefined)
+const speakingModes = computed(() => [
+  { label: t('qe.readAloud'), description: t('qe.readAloudHelp'), value: 'READ_ALOUD' },
+  { label: t('qe.respond'), description: t('qe.respondHelp'), value: 'RESPOND' }
+])
+
 // WRITTEN_RESPONSE
 const wrMode = ref<WrittenMode>(initCfg.mode ?? 'SUMMARY')
 const wrMin = ref<number | undefined>(initCfg.minWords ?? undefined)
@@ -229,6 +256,16 @@ function switchType(nextType: LmsQuestionType) {
   } else if (nextType === 'DICTATION') {
     ttsText.value = c.ttsText ?? ''
     textAnswers.value = Array.isArray(a) ? a.join('\n') : ''
+  } else if (nextType === 'MATCHING') {
+    pairs.value = clonePairs(c.pairs)
+  } else if (nextType === 'CATEGORIZE') {
+    categories.value = (c.categories ?? []).map(x => ({ ...x }))
+    sortItems.value = (c.sortItems ?? []).map(x => ({ ...x }))
+  } else if (nextType === 'SPEAKING') {
+    spMode.value = c.speakingMode ?? 'READ_ALOUD'
+    spTarget.value = c.targetText ?? ''
+    spMax.value = c.maxSeconds ?? undefined
+    spPrep.value = c.prepSeconds ?? undefined
   }
 }
 
@@ -320,7 +357,10 @@ async function save() {
       config = { errorIndex: esErrorIndex.value, requireCorrection: esRequireCorrection.value }
       acceptedAnswers = esCorrections.value.split('/').map(s => s.trim()).filter(Boolean)
     } else if (type.value === 'MCQ' || type.value === 'SINGLE_CHOICE') {
-      const cleanOpts = options.value.filter(o => o.text.trim())
+      const cleanOpts = options.value
+        .filter(o => o.text.trim() || o.imageRef || o.audioRef)
+        .map(o => ({ key: o.key, text: o.text.trim(), ...(o.imageRef ? { imageRef: o.imageRef } : {}), ...(o.audioRef ? { audioRef: o.audioRef } : {}) }))
+      if (cleanOpts.length < 2) throw new Error(t('qe.needTwoOptions'))
       config = { options: cleanOpts }
       acceptedAnswers = selectedCorrectKeys.value.filter(k => cleanOpts.some(o => o.key === k))
       ctx = null
@@ -368,6 +408,28 @@ async function save() {
       if (wrMode.value === 'SUMMARY' && !context.value.trim()) throw new Error(t('qe.needArticle'))
       if (wrMode.value === 'DESCRIBE_IMAGE' && !imageRef.value) throw new Error(t('qe.needPicture'))
       config = { mode: wrMode.value, minWords: wrMin.value || null, maxWords: wrMax.value || null, keyPoints: wrKeyPoints.value.split('\n').map(x => x.trim()).filter(Boolean), modelAnswer: wrModel.value.trim() || undefined }
+      acceptedAnswers = []
+    } else if (type.value === 'MATCHING') {
+      const filled = (m: { text: string, imageRef?: string | null, audioRef?: string | null }) => !!(m.text.trim() || m.imageRef || m.audioRef)
+      const list = pairs.value.filter(p => filled(p.left) || filled(p.right))
+      if (list.length < 2) throw new Error(t('qe.needTwoPairs'))
+      const bad = list.findIndex(p => !filled(p.left) || !filled(p.right))
+      if (bad >= 0) throw new Error(t('qe.badPair', { n: bad + 1 }))
+      config = { pairs: list.map(p => ({ id: p.id, left: { ...p.left, text: p.left.text.trim() }, right: { ...p.right, text: p.right.text.trim() } })) }
+      acceptedAnswers = []
+      ctx = null
+    } else if (type.value === 'CATEGORIZE') {
+      const groups = categories.value.map(c => ({ id: c.id, label: c.label.trim() })).filter(c => c.label)
+      if (groups.length < 2) throw new Error(t('qe.needTwoGroups'))
+      const items = sortItems.value.filter(i => i.text.trim() || i.imageRef || i.audioRef)
+      if (items.length < 2) throw new Error(t('qe.needTwoCards'))
+      if (items.some(i => !groups.some(g => g.id === i.category))) throw new Error(t('qe.cardNeedsGroup'))
+      config = { categories: groups, sortItems: items.map(i => ({ ...i, text: i.text.trim() })) }
+      acceptedAnswers = []
+      ctx = null
+    } else if (type.value === 'SPEAKING') {
+      if (spMode.value === 'READ_ALOUD' && !spTarget.value.trim()) throw new Error(t('qe.needReadText'))
+      config = { speakingMode: spMode.value, targetText: spMode.value === 'READ_ALOUD' ? spTarget.value.trim() : undefined, maxSeconds: spMax.value || null, prepSeconds: spPrep.value || null }
       acceptedAnswers = []
     } else if (type.value === 'DICTATION') {
       const alts = textAnswers.value.split('\n').map(s => s.trim()).filter(Boolean)
@@ -528,7 +590,7 @@ async function save() {
         <div
           v-for="(opt, idx) in options"
           :key="opt.key"
-          class="flex items-center gap-2"
+          class="flex items-start gap-2"
         >
           <button
             type="button"
@@ -539,16 +601,16 @@ async function save() {
           >
             {{ opt.key }}
           </button>
-          <UInput
-            v-model="opt.text"
+          <LmsMediaInput
+            v-model="options[idx]!"
             :placeholder="t('qe.option', { key: opt.key })"
-            class="flex-1"
           />
           <UButton
             icon="i-lucide-trash-2"
             size="xs"
             color="neutral"
             variant="ghost"
+            class="self-start mt-1"
             :disabled="options.length <= 2"
             @click="removeOption(idx)"
           />
@@ -1262,6 +1324,198 @@ async function save() {
       </div>
     </template>
 
+    <!-- MATCHING: pairs, each side text, picture or sound -->
+    <template v-else-if="type === 'MATCHING'">
+      <div
+        class="flex flex-col gap-2"
+        data-testid="qe-pairs"
+      >
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-highlighted">
+            {{ t('qe.pairs') }}
+          </p>
+          <UButton
+            :label="t('qe.addPair')"
+            icon="i-lucide-plus"
+            size="xs"
+            variant="soft"
+            :disabled="pairs.length >= 8"
+            @click="addPair"
+          />
+        </div>
+        <p class="text-xs text-muted">
+          {{ t('qe.pairsHelp') }}
+        </p>
+        <div
+          v-for="(p, idx) in pairs"
+          :key="p.id"
+          class="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_auto_1fr_auto] items-start gap-2 rounded-lg ring ring-default p-2"
+        >
+          <LmsMediaInput
+            v-model="p.left"
+            :placeholder="t('qe.leftSide', { n: idx + 1 })"
+          />
+          <UIcon
+            name="i-lucide-arrow-left-right"
+            class="size-4 text-dimmed mt-2.5 hidden sm:block"
+          />
+          <LmsMediaInput
+            v-model="p.right"
+            :placeholder="t('qe.rightSide', { n: idx + 1 })"
+          />
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            class="mt-1 row-start-1 col-start-2 sm:row-auto sm:col-auto"
+            :disabled="pairs.length <= 2"
+            :aria-label="t('common.remove')"
+            @click="pairs.splice(idx, 1)"
+          />
+        </div>
+      </div>
+    </template>
+
+    <!-- CATEGORIZE: groups, and the cards to sort into them -->
+    <template v-else-if="type === 'CATEGORIZE'">
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-highlighted">
+            {{ t('qe.groups') }}
+          </p>
+          <UButton
+            :label="t('qe.addGroup')"
+            icon="i-lucide-plus"
+            size="xs"
+            variant="soft"
+            :disabled="categories.length >= 4"
+            @click="addCategory"
+          />
+        </div>
+        <div class="grid sm:grid-cols-2 gap-2">
+          <div
+            v-for="(c, idx) in categories"
+            :key="c.id"
+            class="flex items-center gap-1"
+          >
+            <UInput
+              v-model="c.label"
+              :placeholder="t('qe.groupN', { n: idx + 1 })"
+              class="flex-1"
+            />
+            <UButton
+              icon="i-lucide-trash-2"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :disabled="categories.length <= 2"
+              :aria-label="t('common.remove')"
+              @click="removeCategory(idx)"
+            />
+          </div>
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-2"
+        data-testid="qe-sort-items"
+      >
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-highlighted">
+            {{ t('qe.cards') }}
+          </p>
+          <UButton
+            :label="t('qe.addCard')"
+            icon="i-lucide-plus"
+            size="xs"
+            variant="soft"
+            :disabled="sortItems.length >= 12"
+            @click="addSortItem"
+          />
+        </div>
+        <div
+          v-for="(it, idx) in sortItems"
+          :key="it.id"
+          class="flex items-start gap-2"
+        >
+          <LmsMediaInput
+            v-model="sortItems[idx]!"
+            :placeholder="t('qe.cardN', { n: idx + 1 })"
+          />
+          <USelect
+            v-model="it.category"
+            :items="categoryItems"
+            class="w-36 shrink-0"
+          />
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            class="mt-1"
+            :aria-label="t('common.remove')"
+            @click="sortItems.splice(idx, 1)"
+          />
+        </div>
+      </div>
+    </template>
+
+    <!-- SPEAKING: read aloud, or answer the prompt -->
+    <template v-else-if="type === 'SPEAKING'">
+      <URadioGroup
+        v-model="spMode"
+        :items="speakingModes"
+        variant="table"
+        orientation="horizontal"
+        class="w-full"
+        :ui="{ fieldset: 'grid sm:grid-cols-2' }"
+      />
+      <UFormField
+        v-if="spMode === 'READ_ALOUD'"
+        :label="t('qe.readText')"
+        :help="t('qe.readTextHelp')"
+      >
+        <UTextarea
+          v-model="spTarget"
+          :rows="2"
+          class="w-full"
+          data-testid="qe-read-text"
+        />
+      </UFormField>
+      <p
+        v-else
+        class="text-xs text-muted"
+      >
+        {{ t('qe.respondMediaHelp') }}
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <UFormField
+          :label="t('qe.maxSeconds')"
+          :help="t('qe.maxSecondsHelp')"
+        >
+          <UInputNumber
+            v-model="spMax"
+            :min="5"
+            :max="300"
+            :placeholder="spMode === 'READ_ALOUD' ? '30' : '60'"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('qe.prepSeconds')"
+          :help="t('qe.prepSecondsHelp')"
+        >
+          <UInputNumber
+            v-model="spPrep"
+            :min="0"
+            :max="120"
+            placeholder="0"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+    </template>
+
     <!-- Optional Illustration & Explanation -->
     <div class="grid sm:grid-cols-2 gap-3 pt-2 border-t border-default">
       <UFormField :label="t('qe.explanation')">
@@ -1306,6 +1560,48 @@ async function save() {
           alt="Preview"
           class="mt-2 h-16 rounded-lg object-cover border border-default"
         >
+      </UFormField>
+      <UFormField
+        v-if="type !== 'DICTATION'"
+        :label="t('qe.sound')"
+        :help="t('qe.soundHelp')"
+        class="sm:col-span-2"
+      >
+        <div class="flex items-center gap-2">
+          <label class="cursor-pointer shrink-0">
+            <UButton
+              as="span"
+              :label="uploadingAudio ? t('qe.uploading') : (audioRef ? t('qe.changeSound') : t('qe.uploadSound'))"
+              icon="i-lucide-audio-lines"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :loading="uploadingAudio"
+            />
+            <input
+              type="file"
+              accept="audio/*"
+              class="hidden"
+              data-testid="qe-sound-input"
+              @change="onUploadAudio"
+            >
+          </label>
+          <AudioPlayer
+            v-if="audioRef"
+            :src="mediaUrl(audioRef)"
+            compact
+            class="flex-1 min-w-0"
+          />
+          <UButton
+            v-if="audioRef"
+            icon="i-lucide-x"
+            size="xs"
+            color="error"
+            variant="ghost"
+            :aria-label="t('common.remove')"
+            @click="audioRef = ''"
+          />
+        </div>
       </UFormField>
     </div>
 

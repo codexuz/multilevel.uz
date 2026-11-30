@@ -136,6 +136,10 @@ async function deleteQuestion(q: LmsQuestionDto) {
   await refresh()
   emit('updated')
 }
+/** The question types by kind, for the picker. */
+const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'] as const)
+  .map(category => ({ category, types: LMS_QUESTION_OPTIONS.filter(o => o.category === category) }))
+  .filter(g => g.types.length)
 </script>
 
 <template>
@@ -168,7 +172,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
       @changed="emit('updated')"
     />
 
-    <!-- 12-Type Visual Question Picker -->
+    <!-- Question type picker, by kind -->
     <UCard
       v-if="tab === 'questions' && !isSpeaking && pickingType"
       :ui="{ body: 'p-4 flex flex-col gap-3' }"
@@ -185,29 +189,39 @@ async function deleteQuestion(q: LmsQuestionDto) {
           @click="pickingType = false"
         />
       </div>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        <button
-          v-for="opt in LMS_QUESTION_OPTIONS"
-          :key="opt.type"
-          type="button"
-          class="flex items-start gap-2.5 p-3 rounded-xl ring ring-default bg-default hover:bg-primary/5 hover:ring-primary/50 text-start transition-all cursor-pointer"
-          @click="openNewQuestion(opt.type)"
-        >
-          <div class="size-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
-            <UIcon
-              :name="opt.icon"
-              class="size-4"
-            />
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs font-semibold text-highlighted">
-              {{ t(`lmsq.${opt.type}.label`) }}
-            </p>
-            <p class="text-[11px] text-muted line-clamp-2 mt-0.5">
-              {{ t(`lmsq.${opt.type}.text`) }}
-            </p>
-          </div>
-        </button>
+      <div
+        v-for="group in typeGroups"
+        :key="group.category"
+        class="flex flex-col gap-1.5"
+      >
+        <p class="text-[11px] font-bold uppercase tracking-wide text-muted">
+          {{ t(`xe.cat${group.category}`) }}
+        </p>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <button
+            v-for="opt in group.types"
+            :key="opt.type"
+            type="button"
+            class="flex items-start gap-2.5 p-3 rounded-xl ring ring-default bg-default hover:bg-primary/5 hover:ring-primary/50 text-start transition-all cursor-pointer"
+            :data-testid="`pick-${opt.type}`"
+            @click="openNewQuestion(opt.type)"
+          >
+            <div class="size-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
+              <UIcon
+                :name="opt.icon"
+                class="size-4"
+              />
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-highlighted">
+                {{ t(`lmsq.${opt.type}.label`) }}
+              </p>
+              <p class="text-[11px] text-muted line-clamp-2 mt-0.5">
+                {{ t(`lmsq.${opt.type}.text`) }}
+              </p>
+            </div>
+          </button>
+        </div>
       </div>
     </UCard>
 

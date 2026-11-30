@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { exerciseQuestions, users } from '../../../database/schema'
 
-// An exercise attempt for its course's teacher: the student, each written response with its source,
-// key points and marking, to review.
+// An exercise attempt for its course's teacher: the student, each written response (with its source and
+// key points) and spoken answer (with its recording and what was heard), and their marking, to review.
 export default defineEventHandler(async (event) => {
   const attempt = await findExerciseAttempt(String(getRouterParam(event, 'id')))
   const { exercise } = await requireExerciseTeacher(event, attempt.exerciseId)
@@ -21,9 +21,9 @@ export default defineEventHandler(async (event) => {
     passed: attempt.passed,
     reviewStatus: attempt.reviewStatus,
     submittedAt: attempt.submittedAt,
-    written: questions.filter(q => q.type === 'WRITTEN_RESPONSE').sort((a, b) => a.position - b.position).map(q => ({
-      id: q.id, prompt: q.prompt, context: q.context, imageRef: q.imageRef, config: q.config, points: q.points,
-      answer: String(answers[q.id] ?? ''),
+    written: questions.filter(q => q.type === 'WRITTEN_RESPONSE' || q.type === 'SPEAKING').sort((a, b) => a.position - b.position).map(q => ({
+      id: q.id, type: q.type, prompt: q.prompt, context: q.context, imageRef: q.imageRef, config: q.config, points: q.points,
+      answer: q.type === 'SPEAKING' ? '' : String(answers[q.id] ?? ''),
       grade: results[q.id] ?? null
     }))
   }

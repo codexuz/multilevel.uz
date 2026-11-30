@@ -886,7 +886,8 @@ export const lessonExercises = pgTable('lesson_exercises', {
 /**
  * A question inside an LMS exercise. Supported types:
  * SENTENCE_BUILD | ERROR_SPOT | MCQ | SINGLE_CHOICE | SHORT_ANSWER | NOTE_COMPLETION |
- * SUMMARY_COMPLETION | SUMMARY_DRAG_DROP | TRUE_FALSE | ORDER | TRANSLATION | DICTATION | WRITTEN_RESPONSE
+ * SUMMARY_COMPLETION | SUMMARY_DRAG_DROP | TRUE_FALSE | ORDER | TRANSLATION | DICTATION | WRITTEN_RESPONSE |
+ * MATCHING | CATEGORIZE | SPEAKING
  */
 export const exerciseQuestions = pgTable('exercise_questions', {
   id: uuid('id').primaryKey().defaultRandom(),

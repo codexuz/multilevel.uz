@@ -2,8 +2,9 @@
 import type { LmsQuestionConfig, LmsQuestionGrade } from '#shared/utils/lms'
 
 /**
- * The teacher's look at an exercise attempt's written responses: the task and its article or
- * picture, the student's answer, the AI's marking, and the teacher's own mark (0..100) and comment.
+ * The teacher's look at an exercise attempt's written responses and spoken answers: the task and its
+ * article or picture, the student's answer (or recording and what was heard), the AI's marking, and
+ * the teacher's own mark (0..100) and comment.
  */
 const props = defineProps<{ attemptId: string | null }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -11,7 +12,7 @@ const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
 const toast = useToast()
 
-interface Written { id: string, prompt: string, context: string | null, imageRef: string | null, config: LmsQuestionConfig, points: number, answer: string, grade: LmsQuestionGrade | null }
+interface Written { id: string, type: string, prompt: string, context: string | null, imageRef: string | null, config: LmsQuestionConfig, points: number, answer: string, grade: LmsQuestionGrade | null }
 interface AttemptView { id: string, exercise: { title: string }, student: { name: string, avatarUrl: string | null }, score: number, reviewStatus: string | null, written: Written[] }
 const data = ref<AttemptView | null>(null)
 const loading = ref(false)
@@ -96,7 +97,55 @@ const CRIT: Record<string, string> = { content: 'quiz.critContent', ownWords: 'q
               {{ w.context }}
             </p>
           </details>
-          <div class="rounded-lg bg-elevated/40 p-3 text-sm whitespace-pre-line text-highlighted">
+          <div
+            v-if="w.type === 'SPEAKING'"
+            class="rounded-lg bg-elevated/40 p-3 text-sm flex flex-col gap-2"
+            data-testid="review-spoken"
+          >
+            <p
+              v-if="w.config.speakingMode === 'READ_ALOUD' && w.config.targetText"
+              class="text-xs text-muted"
+            >
+              {{ t('quiz.readAloudTarget') }}: <span class="text-highlighted font-bold">{{ w.config.targetText }}</span>
+            </p>
+            <AudioPlayer
+              v-if="w.grade?.spoken?.audioUrl"
+              :src="mediaUrl(w.grade.spoken.audioUrl)"
+              compact
+            />
+            <p
+              v-else
+              class="text-muted"
+            >
+              {{ t('quiz.nothingRecorded') }}
+            </p>
+            <p
+              v-if="w.grade?.spoken?.transcript"
+              class="text-toned italic"
+            >
+              “{{ w.grade.spoken.transcript }}”
+            </p>
+            <p
+              v-if="w.grade?.spoken?.bands"
+              class="text-xs font-bold"
+            >
+              {{ t('quiz.bandsLine', w.grade.spoken.bands) }}
+            </p>
+            <p
+              v-if="w.grade?.review?.status !== 'PENDING' && w.grade?.review?.feedback"
+              class="text-xs text-muted"
+            >
+              <UIcon
+                name="i-lucide-sparkles"
+                class="size-3.5 text-primary align-[-2px]"
+              />
+              {{ t('res.aiMark', { n: w.grade.review.aiScore ?? w.grade.review.score ?? 0 }) }} · {{ w.grade.review.feedback }}
+            </p>
+          </div>
+          <div
+            v-else
+            class="rounded-lg bg-elevated/40 p-3 text-sm whitespace-pre-line text-highlighted"
+          >
             {{ w.answer || '—' }}
             <p class="text-xs text-muted mt-2">
               {{ t('quiz.wordCount', { n: w.grade?.review?.words ?? 0 }) }}

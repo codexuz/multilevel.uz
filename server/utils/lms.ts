@@ -372,8 +372,11 @@ export async function submitExercise(viewer: Viewer, exercise: Exercise, body: R
   let totalPoints = 0
 
   for (const q of qRows) results[q.id] = gradeLmsQuestion(q, submittedMap[q.id])
-  // Written responses: marked by the AI now (the teacher may look again).
-  const reviewStatus = await markWrittenResponses(qRows, submittedMap, results, viewer.id)
+  // Written and spoken answers: marked by the AI now (the teacher may look again, or marks what the AI could not).
+  const reviewStatus = combineReview(...await Promise.all([
+    markWrittenResponses(qRows, submittedMap, results, viewer.id),
+    markSpokenResponses(qRows, submittedMap, results, viewer.id)
+  ]))
   for (const g of Object.values(results)) {
     earnedPoints += g.earned
     totalPoints += g.max

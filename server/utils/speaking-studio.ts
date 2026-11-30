@@ -212,7 +212,7 @@ export async function speakingStudioOverview(
   return {
     course: { id: course.id, slug: course.slug, title: course.title },
     teaches: access.teaches,
-    aiEnabled: speakingAiEnabled(),
+    aiEnabled: clipAiEnabled(),
     questions: enriched,
     totalRecordings,
     myRecordings
@@ -364,7 +364,7 @@ export async function listSpeakingRecordings(
       isMine,
       teaches: access.teaches,
       canAssess: !isMine || access.teaches,
-      canAiAssess: (access.teaches || isMine) && speakingAiEnabled(),
+      canAiAssess: (access.teaches || isMine) && clipAiEnabled(),
       canDelete: isMine || access.teaches,
       likesCount: recLikes.length,
       likedByMe: recLikes.some(l => l.userId === viewer.id),
@@ -459,7 +459,7 @@ export async function getSpeakingRecordingDetail(viewer: Viewer, recordingId: st
       isMine,
       teaches: access.teaches,
       canAssess: !isMine || access.teaches,
-      canAiAssess: (access.teaches || isMine) && speakingAiEnabled(),
+      canAiAssess: (access.teaches || isMine) && clipAiEnabled(),
       canDelete: isMine || access.teaches,
       likesCount: likeRows.length,
       likedByMe: likeRows.some(l => l.userId === viewer.id),
