@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { users } from '../database/schema'
 import { telegramApi, telegramBotToken } from './telegram'
 import { MSG, asLocale, criterionLabel, typeLabel, type Locale, type Offer } from './messages'
@@ -12,6 +12,11 @@ import { MSG, asLocale, criterionLabel, typeLabel, type Locale, type Offer } fro
 const siteUrl = () => String(useRuntimeConfig().public.siteUrl || 'https://mockmee.uz').replace(/\/$/, '')
 
 type Message = { text: string, path?: string, button?: string }
+
+export const escapeTelegramHtml = (s: string) => s
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
 
 /** Sends a message, built in the user's language when `message` is a function of it. */
 export async function notifyTelegram(userId: string, message: Message | ((l: Locale) => Message)) {
@@ -33,6 +38,41 @@ export async function notifyTelegram(userId: string, message: Message | ((l: Loc
     if ((res as { error_code?: number }).error_code === 403) await useDb().update(users).set({ telegramBotJoined: false }).where(eq(users.id, userId))
   }
   return res.ok
+}
+
+/**
+ * Sends an admin alert via the Telegram bot to TELEGRAM_ADMIN_CHAT_ID (if set) and all admin users
+ * who have a linked Telegram account. Returns the number of chats successfully notified.
+ */
+export async function notifyAdminsTelegram(message: Message): Promise<number> {
+  if (!telegramBotToken()) return 0
+  const chatIds = new Set<string>()
+  const envChats = (process.env.TELEGRAM_ADMIN_CHAT_ID || '').split(',').map(s => s.trim()).filter(Boolean)
+  for (const id of envChats) chatIds.add(id)
+
+  const admins = await useDb()
+    .select({ telegramId: users.telegramId })
+    .from(users)
+    .where(and(eq(users.role, 'admin'), isNotNull(users.telegramId)))
+  for (const a of admins) {
+    if (a.telegramId) chatIds.add(String(a.telegramId))
+  }
+
+  if (!chatIds.size) return 0
+  const url = message.path ? `${siteUrl()}${message.path}` : null
+  let sent = 0
+  await Promise.all([...chatIds].map(async (chatId) => {
+    const res = await telegramApi('sendMessage', {
+      chat_id: chatId,
+      text: message.text,
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      ...(url ? { reply_markup: { inline_keyboard: [[{ text: message.button || 'Open', url }]] } } : {})
+    }).catch((e: any) => ({ ok: false, description: e?.data?.description || e?.message }))
+    if (res.ok) sent++
+    else console.warn('[notify-admin] Telegram alert not sent:', res.description)
+  }))
+  return sent
 }
 
 export const notifyMarked = (userId: string, attemptId: string, skill: string, score: number, cefr: string, band = false) => notifyTelegram(userId, l => ({

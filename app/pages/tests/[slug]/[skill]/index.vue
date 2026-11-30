@@ -83,9 +83,13 @@ const submitting = ref(false)
 // At a mock session's seat (the paper says so), what the page sees goes to the invigilator's board,
 // from Start on (the cover before it is not the test); practice and live mocks keep nothing.
 const atSeat = computed(() => !!data.value?.seat)
-// My Words: a part practised on its own shows what a saved word means at once; a whole section only
+/** Practice mode (?mode=practice): untimed, with interactive Listening audio player; disabled at a mock seat. */
+const practiceMode = computed(() => !atSeat.value && route.query.mode === 'practice')
+// Allow students to report paper errors to admins via Telegram bot from any exam header.
+provide(EXAM_REPORT_CONTEXT, computed(() => (data.value ? { slug: data.value.test.slug, title: data.value.test.title, skill } : null)))
+// My Words: a part practised on its own (or practice mode) shows what a saved word means at once; a whole timed section only
 // keeps it, for the result page, so it stays like the real test. Not at a mock session's seat.
-provideWordSaver({ mode: () => (partNo ? 'card' : 'quiet'), enabled: () => !atSeat.value })
+provideWordSaver({ mode: () => (partNo || practiceMode.value ? 'card' : 'quiet'), enabled: () => !atSeat.value })
 const begun = ref(false)
 const integrity = useIntegrity(key, { active: () => atSeat.value && begun.value && !submitting.value })
 let pinger: ReturnType<typeof setInterval> | undefined
@@ -476,6 +480,7 @@ const pageError = computed(() => {
           :part-audio-urls="partAudio"
           :initial-answers="answers"
           :leave-to="leaveTo"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onAnswers"
           @submit="finishObjective"
@@ -487,6 +492,7 @@ const pageError = computed(() => {
           :initial-answers="answers"
           :leave-to="leaveTo"
           :auto-start="resumed"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onAnswers"
           @submit="finishObjective"
@@ -498,6 +504,7 @@ const pageError = computed(() => {
           :initial-essays="essays"
           :leave-to="leaveTo"
           :auto-start="resumed"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onEssays"
           @submit="finishWriting"
@@ -509,6 +516,7 @@ const pageError = computed(() => {
           :part-audio-urls="partAudio"
           :initial-answers="answers"
           :leave-to="leaveTo"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onAnswers"
           @submit="finishObjective"
@@ -520,6 +528,7 @@ const pageError = computed(() => {
           :initial-answers="answers"
           :leave-to="leaveTo"
           :auto-start="resumed"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onAnswers"
           @submit="finishObjective"
@@ -531,6 +540,7 @@ const pageError = computed(() => {
           :initial-essays="essays"
           :leave-to="leaveTo"
           :auto-start="resumed"
+          :practice="practiceMode"
           @start="begun = true"
           @save-progress="onEssays"
           @submit="finishWriting"

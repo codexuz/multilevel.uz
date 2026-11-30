@@ -1,0 +1,199 @@
+<script setup lang="ts">
+/**
+ * Interactive Listening audio player shown in Practice Mode (no timers, full playback control):
+ * play/pause, -10s / +10s seek, scrubber bar, speed toggle (0.75×–1.5×), and mute toggle.
+ * Automatically picks the current part's recording when available, or falls back to the full test recording.
+ */
+const props = defineProps<{
+  fullUrl?: string | null
+  partUrls?: Record<number, string>
+  currentPart: number
+  partLabel?: string
+}>()
+
+const { t } = useI18n()
+
+const activeUrl = computed(() => {
+  const partSrc = props.partUrls?.[props.currentPart]
+  return partSrc || props.fullUrl || ''
+})
+const usingPartAudio = computed(() => !!props.partUrls?.[props.currentPart])
+
+const audioEl = ref<HTMLAudioElement | null>(null)
+const playing = ref(false)
+const current = ref(0)
+const duration = ref(0)
+const muted = ref(false)
+const rate = ref(1)
+const failed = ref(false)
+const RATES = [0.75, 1, 1.25, 1.5]
+
+const fmt = (sec: number) => {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00'
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+watch(activeUrl, () => {
+  const a = audioEl.value
+  if (a) {
+    a.pause()
+    a.currentTime = 0
+  }
+  playing.value = false
+  current.value = 0
+  duration.value = 0
+  failed.value = false
+})
+
+async function togglePlay() {
+  const a = audioEl.value
+  if (!a || !activeUrl.value) return
+  if (!a.paused) {
+    a.pause()
+    return
+  }
+  failed.value = false
+  try {
+    a.playbackRate = rate.value
+    await a.play()
+  } catch {
+    failed.value = true
+  }
+}
+
+function skip(delta: number) {
+  const a = audioEl.value
+  if (!a) return
+  const target = Math.max(0, Math.min(duration.value || a.duration || 0, a.currentTime + delta))
+  a.currentTime = target
+  current.value = target
+}
+
+function onSeek(e: Event) {
+  const a = audioEl.value
+  if (!a) return
+  const val = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(val)) return
+  a.currentTime = val
+  current.value = val
+}
+
+function cycleRate() {
+  const next = RATES[(RATES.indexOf(rate.value) + 1) % RATES.length]!
+  rate.value = next
+  if (audioEl.value) audioEl.value.playbackRate = next
+}
+
+function toggleMute() {
+  muted.value = !muted.value
+  if (audioEl.value) audioEl.value.muted = muted.value
+}
+
+onBeforeUnmount(() => {
+  audioEl.value?.pause()
+})
+</script>
+
+<template>
+  <div
+    v-if="activeUrl"
+    class="shrink-0 border-b border-default bg-elevated/60 px-3 sm:px-5 py-2.5 flex flex-wrap items-center gap-2 sm:gap-3"
+    data-testid="practice-audio-bar"
+  >
+    <audio
+      ref="audioEl"
+      :src="activeUrl"
+      preload="metadata"
+      @play="playing = true"
+      @pause="playing = false"
+      @ended="playing = false"
+      @error="failed = true; playing = false"
+      @loadedmetadata="duration = ($event.target as HTMLAudioElement).duration || 0"
+      @timeupdate="current = ($event.target as HTMLAudioElement).currentTime || 0"
+    />
+
+    <!-- Transport Controls -->
+    <div class="flex items-center gap-1">
+      <UButton
+        icon="i-lucide-rotate-ccw"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        :aria-label="t('practiceMode.rewind10')"
+        @click="skip(-10)"
+      />
+      <UButton
+        :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"
+        color="primary"
+        variant="solid"
+        size="sm"
+        class="rounded-full"
+        :aria-label="playing ? t('practiceMode.pause') : t('practiceMode.play')"
+        data-testid="practice-audio-toggle"
+        @click="togglePlay"
+      />
+      <UButton
+        icon="i-lucide-rotate-cw"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        :aria-label="t('practiceMode.forward10')"
+        @click="skip(10)"
+      />
+    </div>
+
+    <!-- Scrubber & Time -->
+    <div class="flex-1 min-w-44 flex items-center gap-2.5">
+      <span class="text-xs font-semibold tabular-nums text-toned shrink-0">{{ fmt(current) }}</span>
+      <input
+        type="range"
+        :min="0"
+        :max="duration || 100"
+        :step="0.25"
+        :value="current"
+        :aria-label="t('practiceMode.seekAudio')"
+        class="flex-1 h-1.5 accent-primary cursor-pointer"
+        @input="onSeek"
+      >
+      <span class="text-xs font-semibold tabular-nums text-muted shrink-0">{{ fmt(duration) }}</span>
+    </div>
+
+    <!-- Speed, Mute & Source Indicator -->
+    <div class="flex items-center gap-1.5">
+      <UBadge
+        v-if="usingPartAudio && partLabel"
+        :label="partLabel"
+        color="neutral"
+        variant="subtle"
+        size="xs"
+        class="max-md:hidden"
+      />
+      <UButton
+        :label="`${rate}×`"
+        color="neutral"
+        variant="outline"
+        size="xs"
+        class="tabular-nums font-bold min-w-12 justify-center"
+        :aria-label="t('practiceMode.speed')"
+        @click="cycleRate"
+      />
+      <UButton
+        :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :aria-label="muted ? t('practiceMode.unmute') : t('practiceMode.mute')"
+        @click="toggleMute"
+      />
+    </div>
+
+    <span
+      v-if="failed"
+      class="text-xs font-semibold text-error"
+    >
+      {{ t('practiceMode.audioFailed') }}
+    </span>
+  </div>
+</template>

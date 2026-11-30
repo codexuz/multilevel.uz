@@ -23,7 +23,9 @@ const props = withDefaults(defineProps<{
   resumeSeconds?: number | null
   /** The last section of the paper: its submission page hands the whole test in. */
   last?: boolean
-}>(), { reviewMinutes: 2, initialAnswers: () => ({}), last: true })
+  /** Practice mode: untimed with full interactive audio player (play/pause/seek/speed). */
+  practice?: boolean
+}>(), { reviewMinutes: 2, initialAnswers: () => ({}), last: true, practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -41,9 +43,12 @@ session.running.value = false
 
 watchEffect(() => (chrome.partLabel.value = session.part.value?.partLabel ?? ''))
 
-const showCover = ref(!props.noReplay)
+const showCover = ref(!props.noReplay && !props.practice)
 const timerSeconds = ref(props.noReplay ? Math.max(0, props.resumeSeconds ?? props.reviewMinutes * 60) : props.reviewMinutes * 60)
-if (props.noReplay) {
+if (props.practice) {
+  session.started.value = true
+  session.running.value = false
+} else if (props.noReplay) {
   session.started.value = true
   session.running.value = true
 }
@@ -64,11 +69,13 @@ watch([session.answers, session.currentPart], () => {
 watch(session.currentPart, () => nextTick(() => document.querySelector('.ix-single')?.scrollTo({ top: 0 })))
 
 function startReview() {
+  if (props.practice) return
   timerSeconds.value = props.reviewMinutes * 60
   session.running.value = true
 }
 
 function playAudio() {
+  if (props.practice) return
   if (playback.start()) emit('audioStarted')
 }
 
@@ -100,6 +107,7 @@ function next() {
 }
 
 const status = computed(() => {
+  if (props.practice) return null
   if (audioPlaying.value) return { text: 'Audio is Playing', icon: 'i-lucide-volume-2' }
   if (props.noReplay) return { text: 'Recording already played', icon: 'i-lucide-volume-x' }
   if (session.running.value) return { text: 'Review time', icon: 'i-lucide-hourglass' }
@@ -122,14 +130,36 @@ const summary = computed(() => props.parts.map((p) => {
       :leave-to="leaveTo"
       :status="status?.text"
       :status-icon="status?.icon"
+      :practice="practice"
+      :question-number="session.currentQuestion.value"
       @time-up="submit"
     />
 
-    <IxPartHeader v-if="!chrome.submissionOpen.value" :label="session.part.value.partLabel" :instruction="session.part.value.instruction" />
+    <IxPartHeader
+      v-if="!chrome.submissionOpen.value"
+      :label="session.part.value.partLabel"
+      :instruction="session.part.value.instruction"
+    />
+
+    <ExamPracticeAudioBar
+      v-if="practice && !chrome.submissionOpen.value"
+      :full-url="audioUrl"
+      :part-urls="partAudioUrls"
+      :current-part="session.currentPart.value"
+      :part-label="session.part.value.partLabel"
+    />
 
     <div class="ix-body">
-      <IxSubmissionPage v-if="chrome.submissionOpen.value" :parts="summary" :last="last" @submit="submit" />
-      <div v-else class="ix-single">
+      <IxSubmissionPage
+        v-if="chrome.submissionOpen.value"
+        :parts="summary"
+        :last="last"
+        @submit="submit"
+      />
+      <div
+        v-else
+        class="ix-single"
+      >
         <IxHighlightablePanel>
           <IxQuestionPanel
             :questions="session.part.value.questions"
@@ -142,7 +172,11 @@ const summary = computed(() => props.parts.map((p) => {
           />
         </IxHighlightablePanel>
       </div>
-      <IxStartCover v-if="showCover" listening @go="begin" />
+      <IxStartCover
+        v-if="showCover"
+        listening
+        @go="begin"
+      />
     </div>
 
     <IxPartNavigator

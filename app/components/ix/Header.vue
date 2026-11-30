@@ -5,6 +5,7 @@
  * while the recording plays), the time left in the middle, and on the right the connection,
  * messages, Options and Notes.
  */
+const { t } = useI18n()
 const props = withDefaults(defineProps<{
   initialSeconds: number
   running: boolean
@@ -13,7 +14,9 @@ const props = withDefaults(defineProps<{
   /** A line under the candidate's name, e.g. "Audio is Playing". */
   status?: string
   statusIcon?: string
-}>(), {})
+  practice?: boolean
+  questionNumber?: number | null
+}>(), { practice: false })
 
 const emit = defineEmits<{ timeUp: [] }>()
 
@@ -38,9 +41,9 @@ const seconds = ref(props.initialSeconds)
 watch(() => props.initialSeconds, v => (seconds.value = v))
 
 let timer: ReturnType<typeof setInterval> | undefined
-watch(() => props.running, (running) => {
+watch([() => props.running, () => props.practice], ([running, practice]) => {
   clearInterval(timer)
-  if (!running) return
+  if (!running || practice) return
   timer = setInterval(() => {
     if (seconds.value <= 1) {
       seconds.value = 0
@@ -80,11 +83,38 @@ const messagesOpen = ref(false)
     </NuxtLink>
     <div class="ix-candidate">
       <strong data-testid="candidate">{{ candidate || 'Test taker ID' }}</strong>
-      <small v-if="status" data-testid="exam-status"><UIcon v-if="statusIcon" :name="statusIcon" class="size-3.5" />{{ status }}</small>
+      <small
+        v-if="status"
+        data-testid="exam-status"
+      ><UIcon
+        v-if="statusIcon"
+        :name="statusIcon"
+        class="size-3.5"
+      />{{ status }}</small>
     </div>
 
-    <div v-if="started" class="ix-timer" :class="{ 'is-low': seconds <= 300 }" role="timer" aria-live="off" data-testid="time-left">
-      <UIcon name="i-lucide-clock" class="size-4" />{{ timeLeft }}
+    <div
+      v-if="practice"
+      class="ix-timer"
+      data-testid="practice-mode-badge"
+    >
+      <UIcon
+        name="i-lucide-infinity"
+        class="size-4"
+      />{{ t('practiceMode.badge') }}
+    </div>
+    <div
+      v-else-if="started"
+      class="ix-timer"
+      :class="{ 'is-low': seconds <= 300 }"
+      role="timer"
+      aria-live="off"
+      data-testid="time-left"
+    >
+      <UIcon
+        name="i-lucide-clock"
+        class="size-4"
+      />{{ timeLeft }}
     </div>
 
     <div class="ix-icons">
@@ -99,13 +129,37 @@ const messagesOpen = ref(false)
       >
         <UIcon :name="connection.off ? 'i-lucide-wifi-off' : 'i-lucide-wifi'" />
       </span>
-      <button type="button" class="ix-icon" aria-label="Messages" title="Messages" @click="messagesOpen = !messagesOpen">
+      <ExamReportButton
+        ix
+        :part-label="chrome.partLabel.value"
+        :question-number="questionNumber"
+      />
+      <button
+        type="button"
+        class="ix-icon"
+        aria-label="Messages"
+        title="Messages"
+        @click="messagesOpen = !messagesOpen"
+      >
         <UIcon name="i-lucide-bell" />
-        <div v-if="messagesOpen" class="ix-popover" role="dialog" aria-label="Messages" @click.stop>
+        <div
+          v-if="messagesOpen"
+          class="ix-popover"
+          role="dialog"
+          aria-label="Messages"
+          @click.stop
+        >
           No messages
         </div>
       </button>
-      <button type="button" class="ix-icon" aria-label="Options" title="Options" data-testid="options" @click="chrome.optionsOpen.value = true">
+      <button
+        type="button"
+        class="ix-icon"
+        aria-label="Options"
+        title="Options"
+        data-testid="options"
+        @click="chrome.optionsOpen.value = true"
+      >
         <UIcon name="i-lucide-menu" />
       </button>
       <button

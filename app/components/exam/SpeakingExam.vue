@@ -353,9 +353,12 @@ const button = computed(() => ({ intro: t('speak.ready'), listen: t('speak.skipL
             :variant="step?.partId === p.id && phase !== 'check' ? 'solid' : 'soft'"
           />
         </div>
-        <span class="text-sm text-muted tabular-nums max-sm:hidden">
-          <template v-if="phase !== 'check'">{{ t('speak.qOf', { n: Math.min(index + 1, steps.length), total: steps.length }) }}</template>
-        </span>
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-muted tabular-nums max-sm:hidden">
+            <template v-if="phase !== 'check'">{{ t('speak.qOf', { n: Math.min(index + 1, steps.length), total: steps.length }) }}</template>
+          </span>
+          <ExamReportButton :part-label="step ? speakingPartLabel(partOf(step.partId)?.partNumber, exam) : null" />
+        </div>
       </div>
       <UProgress
         v-if="phase !== 'check'"

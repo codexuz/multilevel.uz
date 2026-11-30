@@ -12,7 +12,8 @@ const props = withDefaults(defineProps<{
   initialAnswers?: AnswerMap
   autoStart?: boolean
   leaveTo?: string
-}>(), { timerMinutes: 60, timerSeconds: null, initialAnswers: () => ({}) })
+  practice?: boolean
+}>(), { timerMinutes: 60, timerSeconds: null, initialAnswers: () => ({}), practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -20,7 +21,8 @@ const emit = defineEmits<{
   saveProgress: [answers: AnswerMap]
 }>()
 
-const session = useExamSession(() => props.parts, props.autoStart)
+const session = useExamSession(() => props.parts, props.autoStart || props.practice)
+if (props.practice) session.running.value = false
 session.answers.value = { ...props.initialAnswers }
 const notesOpen = ref(false)
 const notes = ref('')
@@ -35,6 +37,7 @@ watch([session.answers, session.currentPart], () => {
 
 function start() {
   session.start()
+  if (props.practice) session.running.value = false
   emit('start')
 }
 
@@ -52,6 +55,9 @@ function submit() {
       :running="session.running.value"
       :started="session.started.value"
       :leave-to="leaveTo"
+      :practice="practice"
+      :part-label="session.part.value.partLabel"
+      :question-number="session.currentQuestion.value"
       @start="start"
       @time-up="submit"
       @submit="submit"

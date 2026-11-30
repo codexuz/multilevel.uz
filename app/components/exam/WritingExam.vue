@@ -12,7 +12,8 @@ const props = withDefaults(defineProps<{
   initialEssays?: Record<string, string>
   autoStart?: boolean
   leaveTo?: string
-}>(), { timerMinutes: 60, timerSeconds: null, initialEssays: () => ({}) })
+  practice?: boolean
+}>(), { timerMinutes: 60, timerSeconds: null, initialEssays: () => ({}), practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -22,8 +23,8 @@ const emit = defineEmits<{
 
 const current = ref(0)
 const essays = ref<Record<string, string>>({ ...props.initialEssays })
-const started = ref(props.autoStart)
-const running = ref(props.autoStart)
+const started = ref(props.autoStart || props.practice)
+const running = ref(props.autoStart && !props.practice)
 const submitted = ref(false)
 const notesOpen = ref(false)
 const notes = ref('')
@@ -43,7 +44,7 @@ function setEssay(text: string) {
 
 function start() {
   started.value = true
-  running.value = true
+  if (!props.practice) running.value = true
   emit('start')
 }
 
@@ -67,6 +68,8 @@ const subtitle = computed(() => [
       :running="running"
       :started="started"
       :leave-to="leaveTo"
+      :practice="practice"
+      :part-label="part.partLabel"
       @start="start"
       @time-up="submit"
       @submit="submit"

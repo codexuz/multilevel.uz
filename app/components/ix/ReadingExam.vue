@@ -17,7 +17,8 @@ const props = withDefaults(defineProps<{
   leaveTo?: string
   /** The last section of the paper: its submission page hands the whole test in. */
   last?: boolean
-}>(), { timerMinutes: 60, timerSeconds: null, initialAnswers: () => ({}), last: true })
+  practice?: boolean
+}>(), { timerMinutes: 60, timerSeconds: null, initialAnswers: () => ({}), last: true, practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -27,7 +28,8 @@ const emit = defineEmits<{
 
 provideIxTheme()
 const chrome = provideIxChrome()
-const session = useIxSession(() => props.parts, props.autoStart)
+const session = useIxSession(() => props.parts, props.autoStart || props.practice)
+if (props.practice) session.running.value = false
 session.answers.value = { ...props.initialAnswers }
 
 watchEffect(() => (chrome.partLabel.value = session.part.value?.partLabel ?? ''))
@@ -42,6 +44,7 @@ watch(session.currentPart, () => nextTick(() => document.querySelectorAll('.ix-p
 
 function start() {
   session.start()
+  if (props.practice) session.running.value = false
   emit('start')
 }
 
@@ -81,6 +84,8 @@ const summary = computed(() => props.parts.map((p) => {
       :running="session.running.value"
       :started="session.started.value"
       :leave-to="leaveTo"
+      :practice="practice"
+      :question-number="session.currentQuestion.value"
       @time-up="submit"
     />
 

@@ -18,7 +18,9 @@ const props = withDefaults(defineProps<{
   noReplay?: boolean
   /** Time left on the server's clock, for a paper that carries on without its recording. */
   resumeSeconds?: number | null
-}>(), { reviewMinutes: 2, initialAnswers: () => ({}) })
+  /** Practice mode: untimed with full interactive audio player (play/pause/seek/speed). */
+  practice?: boolean
+}>(), { reviewMinutes: 2, initialAnswers: () => ({}), practice: false })
 
 const emit = defineEmits<{
   start: []
@@ -32,9 +34,12 @@ const session = useExamSession(() => props.parts)
 session.answers.value = { ...props.initialAnswers }
 session.running.value = false
 
-const showOverlay = ref(!props.noReplay)
+const showOverlay = ref(!props.noReplay && !props.practice)
 const timerSeconds = ref(props.noReplay ? Math.max(0, props.resumeSeconds ?? props.reviewMinutes * 60) : props.reviewMinutes * 60)
-if (props.noReplay) {
+if (props.practice) {
+  session.started.value = true
+  session.running.value = false
+} else if (props.noReplay) {
   session.started.value = true
   session.running.value = true
 }
@@ -56,11 +61,13 @@ watch([session.answers, session.currentPart], () => {
 })
 
 function startReview() {
+  if (props.practice) return
   timerSeconds.value = props.reviewMinutes * 60
   session.running.value = true
 }
 
 function playAudio() {
+  if (props.practice) return
   if (playback.start()) emit('audioStarted')
 }
 
@@ -104,6 +111,9 @@ function submit() {
       :running="session.running.value"
       :started="session.started.value"
       :leave-to="leaveTo"
+      :practice="practice"
+      :part-label="session.part.value.partLabel"
+      :question-number="session.currentQuestion.value"
       @start="begin(false)"
       @time-up="submit"
       @submit="submit"
@@ -116,7 +126,7 @@ function submit() {
     >
       <template #badges>
         <UBadge
-          v-if="noReplay"
+          v-if="!practice && noReplay"
           icon="i-lucide-volume-x"
           :label="t('exam.played')"
           color="neutral"
@@ -126,7 +136,7 @@ function submit() {
           data-testid="no-replay"
         />
         <UBadge
-          v-if="audioPlaying"
+          v-else-if="!practice && audioPlaying"
           icon="i-lucide-volume-2"
           :label="t('exam.playing')"
           color="error"
@@ -135,7 +145,7 @@ function submit() {
           class="rounded-full"
         />
         <UBadge
-          v-else-if="session.running.value"
+          v-else-if="!practice && session.running.value"
           icon="i-lucide-hourglass"
           :label="t('exam.reviewTime')"
           color="warning"
@@ -145,6 +155,14 @@ function submit() {
         />
       </template>
     </ExamPartHeader>
+
+    <ExamPracticeAudioBar
+      v-if="practice"
+      :full-url="audioUrl"
+      :part-urls="partAudioUrls"
+      :current-part="session.currentPart.value"
+      :part-label="session.part.value.partLabel"
+    />
 
     <div class="flex-1 min-h-0 overflow-hidden flex justify-center py-2 md:py-6">
       <div class="w-full lg:w-4/5 h-full">
