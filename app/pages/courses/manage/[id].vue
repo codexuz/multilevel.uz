@@ -29,7 +29,6 @@ interface ManageCourse extends Omit<CourseCard, 'lessons' | 'learners'> {
   lessons: EditableLesson[]
   tasks: number
   exerciseTotal: number
-  speakingCount?: number
   learners: Learner[]
 }
 type Tab = 'info' | 'curriculum' | 'settings' | 'learners'
@@ -167,54 +166,35 @@ async function saveTopic() {
   }
 }
 
-// ---- top-level Tutor LMS Quizzes (created inside a topic) + Speaking widgets inside lessons ----
+// ---- top-level Tutor LMS quizzes (created inside a topic) ----
 const quizTopicOpen = ref(false)
 const quizTopicId = ref<string | null>(null)
-const speakingForLesson = ref<EditableLesson | null>(null)
 const quizForm = reactive({ title: '', passingScore: 70, questionLayout: 'FULL_PAGE' as QuizLayout })
 const creatingQuiz = ref(false)
 function addQuizToTopic(topicId: string | null) {
-  speakingForLesson.value = null
   quizTopicId.value = topicId
   Object.assign(quizForm, { title: '', passingScore: c.value?.passingScore ?? 70, questionLayout: 'FULL_PAGE' })
   quizTopicOpen.value = true
 }
-function addSpeakingToLesson(l: EditableLesson) {
-  quizTopicId.value = null
-  speakingForLesson.value = l
-  Object.assign(quizForm, { title: '', passingScore: 70, questionLayout: 'FULL_PAGE' })
-  quizTopicOpen.value = true
-}
 const studio = ref<{ id: string, title: string } | null>(null)
 const studioOpen = computed({ get: () => !!studio.value, set: (v: boolean) => { if (!v) studio.value = null } })
-async function createQuizOrSpeaking() {
+async function createQuiz() {
   if (!quizForm.title.trim()) return
   creatingQuiz.value = true
   try {
-    if (speakingForLesson.value) {
-      const made = await $fetch<{ id: string, title: string }>(`/api/course-lessons/${speakingForLesson.value.id}/exercises`, {
-        method: 'POST',
-        body: { title: quizForm.title.trim(), exerciseType: 'SPEAKING', passingScore: 70 }
-      })
-      quizTopicOpen.value = false
-      speakingForLesson.value = null
-      await refresh()
-      studio.value = made
-    } else {
-      const made = await $fetch<{ id: string, title: string, primaryExerciseId: string | null }>(`/api/courses/${id}/lessons`, {
-        method: 'POST',
-        body: {
-          itemType: 'QUIZ',
-          moduleId: quizTopicId.value,
-          title: quizForm.title.trim(),
-          passingScore: quizForm.passingScore,
-          questionLayout: quizForm.questionLayout
-        }
-      })
-      quizTopicOpen.value = false
-      await refresh()
-      if (made.primaryExerciseId) studio.value = { id: made.primaryExerciseId, title: made.title }
-    }
+    const made = await $fetch<{ id: string, title: string, primaryExerciseId: string | null }>(`/api/courses/${id}/lessons`, {
+      method: 'POST',
+      body: {
+        itemType: 'QUIZ',
+        moduleId: quizTopicId.value,
+        title: quizForm.title.trim(),
+        passingScore: quizForm.passingScore,
+        questionLayout: quizForm.questionLayout
+      }
+    })
+    quizTopicOpen.value = false
+    await refresh()
+    if (made.primaryExerciseId) studio.value = { id: made.primaryExerciseId, title: made.title }
   } catch (e) {
     toast.add({ title: t('common.notSaved'), description: errorMessage(e), color: 'error' })
   } finally {
@@ -308,7 +288,6 @@ const previewMenu = computed(() => [[
         @edit-lesson="l => (editing = l)"
         @edit-assignment="editAssignment"
         @edit-topic="editTopic"
-        @add-speaking="addSpeakingToLesson"
         @open-exercise="x => (studio = { id: x.id, title: x.title })"
       />
       <CourseBuilderSettings
@@ -439,30 +418,26 @@ const previewMenu = computed(() => [[
       </template>
     </UModal>
 
-    <!-- New top-level Quiz (or Speaking widget on a lesson) -->
+    <!-- New top-level Quiz -->
     <UModal
       v-model:open="quizTopicOpen"
-      :title="speakingForLesson ? t('speakingStudio.addWidget') : t('builder.newQuiz')"
-      :description="speakingForLesson ? t('builder.newQuizIn', { lesson: speakingForLesson.title }) : undefined"
+      :title="t('builder.newQuiz')"
     >
       <template #body>
         <form
           class="grid gap-4"
-          @submit.prevent="createQuizOrSpeaking"
+          @submit.prevent="createQuiz"
         >
-          <UFormField :label="speakingForLesson ? t('speakingStudio.widgetTitle') : t('builder.quizTitle')">
+          <UFormField :label="t('builder.quizTitle')">
             <UInput
               v-model="quizForm.title"
-              :placeholder="speakingForLesson ? t('speakingStudio.widgetTitlePlaceholder') : t('builder.quizTitlePlaceholder')"
+              :placeholder="t('builder.quizTitlePlaceholder')"
               class="w-full"
               autofocus
               data-testid="quiz-title"
             />
           </UFormField>
-          <div
-            v-if="!speakingForLesson"
-            class="grid sm:grid-cols-2 gap-3"
-          >
+          <div class="grid sm:grid-cols-2 gap-3">
             <UFormField :label="t('xe.passScore')">
               <UInputNumber
                 v-model="quizForm.passingScore"
@@ -488,7 +463,7 @@ const previewMenu = computed(() => [[
             />
             <UButton
               type="submit"
-              :label="speakingForLesson ? t('common.create') : t('builder.createQuiz')"
+              :label="t('builder.createQuiz')"
               :loading="creatingQuiz"
               :disabled="!quizForm.title.trim()"
             />
@@ -497,7 +472,7 @@ const previewMenu = computed(() => [[
       </template>
     </UModal>
 
-    <!-- The quiz builder: questions (12 kinds), settings and a preview -->
+    <!-- The quiz builder: questions, settings and a preview -->
     <UModal
       v-model:open="studioOpen"
       :title="studio?.title"

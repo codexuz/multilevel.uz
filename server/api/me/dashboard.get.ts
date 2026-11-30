@@ -117,6 +117,8 @@ export default defineEventHandler(async (event) => {
     dueAt: Date | null
     test: { slug: string, title: string } | null
     to: string | null
+    /** How many pieces it has (more than one: the group page lists them). */
+    pieces: number
     mine: { attemptId: string, score: number | null, band: number | null, status: string, at: Date } | null
   }> = []
   let upcomingClasses: ReturnType<typeof liveView>[] = []
@@ -131,9 +133,10 @@ export default defineEventHandler(async (event) => {
       )).orderBy(asc(liveLessons.startsAt)).limit(5)
     ])
     const gMap = new Map(myGroups.map(g => [g.id, g.name]))
+    const pieces = await piecesOf(assRows)
     groupAssignments = await Promise.all(assRows.map(async (a) => {
-      const view = await assignmentView(a, [user.id])
-      const mine = (await assignmentHandIns(a, [user.id])).get(user.id) ?? null
+      const view = await assignmentView(a, [user.id], pieces)
+      const mine = view.mine ?? null
       return {
         id: a.id,
         group: gMap.get(a.groupId) ?? '',
@@ -144,6 +147,7 @@ export default defineEventHandler(async (event) => {
         dueAt: a.dueAt,
         test: view.test,
         to: view.to,
+        pieces: view.pieces.length,
         mine
       }
     }))

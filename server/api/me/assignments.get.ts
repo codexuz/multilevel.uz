@@ -9,10 +9,10 @@ export default defineEventHandler(async (event) => {
     .innerJoin(classGroups, eq(classGroups.id, classMembers.groupId)).where(eq(classMembers.userId, user.id))
   if (!groups.length) return { groups: [], items: [] }
   const list = await db.select().from(assignments).where(inArray(assignments.groupId, groups.map(g => g.id))).orderBy(desc(assignments.createdAt)).limit(30)
+  const pieces = await piecesOf(list)
   const items = await Promise.all(list.map(async (a) => {
-    const view = await assignmentView(a, [user.id])
-    const mine = (await assignmentHandIns(a, [user.id])).get(user.id) ?? null
-    return { ...view, group: groups.find(g => g.id === a.groupId)?.name ?? '', mine }
+    const view = await assignmentView(a, [user.id], pieces)
+    return { ...view, group: groups.find(g => g.id === a.groupId)?.name ?? '', mine: view.mine ?? null }
   }))
   return { groups, items }
 })

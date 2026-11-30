@@ -16,13 +16,12 @@ const { confirm } = useDialogs()
 const toast = useToast()
 
 const { data: ex, refresh } = await useFetch<ExerciseFull>(() => `/api/course-exercises/${props.exerciseId}`)
-const isSpeaking = computed(() => ex.value?.exerciseType === 'SPEAKING')
 
 const tab = ref<'questions' | 'settings' | 'preview'>('questions')
 const tabs = computed(() => [
-  { label: isSpeaking.value ? t('speakingStudio.promptsTab') : t('xe.questionsTab', { n: ex.value?.questions?.length ?? 0 }), value: 'questions', icon: isSpeaking.value ? 'i-lucide-mic' : 'i-lucide-list-checks' },
+  { label: t('xe.questionsTab', { n: ex.value?.questions?.length ?? 0 }), value: 'questions', icon: 'i-lucide-list-checks' },
   { label: t('xe.settingsTab'), value: 'settings', icon: 'i-lucide-sliders-horizontal' },
-  ...(!isSpeaking.value ? [{ label: t('builder.preview'), value: 'preview', icon: 'i-lucide-eye' }] : [])
+  { label: t('builder.preview'), value: 'preview', icon: 'i-lucide-eye' }
 ])
 
 const settings = reactive({
@@ -54,7 +53,6 @@ watch(ex, (v) => {
   settings.allowCheckButton = !!v.allowCheckButton
   settings.answerShowing = (v.answerShowing as QuizAnswerShowing) || (v.showFeedback === 'IMMEDIATE' ? 'IMMEDIATE' : 'AFTER_SUBMIT')
   settings.requiredForCompletion = v.requiredForCompletion
-  if (v.exerciseType === 'SPEAKING' && tab.value === 'preview') tab.value = 'questions'
 }, { immediate: true })
 
 const questionOrderItems = computed(() => QUIZ_QUESTION_ORDERS.map(v => ({ label: t(`quizSettings.order.${v}`), value: v })))
@@ -136,6 +134,10 @@ async function deleteQuestion(q: LmsQuestionDto) {
   await refresh()
   emit('updated')
 }
+/** The question types by kind, for the picker. */
+const typeGroups = (['Choice', 'Completion', 'Construct', 'Language', 'Speaking'] as const)
+  .map(category => ({ category, types: LMS_QUESTION_OPTIONS.filter(o => o.category === category) }))
+  .filter(g => g.types.length)
 </script>
 
 <template>
@@ -150,7 +152,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
         :content="false"
       />
       <UButton
-        v-if="tab === 'questions' && !isSpeaking"
+        v-if="tab === 'questions'"
         :label="t('xe.addQuestion')"
         icon="i-lucide-plus"
         size="sm"
@@ -158,19 +160,9 @@ async function deleteQuestion(q: LmsQuestionDto) {
       />
     </div>
 
-    <!-- Speaking Studio Exercise Prompts (appended as a widget to the lesson) -->
-    <CourseBuilderSpeaking
-      v-if="tab === 'questions' && isSpeaking && ex.course"
-      :course-id="ex.course.id"
-      :course-slug="ex.course.slug"
-      :exercise-id="ex.id"
-      :lesson-id="ex.lessonId"
-      @changed="emit('updated')"
-    />
-
-    <!-- 12-Type Visual Question Picker -->
+    <!-- Question type picker, by kind -->
     <UCard
-      v-if="tab === 'questions' && !isSpeaking && pickingType"
+      v-if="tab === 'questions' && pickingType"
       :ui="{ body: 'p-4 flex flex-col gap-3' }"
     >
       <div class="flex items-center justify-between">
@@ -185,34 +177,44 @@ async function deleteQuestion(q: LmsQuestionDto) {
           @click="pickingType = false"
         />
       </div>
-      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        <button
-          v-for="opt in LMS_QUESTION_OPTIONS"
-          :key="opt.type"
-          type="button"
-          class="flex items-start gap-2.5 p-3 rounded-xl ring ring-default bg-default hover:bg-primary/5 hover:ring-primary/50 text-start transition-all cursor-pointer"
-          @click="openNewQuestion(opt.type)"
-        >
-          <div class="size-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
-            <UIcon
-              :name="opt.icon"
-              class="size-4"
-            />
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs font-semibold text-highlighted">
-              {{ t(`lmsq.${opt.type}.label`) }}
-            </p>
-            <p class="text-[11px] text-muted line-clamp-2 mt-0.5">
-              {{ t(`lmsq.${opt.type}.text`) }}
-            </p>
-          </div>
-        </button>
+      <div
+        v-for="group in typeGroups"
+        :key="group.category"
+        class="flex flex-col gap-1.5"
+      >
+        <p class="text-[11px] font-bold uppercase tracking-wide text-muted">
+          {{ t(`xe.cat${group.category}`) }}
+        </p>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <button
+            v-for="opt in group.types"
+            :key="opt.type"
+            type="button"
+            class="flex items-start gap-2.5 p-3 rounded-xl ring ring-default bg-default hover:bg-primary/5 hover:ring-primary/50 text-start transition-all cursor-pointer"
+            :data-testid="`pick-${opt.type}`"
+            @click="openNewQuestion(opt.type)"
+          >
+            <div class="size-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
+              <UIcon
+                :name="opt.icon"
+                class="size-4"
+              />
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-highlighted">
+                {{ t(`lmsq.${opt.type}.label`) }}
+              </p>
+              <p class="text-[11px] text-muted line-clamp-2 mt-0.5">
+                {{ t(`lmsq.${opt.type}.text`) }}
+              </p>
+            </div>
+          </button>
+        </div>
       </div>
     </UCard>
 
     <!-- Questions List -->
-    <template v-if="tab === 'questions' && !isSpeaking">
+    <template v-if="tab === 'questions'">
       <ol
         v-if="ex.questions.length"
         class="rounded-xl ring ring-default divide-y divide-default overflow-hidden"
@@ -315,10 +317,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
           class="w-full"
         />
       </UFormField>
-      <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
-        class="grid sm:grid-cols-3 gap-3"
-      >
+      <div class="grid sm:grid-cols-3 gap-3">
         <UFormField :label="t('xe.passScore')">
           <UInputNumber
             v-model="settings.passingScore"
@@ -347,7 +346,6 @@ async function deleteQuestion(q: LmsQuestionDto) {
         </UFormField>
       </div>
       <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
         class="grid sm:grid-cols-2 gap-3"
       >
         <UFormField
@@ -374,7 +372,6 @@ async function deleteQuestion(q: LmsQuestionDto) {
         </UFormField>
       </div>
       <div
-        v-if="settings.exerciseType !== 'SPEAKING'"
         class="grid sm:grid-cols-2 gap-3"
       >
         <UFormField
@@ -400,7 +397,6 @@ async function deleteQuestion(q: LmsQuestionDto) {
       </div>
       <div class="flex flex-col gap-2.5">
         <USwitch
-          v-if="settings.exerciseType !== 'SPEAKING'"
           v-model="settings.allowCheckButton"
           :label="t('quizSettings.allowCheckButton')"
           :description="t('quizSettings.allowCheckButtonHelp')"
@@ -422,7 +418,7 @@ async function deleteQuestion(q: LmsQuestionDto) {
 
     <!-- Live Interactive Student Preview -->
     <LmsExercisePlayer
-      v-else-if="tab === 'preview' && !isSpeaking"
+      v-else-if="tab === 'preview'"
       :exercise-id="exerciseId"
       :preview="true"
     />

@@ -1,4 +1,5 @@
 import type {
+  SpokenAnswer,
   LmsAcceptedAnswers,
   LmsQuestionConfig,
   LmsQuestionGrade,
@@ -44,7 +45,7 @@ function countWords(s: string): number {
   return s.trim().split(/\s+/).filter(Boolean).length
 }
 
-/** Grade a single LMS exercise question across all 12 supported question types. */
+/** Grades one LMS exercise question (every type; written and spoken answers are marked afterwards). */
 export function gradeLmsQuestion(question: GradableQuestion, submitted: unknown): LmsQuestionGrade {
   const type = question.type as LmsQuestionType
   const max = Math.max(1, Number(question.points) || 1)
@@ -254,6 +255,61 @@ export function gradeLmsQuestion(question: GradableQuestion, submitted: unknown)
       return { earned: 0, max, isCorrect: false, review: { status: 'PENDING', words: countWords(given) }, explanation }
     }
 
+    case 'MATCHING': {
+      // Each left item paired with the right one; a point for each pair (shared out of the question's points).
+      const pairs = cfg.pairs ?? []
+      const given = (submitted && typeof submitted === 'object' && !Array.isArray(submitted) ? submitted : {}) as Record<string, unknown>
+      const matches: NonNullable<LmsQuestionGrade['matches']> = {}
+      const expected: Record<string, string> = {}
+      let right = 0
+      for (const p of pairs) {
+        const key = opaqueKey(question.id, p.id)
+        const g = typeof given[p.id] === 'string' ? String(given[p.id]) : null
+        const correct = g === key
+        if (correct) right++
+        matches[p.id] = { given: g, correct }
+        expected[p.id] = key
+      }
+      const isCorrect = pairs.length > 0 && right === pairs.length
+      const earned = pairs.length ? Math.round((right / pairs.length) * max) : 0
+      return { earned, max, isCorrect, matches, expected, explanation }
+    }
+
+    case 'CATEGORIZE': {
+      const items = cfg.sortItems ?? []
+      const given = (submitted && typeof submitted === 'object' && !Array.isArray(submitted) ? submitted : {}) as Record<string, unknown>
+      const matches: NonNullable<LmsQuestionGrade['matches']> = {}
+      const expected: Record<string, string> = {}
+      let right = 0
+      for (const it of items) {
+        const g = typeof given[it.id] === 'string' ? String(given[it.id]) : null
+        const correct = !!g && g === it.category
+        if (correct) right++
+        matches[it.id] = { given: g, correct }
+        expected[it.id] = it.category ?? ''
+      }
+      const isCorrect = items.length > 0 && right === items.length
+      const earned = items.length ? Math.round((right / items.length) * max) : 0
+      return { earned, max, isCorrect, matches, expected, explanation }
+    }
+
+    case 'SPEAKING': {
+      // Heard and marked afterwards (markSpokenResponses): the AI, else the teacher.
+      const a = (submitted && typeof submitted === 'object' ? submitted : {}) as Partial<SpokenAnswer>
+      const audioUrl = typeof a.audioUrl === 'string' ? a.audioUrl.trim().slice(0, 500) : ''
+      const durationSeconds = Number.isFinite(Number(a.durationSeconds)) ? Math.max(0, Math.round(Number(a.durationSeconds))) : null
+      const expected = cfg.speakingMode === 'READ_ALOUD' && cfg.targetText ? [cfg.targetText] : undefined
+      return {
+        earned: 0,
+        max,
+        isCorrect: false,
+        review: { status: 'PENDING', words: 0 },
+        spoken: { audioUrl, durationSeconds },
+        ...(expected ? { expected } : {}),
+        explanation
+      }
+    }
+
     default:
       return { earned: 0, max, isCorrect: false, explanation }
   }
@@ -287,6 +343,17 @@ export function sanitizeQuestionForStudent(q: GradableQuestion) {
   // otherwise strip ttsText so students cannot inspect the transcript in DevTools.
   if (q.type === 'DICTATION' && (q.audioRef || cfg.youtubeUrl || cfg.segments?.length)) {
     delete cfg.ttsText
+  }
+  // MATCHING: the left side, and the right side shuffled under keys that do not give the pairs away.
+  if (q.type === 'MATCHING') {
+    const pairs = cfg.pairs ?? []
+    cfg.matchLeft = shuffleDeterministic(pairs.map(p => ({ id: p.id, ...p.left })), `${q.id}:left`)
+    cfg.matchRight = shuffleDeterministic(pairs.map(p => ({ id: opaqueKey(q.id, p.id), ...p.right })), `${q.id}:right`)
+    delete cfg.pairs
+  }
+  // CATEGORIZE: the cards, shuffled, without their groups.
+  if (q.type === 'CATEGORIZE') {
+    cfg.sortItems = shuffleDeterministic((cfg.sortItems ?? []).map(({ category: _c, ...it }) => it), q.id)
   }
   // A written response's key points and model answer are the teacher's.
   if (q.type === 'WRITTEN_RESPONSE') {

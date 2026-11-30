@@ -1,6 +1,7 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3'
 import * as z from 'zod/v4'
 import { zodTextFormat } from 'openai/helpers/zod'
+import { toFile } from 'openai'
 import { createHash } from 'node:crypto'
 import { asc, eq, inArray } from 'drizzle-orm'
 import { speakingParts, speakingQuestions, speakingResponses } from '../database/schema'
@@ -25,6 +26,8 @@ const DEEPGRAM_MODEL = () => process.env.DEEPGRAM_MODEL || 'nova-3'
 const ELEVENLABS_MODEL = () => process.env.ELEVENLABS_MODEL || 'scribe_v2'
 /** Speaking feedback needs OpenAI to mark and Deepgram or ElevenLabs to hear the answers. */
 export const speakingAiEnabled = () => aiEnabled() && !!(process.env.DEEPGRAM_API_KEY || process.env.ELEVENLABS_API_KEY)
+/** A single course clip can fall back on OpenAI Whisper, so the AI alone is enough for it. */
+export const clipAiEnabled = () => aiEnabled()
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 export interface AiSpeakingAnswer {
@@ -170,15 +173,37 @@ async function elevenlabs(audio: { bytes: Uint8Array, name: string, type: string
   }
 }
 
-/** One answer as text with its speech measures; the main service first (TRANSCRIBER), the other if it fails. */
+/** OpenAI Whisper, as a last resort: word timings but no confidence, and a prompt that keeps fillers. */
+async function whisper(audio: { bytes: Uint8Array, name: string, type: string }) {
+  const res = await openaiClient().audio.transcriptions.create({
+    file: await toFile(Buffer.from(audio.bytes), audio.name, { type: audio.type }),
+    model: 'whisper-1',
+    language: 'en',
+    response_format: 'verbose_json',
+    timestamp_granularities: ['word'],
+    prompt: 'Umm, let me think, like, hmm... Okay, uh, so here is what I think.'
+  })
+  return {
+    transcript: String(res.text ?? '').trim(),
+    words: (res.words ?? []).map(w => ({ word: String(w.word ?? ''), start: Number(w.start ?? 0), end: Number(w.end ?? 0), confidence: 1 }))
+  }
+}
+
+/**
+ * One answer as text with its speech measures: the main service first (TRANSCRIBER), the other if it
+ * fails, then OpenAI Whisper.
+ */
 async function hear(answer: AiSpeakingAnswer): Promise<{ transcript: string, metrics: SpeechMetrics }> {
   const audio = await readRecording(answer.audioRef)
   const order = process.env.TRANSCRIBER === 'elevenlabs' ? ['elevenlabs', 'deepgram'] : ['deepgram', 'elevenlabs']
-  const available = order.filter(p => (p === 'deepgram' ? process.env.DEEPGRAM_API_KEY : process.env.ELEVENLABS_API_KEY))
+  const available = [
+    ...order.filter(p => (p === 'deepgram' ? process.env.DEEPGRAM_API_KEY : process.env.ELEVENLABS_API_KEY)),
+    ...(aiEnabled() ? ['whisper'] : [])
+  ]
   let failure: unknown
   for (const provider of available) {
     try {
-      const { transcript, words } = provider === 'deepgram' ? await deepgram(audio) : await elevenlabs(audio)
+      const { transcript, words } = provider === 'deepgram' ? await deepgram(audio) : provider === 'elevenlabs' ? await elevenlabs(audio) : await whisper(audio)
       return { transcript, metrics: speechMetrics(words as HeardWord[]) }
     } catch (e: any) {
       failure = e
@@ -187,6 +212,14 @@ async function hear(answer: AiSpeakingAnswer): Promise<{ transcript: string, met
   }
   console.error('[ai-speaking] no transcription:', failure)
   throw new Error('The recordings could not be transcribed. Please try again.')
+}
+
+/** Whether a single recording can be turned into text (a transcription service is set up). */
+export const clipTranscriptionEnabled = () => !!(process.env.DEEPGRAM_API_KEY || process.env.ELEVENLABS_API_KEY) || aiEnabled()
+
+/** One recording as text with its speech measures (a read-aloud check needs no examiner). */
+export function transcribeClip(audioRef: string, durationSeconds: number | null = null) {
+  return hear({ position: 0, question: null, audioRef, durationSeconds, allowedSeconds: 180 })
 }
 
 // ---------- the examiner model ----------
@@ -392,7 +425,7 @@ export async function assessSpeaking(input: unknown, userId: string, locale: str
   }
 }
 
-export interface CourseSpeakingAiReview {
+export interface ClipAiReview {
   overall: number
   fluency: number
   vocabulary: number
@@ -424,8 +457,8 @@ export async function assessSingleSpeakingClip(input: {
   articleContext?: string | null
   durationSeconds?: number | null
   userId?: string
-}): Promise<CourseSpeakingAiReview> {
-  if (!speakingAiEnabled()) {
+}): Promise<ClipAiReview> {
+  if (!clipAiEnabled()) {
     throw createError({ statusCode: 503, message: 'AI speaking assessment is not configured on this server' })
   }
   const { transcript, metrics } = await hear({

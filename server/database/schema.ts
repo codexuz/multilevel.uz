@@ -439,6 +439,21 @@ export const assignments = pgTable('assignments', {
   createdAt: created()
 }, t => [index('assignments_group_idx').on(t.groupId, t.createdAt)])
 
+/**
+ * What an assignment asks for, piece by piece: a whole skill of a test, or one of its parts, from any
+ * of the tests the teacher may set (e.g. Listening Part 2 of one test and Reading of another). A
+ * student has handed the assignment in once every piece is done. The assignment's own test, skill
+ * and part are its first piece, kept for older readers.
+ */
+export const assignmentPieces = pgTable('assignment_pieces', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  assignmentId: uuid('assignment_id').notNull().references(() => assignments.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull().default(1),
+  testId: uuid('test_id').notNull().references(() => tests.id, { onDelete: 'cascade' }),
+  skill: text('skill').notNull(),
+  partNumber: integer('part_number')
+}, t => [index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position), index('assignment_pieces_test_idx').on(t.testId)])
+
 // ---------- relations ----------
 // ---------- Billing ----------
 // What is sold: time with Premium (the whole library and every explanation) and marking credits
@@ -886,7 +901,8 @@ export const lessonExercises = pgTable('lesson_exercises', {
 /**
  * A question inside an LMS exercise. Supported types:
  * SENTENCE_BUILD | ERROR_SPOT | MCQ | SINGLE_CHOICE | SHORT_ANSWER | NOTE_COMPLETION |
- * SUMMARY_COMPLETION | SUMMARY_DRAG_DROP | TRUE_FALSE | ORDER | TRANSLATION | DICTATION | WRITTEN_RESPONSE
+ * SUMMARY_COMPLETION | SUMMARY_DRAG_DROP | TRUE_FALSE | ORDER | TRANSLATION | DICTATION | WRITTEN_RESPONSE |
+ * MATCHING | CATEGORIZE | SPEAKING
  */
 export const exerciseQuestions = pgTable('exercise_questions', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1187,7 +1203,9 @@ export const vocabAttempts = pgTable('vocab_attempts', {
   index('vocab_attempts_user_idx').on(t.userId, t.createdAt)
 ])
 
-// ---------- course speaking studio: prompts (as lesson exercises or course-wide), voice answers, AI/teacher/peer 0-9 ratings, likes & comments ----------
+// ---------- course speaking studio (REMOVED from the app) ----------
+// Its tables stay so the prompts, recordings, ratings and comments already made are not lost; nothing
+// reads or writes them now. Drop them in a migration once that data is no longer wanted.
 /** A speaking prompt added inside a lesson's SPEAKING exercise (or legacy course-wide) for enrolled students to record voice answers. */
 export const courseSpeakingQuestions = pgTable('course_speaking_questions', {
   id: uuid('id').primaryKey().defaultRandom(),

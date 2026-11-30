@@ -19,6 +19,11 @@ const useTwoColOptions = computed(() => {
   const opts = cfg.value.options ?? []
   return opts.length >= 2 && opts.length <= 6 && opts.every(o => (o.text?.length ?? 0) <= 36)
 })
+/** Choices with pictures are shown as picture cards in a grid. */
+const pictureOptions = computed(() => (cfg.value.options ?? []).some(o => o.imageRef))
+const optionsGrid = computed(() => (pictureOptions.value
+  ? ((cfg.value.options ?? []).length > 4 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4')
+  : useTwoColOptions.value ? 'sm:grid-cols-2' : ''))
 
 // ---- SENTENCE_BUILD ----
 const sbAvailable = computed(() => {
@@ -287,6 +292,19 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
       class="max-h-64 rounded-2xl object-contain border-2 border-default self-start"
     >
 
+    <!-- Optional question sound (dictation plays its own) -->
+    <div
+      v-if="question.audioRef && question.type !== 'DICTATION'"
+      class="flex items-center gap-3 rounded-2xl border-2 border-default bg-muted/40 p-3"
+      data-testid="question-sound"
+    >
+      <LmsSoundButton
+        :src="question.audioRef"
+        size="lg"
+      />
+      <span class="text-sm font-bold text-muted">{{ t('quiz.listenFirst') }}</span>
+    </div>
+
     <!-- 1. SENTENCE_BUILD (Duolingo Word Bank) -->
     <div
       v-if="question.type === 'SENTENCE_BUILD'"
@@ -376,26 +394,27 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
     <div
       v-else-if="question.type === 'MCQ'"
       class="grid gap-2.5"
-      :class="useTwoColOptions ? 'sm:grid-cols-2' : ''"
+      :class="optionsGrid"
     >
       <button
         v-for="opt in cfg.options ?? []"
         :key="opt.key"
         type="button"
         :disabled="disabled"
-        class="tile flex items-center gap-3.5 px-4 py-3.5 text-start cursor-pointer disabled:cursor-default"
+        class="tile flex gap-3.5 text-start cursor-pointer disabled:cursor-default"
+        :class="pictureOptions ? 'relative flex-col items-stretch p-2.5' : 'items-center px-4 py-3.5'"
         :data-state="mcqTileState(opt.key)"
         @click="toggleMcq(opt.key)"
       >
         <span
           class="size-8 rounded-lg grid place-items-center text-xs font-extrabold shrink-0 border-2 transition-colors"
-          :class="mcqTileState(opt.key) === 'correct'
+          :class="[pictureOptions ? 'absolute top-1.5 start-1.5 z-10' : '', mcqTileState(opt.key) === 'correct'
             ? 'bg-correct text-white border-correct'
             : mcqTileState(opt.key) === 'wrong'
               ? 'bg-wrong text-white border-wrong'
               : mcqSelected.includes(opt.key)
                 ? 'bg-primary text-white border-primary'
-                : 'border-accented bg-muted text-muted'"
+                : 'border-accented bg-muted text-muted']"
         >
           <UIcon
             v-if="mcqSelected.includes(opt.key) || mcqTileState(opt.key) === 'correct'"
@@ -404,7 +423,10 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
           />
           <template v-else>{{ opt.key }}</template>
         </span>
-        <span class="text-sm sm:text-base font-bold text-highlighted flex-1 leading-snug">{{ opt.text }}</span>
+        <LmsMediaContent
+          :media="opt"
+          :stacked="pictureOptions"
+        />
       </button>
     </div>
 
@@ -412,26 +434,27 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
     <div
       v-else-if="question.type === 'SINGLE_CHOICE'"
       class="grid gap-2.5"
-      :class="useTwoColOptions ? 'sm:grid-cols-2' : ''"
+      :class="optionsGrid"
     >
       <button
         v-for="opt in cfg.options ?? []"
         :key="opt.key"
         type="button"
         :disabled="disabled"
-        class="tile flex items-center gap-3.5 px-4 py-3.5 text-start cursor-pointer disabled:cursor-default"
+        class="tile flex gap-3.5 text-start cursor-pointer disabled:cursor-default"
+        :class="pictureOptions ? 'relative flex-col items-stretch p-2.5' : 'items-center px-4 py-3.5'"
         :data-state="singleTileState(strVal, opt.key)"
         @click="setStr(opt.key)"
       >
         <span
           class="size-8 rounded-xl grid place-items-center text-xs font-extrabold shrink-0 border-2 transition-colors"
-          :class="singleTileState(strVal, opt.key) === 'correct'
+          :class="[pictureOptions ? 'absolute top-1.5 start-1.5 z-10' : '', singleTileState(strVal, opt.key) === 'correct'
             ? 'bg-correct text-white border-correct'
             : singleTileState(strVal, opt.key) === 'wrong'
               ? 'bg-wrong text-white border-wrong'
               : strVal === opt.key
                 ? 'bg-primary text-white border-primary'
-                : 'border-accented bg-muted text-muted'"
+                : 'border-accented bg-muted text-muted']"
         >
           <UIcon
             v-if="singleTileState(strVal, opt.key) === 'correct'"
@@ -445,7 +468,10 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
           />
           <template v-else>{{ opt.key }}</template>
         </span>
-        <span class="text-sm sm:text-base font-bold text-highlighted flex-1 leading-snug">{{ opt.text }}</span>
+        <LmsMediaContent
+          :media="opt"
+          :stacked="pictureOptions"
+        />
       </button>
     </div>
 
@@ -1040,9 +1066,41 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
       </div>
     </div>
 
+    <!-- 14. MATCHING (tap to pair) -->
+    <LmsMatchingPlayer
+      v-else-if="question.type === 'MATCHING'"
+      :left="cfg.matchLeft ?? []"
+      :right="cfg.matchRight ?? []"
+      :model-value="modelValue"
+      :grade="grade"
+      :disabled="disabled"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+
+    <!-- 15. CATEGORIZE (sort into groups) -->
+    <LmsCategorizePlayer
+      v-else-if="question.type === 'CATEGORIZE'"
+      :categories="cfg.categories ?? []"
+      :items="cfg.sortItems ?? []"
+      :model-value="modelValue"
+      :grade="grade"
+      :disabled="disabled"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+
+    <!-- 16. SPEAKING (record an answer) -->
+    <LmsSpeakingPlayer
+      v-else-if="question.type === 'SPEAKING'"
+      :config="cfg"
+      :model-value="modelValue"
+      :grade="grade"
+      :disabled="disabled"
+      @update:model-value="emit('update:modelValue', $event)"
+    />
+
     <!-- Graded Feedback & Explanation -->
     <div
-      v-if="grade && !hideFeedback && question.type !== 'WRITTEN_RESPONSE'"
+      v-if="grade && !hideFeedback && question.type !== 'WRITTEN_RESPONSE' && question.type !== 'SPEAKING'"
       class="rounded-2xl border-2 p-3.5 sm:p-4 text-sm flex items-start gap-3 animate-[duo-pop_0.2s_ease-out]"
       :class="grade.isCorrect
         ? 'bg-correct/10 border-correct/40 text-emerald-900 dark:text-emerald-200'

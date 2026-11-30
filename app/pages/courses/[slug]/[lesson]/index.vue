@@ -30,7 +30,6 @@ interface LessonExerciseSummary {
   lastScore: number | null
   lastSubmittedAt: string | null
   reviewStatus: string | null
-  speakingQuestions?: any[]
 }
 
 interface LessonView {
@@ -111,8 +110,9 @@ const quizStatusBadge = (ex: LessonExerciseSummary) => {
 }
 
 const itemType = computed<CourseItemType>(() => l.value?.itemType || 'LESSON')
-const speakingExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType === 'SPEAKING'))
-const quizExercises = computed(() => (l.value?.exercises ?? []).filter(e => e.exerciseType !== 'SPEAKING'))
+/** The lesson's exercises after its lecture, and the first one still to pass (the "Continue" step). */
+const nextStep = computed(() => (l.value?.course.teaches ? null : quizExercises.value.find(e => !e.passed) ?? null))
+const quizExercises = computed(() => l.value?.exercises ?? [])
 
 const busy = ref(false)
 async function toggleDone() {
@@ -362,6 +362,66 @@ async function onItemProgressChanged() {
           />
         </header>
 
+        <!-- The lesson's steps: its lecture, then each exercise -->
+        <nav
+          v-if="quizExercises.length"
+          class="rounded-2xl border-2 border-accented bg-default p-3 sm:p-4 overflow-x-auto"
+          :aria-label="t('duo.lessonSteps')"
+          data-testid="lesson-steps"
+        >
+          <ol class="flex items-start min-w-max">
+            <li class="flex items-start">
+              <div class="flex flex-col items-center gap-1 w-24 text-center">
+                <span
+                  class="size-10 rounded-full grid place-items-center text-white shadow-[0_3px_0_0_rgba(0,0,0,0.18)]"
+                  :class="l.done ? 'bg-correct' : 'bg-primary ring-4 ring-primary/25'"
+                >
+                  <UIcon
+                    :name="l.done ? 'i-lucide-check' : 'i-lucide-book-open'"
+                    class="size-5"
+                  />
+                </span>
+                <span class="text-[11px] font-extrabold text-highlighted leading-tight">{{ t('duo.lecture') }}</span>
+              </div>
+            </li>
+            <li
+              v-for="ex in quizExercises"
+              :key="ex.id"
+              class="flex items-start"
+            >
+              <span
+                class="mt-5 h-1 w-6 sm:w-10 rounded-full shrink-0"
+                :class="ex.passed ? 'bg-xp' : 'bg-accented'"
+                aria-hidden="true"
+              />
+              <NuxtLink
+                :to="quizPath(ex.id)"
+                class="group flex flex-col items-center gap-1 w-24 text-center"
+              >
+                <span
+                  class="size-10 rounded-full grid place-items-center transition-transform group-hover:-translate-y-0.5"
+                  :class="ex.passed
+                    ? 'bg-xp text-white shadow-[0_3px_0_0_#b45309]'
+                    : nextStep?.id === ex.id
+                      ? 'bg-default text-primary ring-4 ring-inset ring-primary shadow-[0_3px_0_0_var(--ui-color-primary-700)]'
+                      : 'bg-default text-muted ring-2 ring-inset ring-accented'"
+                >
+                  <UIcon
+                    :name="ex.passed ? 'i-lucide-star' : ex.attemptsUsed ? 'i-lucide-rotate-ccw' : 'i-lucide-list-checks'"
+                    class="size-5"
+                  />
+                </span>
+                <span class="text-[11px] font-extrabold text-highlighted leading-tight line-clamp-2 group-hover:text-primary">{{ ex.title }}</span>
+                <span
+                  v-if="ex.bestScore != null"
+                  class="text-[10px] font-bold tabular-nums"
+                  :class="ex.passed ? 'text-amber-700 dark:text-xp' : 'text-muted'"
+                >{{ t('duo.best', { n: ex.bestScore }) }}</span>
+              </NuxtLink>
+            </li>
+          </ol>
+        </nav>
+
         <div
           v-if="l.videoUrl"
           class="rounded-2xl overflow-hidden border-2 border-accented"
@@ -392,25 +452,7 @@ async function onItemProgressChanged() {
           v-html="l.body"
         />
 
-        <!-- Embedded WordPress-style Speaking Widgets appended directly to the lesson -->
-        <template v-if="speakingExercises.length">
-          <USeparator />
-
-          <div class="flex flex-col gap-5">
-            <CourseSpeakingWidget
-              v-for="ex in speakingExercises"
-              :key="ex.id"
-              :course-id="l.course.id"
-              :course-slug="l.course.slug"
-              :lesson-id="l.id"
-              :exercise="ex"
-              :teaches="l.course.teaches"
-              @changed="refresh"
-            />
-          </div>
-        </template>
-
-        <!-- Legacy Quizzes attached to older lessons -->
+        <!-- The lesson's quizzes -->
         <template v-if="quizExercises.length">
           <USeparator />
 
@@ -649,6 +691,15 @@ async function onItemProgressChanged() {
             variant="ghost"
             size="md"
             class="font-bold"
+          />
+          <UButton
+            v-if="itemType === 'LESSON' && nextStep"
+            :to="quizPath(nextStep.id)"
+            :label="t('duo.continueTo', { title: nextStep.title })"
+            trailing-icon="i-lucide-arrow-right"
+            size="md"
+            class="duo-press font-extrabold"
+            data-testid="continue-step"
           />
           <UButton
             v-if="l.next"

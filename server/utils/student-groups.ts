@@ -9,13 +9,13 @@ import { assignments, classGroups, classMembers, liveLessons, users, vocabDeckGr
 
 const nameOf = (u: { name: string | null, telegramUsername: string | null, email?: string | null }) => u.name || (u.telegramUsername ? `@${u.telegramUsername}` : u.email) || 'Student'
 
-/** The work a group set me, newest first, each with my hand-in (attempt, score or band) if any. */
+/** The work a group set me, newest first: its pieces with my hand-in of each, and my hand-in of all of it (if done). */
 async function myWork(groupId: string, userId: string, limit = 100) {
   const list = await useDb().select().from(assignments).where(eq(assignments.groupId, groupId)).orderBy(desc(assignments.createdAt)).limit(limit)
+  const pieces = await piecesOf(list)
   return Promise.all(list.map(async (a) => {
-    const v = await assignmentView(a, [userId])
-    const mine = (await assignmentHandIns(a, [userId])).get(userId) ?? null
-    return { id: v.id, skill: v.skill, partNumber: v.partNumber, note: v.note, dueAt: v.dueAt, createdAt: v.createdAt, test: v.test, to: v.to, exam: v.exam, mine }
+    const v = await assignmentView(a, [userId], pieces)
+    return { id: v.id, skill: v.skill, partNumber: v.partNumber, note: v.note, dueAt: v.dueAt, createdAt: v.createdAt, test: v.test, to: v.to, exam: v.exam, pieces: v.pieces, mine: v.mine ?? null }
   }))
 }
 

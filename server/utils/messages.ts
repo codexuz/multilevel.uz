@@ -201,6 +201,12 @@ export const MSG = {
     const s = `${skillName(l, skill)}${part ? ` (${partName(l, skill, part)})` : ''}`
     return ({ en: `${s} of ${escapeHtml(test)}`, uz: `${escapeHtml(test)}: ${s}`, ru: `${escapeHtml(test)}: ${s}` })[l]
   },
+  /** Several pieces of work: up to three named, then how many more. */
+  workList: (l: Locale, pieces: { skill: string, partNumber: number | null, test: { title: string } | null }[]) => {
+    const named = pieces.slice(0, 3).map(p => MSG.workWhat(l, p.skill, p.partNumber, p.test?.title ?? ''))
+    const more = pieces.length - named.length
+    return named.join('; ') + (more > 0 ? ({ en: ` and ${more} more`, uz: ` va yana ${more} ta`, ru: ` и ещё ${more}` })[l] : '')
+  },
   start: { en: 'Start', uz: 'Boshlash', ru: 'Начать' },
   /** Class work due within a day that the student has not handed in. */
   workDue: (l: Locale, group: string, what: string, due: Date) => ({
@@ -212,12 +218,12 @@ ${escapeHtml(group)} guruhidan. ${dayText(l, due, true)} gacha topshiring.`,
 От группы ${escapeHtml(group)}. Сдайте до ${dayText(l, due, true)}.`
   })[l],
   /** A teacher marked a written response in a course quiz. */
-  writtenMarked: (l: Locale, quiz: string, score: number) => ({
-    en: `✅ <b>Your teacher marked your written answer</b>
+  writtenMarked: (l: Locale, quiz: string, score: number, spoken = false) => ({
+    en: `✅ <b>Your teacher marked your ${spoken ? 'spoken' : 'written'} answer</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. See the comments.`,
-    uz: `✅ <b>O‘qituvchingiz yozma javobingizni baholadi</b>
+    uz: `✅ <b>O‘qituvchingiz ${spoken ? 'ovozli' : 'yozma'} javobingizni baholadi</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. Izohlarni ko‘ring.`,
-    ru: `✅ <b>Учитель оценил ваш письменный ответ</b>
+    ru: `✅ <b>Учитель оценил ваш ${spoken ? 'устный' : 'письменный'} ответ</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. Посмотрите комментарии.`
   })[l],
   /** An online class (Google Meet) was set for a class or a course the student is in. */

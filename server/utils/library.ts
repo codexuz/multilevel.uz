@@ -30,9 +30,13 @@ const notFound = (message: string) => createError({ statusCode: 404, message })
 const examFrom = (value: unknown): Exam => (isExam(value) ? value : 'MULTILEVEL')
 /** A filter on an item's exam, when one is asked for. */
 const examFilter = (column: any, value: unknown) => (isExam(value) ? eq(column, value) : undefined)
-/** Ownership scope: teachers strictly see only their own rows; admins can filter platform vs teachers. */
-const ownerFilter = (column: any, teacherId?: string | null, ownerMode?: unknown) => {
+/**
+ * Ownership scope: teachers strictly see only their own rows; admins can filter platform vs teachers,
+ * or one teacher's (?teacher=<id>).
+ */
+const ownerFilter = (column: any, teacherId?: string | null, ownerMode?: unknown, oneTeacher?: unknown) => {
   if (teacherId) return eq(column, teacherId)
+  if (typeof oneTeacher === 'string' && /^[0-9a-f-]{36}$/i.test(oneTeacher)) return eq(column, oneTeacher)
   if (ownerMode === 'platform') return isNull(column)
   if (ownerMode === 'teachers') return isNotNull(column)
   return undefined
@@ -72,7 +76,7 @@ export async function listParts(query: Body, opts: { teacherId?: string | null }
   const db = useDb()
   const { page, limit, offset } = paging(query)
   const where = and(
-    ownerFilter(parts.teacherId, opts.teacherId, query.owner),
+    ownerFilter(parts.teacherId, opts.teacherId, query.owner, query.teacher),
     examFilter(parts.exam, query.exam),
     query.skill ? eq(parts.skill, String(query.skill)) : undefined,
     query.partNumber ? eq(parts.partNumber, Number(query.partNumber)) : undefined,
@@ -309,7 +313,7 @@ export async function listWritingTasks(query: Body, opts: { teacherId?: string |
   const { page, limit, offset } = paging(query)
   const search = query.search?.trim()
   const where = and(
-    ownerFilter(writingTasks.teacherId, opts.teacherId, query.owner),
+    ownerFilter(writingTasks.teacherId, opts.teacherId, query.owner, query.teacher),
     examFilter(writingTasks.exam, query.exam),
     query.taskNumber ? eq(writingTasks.taskNumber, Number(query.taskNumber)) : undefined,
     search ? or(ilike(writingTasks.title, `%${search}%`), ilike(writingTasks.prompt, `%${search}%`)) : undefined,
@@ -388,7 +392,7 @@ export async function listSpeakingParts(query: Body, opts: { teacherId?: string 
   const { page, limit, offset } = paging(query)
   const search = query.search?.trim()
   const where = and(
-    ownerFilter(speakingParts.teacherId, opts.teacherId, query.owner),
+    ownerFilter(speakingParts.teacherId, opts.teacherId, query.owner, query.teacher),
     examFilter(speakingParts.exam, query.exam),
     query.partNumber ? eq(speakingParts.partNumber, Number(query.partNumber)) : undefined,
     search ? or(ilike(speakingParts.title, `%${search}%`), ilike(speakingParts.cueCard, `%${search}%`)) : undefined,
@@ -567,7 +571,7 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
       : opts.includeOwnTeacherId
         ? or(eq(tests.visibility, 'PUBLIC'), eq(tests.teacherId, opts.includeOwnTeacherId))
         : eq(tests.visibility, 'PUBLIC')
-    : ownerFilter(tests.teacherId, opts.teacherId, query.owner)
+    : ownerFilter(tests.teacherId, opts.teacherId, query.owner, query.teacher)
   const others = and(
     opts.publishedOnly ? eq(tests.status, 'PUBLISHED') : query.status ? eq(tests.status, String(query.status)) : ne(tests.status, 'ARCHIVED'),
     visibilityCond,

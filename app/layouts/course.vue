@@ -24,7 +24,6 @@ interface Outline {
   id: string
   slug: string
   title: string
-  speakingCount?: number
   access: { teaches: boolean, learn: boolean }
   modules: { id: string, title: string, lessons: OutlineLesson[] }[]
   lessons: OutlineLesson[]

@@ -28,7 +28,6 @@ const emit = defineEmits<{
   'edit-lesson': [lesson: EditableLesson]
   'edit-assignment': [assignment: EditableLesson, tab?: 'settings' | 'submissions']
   'edit-topic': [topic: Topic]
-  'add-speaking': [lesson: EditableLesson]
   'open-exercise': [exercise: Exercise]
 }>()
 const { t } = useI18n()
@@ -286,9 +285,6 @@ function lessonMenu(g: Group, l: EditableLesson, index: number): DropdownMenuIte
       },
       ...(kind === 'ASSIGNMENT'
         ? [{ label: t('assignment.gradeSubmissions'), icon: 'i-lucide-inbox', onSelect: () => emit('edit-assignment', l, 'submissions') }]
-        : []),
-      ...(kind === 'LESSON'
-        ? [{ label: t('speakingStudio.addWidget'), icon: 'i-lucide-mic', onSelect: () => emit('add-speaking', l) }]
         : []),
       { label: t('builder.moveUp'), icon: 'i-lucide-arrow-up', disabled: index === 0, onSelect: () => moveLesson(l.id, g.id, index - 1) },
       { label: t('builder.moveDown'), icon: 'i-lucide-arrow-down', disabled: index === g.lessons.length - 1, onSelect: () => moveLesson(l.id, g.id, index + 2) },
@@ -582,16 +578,6 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
                 variant="soft"
                 @click="emit('edit-assignment', lessonById.get(id)!, 'submissions')"
               />
-              <UButton
-                v-if="itemTypeOf(lessonById.get(id)!) === 'LESSON'"
-                :label="t('speakingStudio.widgetShort')"
-                icon="i-lucide-mic"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                class="hidden md:inline-flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                @click="emit('add-speaking', lessonById.get(id)!)"
-              />
               <UDropdownMenu
                 :items="lessonMenu(g, lessonById.get(id)!, li)"
                 :content="{ align: 'end' }"
@@ -641,7 +627,7 @@ const topicNumber = (g: Group) => props.topics.findIndex(m => m.id === g.id) + 1
                   />
                 </span>
                 <UIcon
-                  :name="x.exerciseType === 'SPEAKING' ? 'i-lucide-mic' : 'i-lucide-list-checks'"
+                  name="i-lucide-list-checks"
                   class="size-4 text-primary shrink-0"
                 />
                 <button

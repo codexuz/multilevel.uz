@@ -1,5 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm'
-import { courseAssignmentSubmissions, courseSpeakingQuestions, courseSpeakingRecordings, exerciseAttempts, lessonExercises, lessonProgress } from '../../../database/schema'
+import { and, eq, inArray, ne } from 'drizzle-orm'
+import { courseAssignmentSubmissions, exerciseAttempts, lessonExercises, lessonProgress } from '../../../database/schema'
 
 // Marks a curriculum item done (verifies enrollment, content drip unlock, and required exercises/assignments passed).
 export default defineEventHandler(async (event) => {
@@ -29,23 +29,13 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const required = await db.select({ id: lessonExercises.id, exerciseType: lessonExercises.exerciseType }).from(lessonExercises)
-    .where(and(eq(lessonExercises.lessonId, lesson.id), eq(lessonExercises.requiredForCompletion, true)))
+  // Every required exercise passed (the removed speaking studio's prompt sets no longer count).
+  const required = await db.select({ id: lessonExercises.id }).from(lessonExercises)
+    .where(and(eq(lessonExercises.lessonId, lesson.id), eq(lessonExercises.requiredForCompletion, true), ne(lessonExercises.exerciseType, 'SPEAKING')))
   if (required.length) {
-    const reqRegular = required.filter(r => r.exerciseType !== 'SPEAKING').map(r => r.id)
-    const reqSpeaking = required.filter(r => r.exerciseType === 'SPEAKING').map(r => r.id)
-    const [passedRegular, passedSpeaking] = await Promise.all([
-      reqRegular.length
-        ? db.selectDistinct({ exerciseId: exerciseAttempts.exerciseId }).from(exerciseAttempts)
-            .where(and(eq(exerciseAttempts.userId, user.id), eq(exerciseAttempts.passed, true), inArray(exerciseAttempts.exerciseId, reqRegular)))
-        : Promise.resolve([]),
-      reqSpeaking.length
-        ? db.selectDistinct({ exerciseId: courseSpeakingQuestions.exerciseId }).from(courseSpeakingRecordings)
-            .innerJoin(courseSpeakingQuestions, eq(courseSpeakingQuestions.id, courseSpeakingRecordings.questionId))
-            .where(and(eq(courseSpeakingRecordings.userId, user.id), inArray(courseSpeakingQuestions.exerciseId, reqSpeaking)))
-        : Promise.resolve([])
-    ])
-    if (passedRegular.length < reqRegular.length || passedSpeaking.length < reqSpeaking.length) {
+    const passed = await db.selectDistinct({ exerciseId: exerciseAttempts.exerciseId }).from(exerciseAttempts)
+      .where(and(eq(exerciseAttempts.userId, user.id), eq(exerciseAttempts.passed, true), inArray(exerciseAttempts.exerciseId, required.map(r => r.id))))
+    if (passed.length < required.length) {
       throw createError({ statusCode: 400, message: 'Pass all required quizzes in this item before marking it complete' })
     }
   }

@@ -1,8 +1,7 @@
 import type { H3Event } from 'h3'
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import {
   courseLessons,
-  courseSpeakingQuestions,
   courses,
   exerciseAttempts,
   exerciseQuestions,
@@ -61,7 +60,7 @@ export function exerciseValues(body: Record<string, unknown>, partial: boolean) 
   if (body.instructions !== undefined) out.instructions = text(body.instructions, 2000) || null
   if (body.exerciseType !== undefined) {
     const et = String(body.exerciseType).toUpperCase()
-    if (!['PRACTICE', 'QUIZ', 'HOMEWORK', 'SPEAKING'].includes(et)) throw createError({ statusCode: 400, message: 'Invalid exercise type' })
+    if (!['PRACTICE', 'QUIZ', 'HOMEWORK'].includes(et)) throw createError({ statusCode: 400, message: 'Invalid exercise type' })
     out.exerciseType = et
   }
   if (body.passingScore !== undefined) {
@@ -144,9 +143,6 @@ export async function moveExercise(exercise: Exercise, courseId: string, toLesso
     const into = (await order(target.id)).filter(id => id !== exercise.id)
     into.splice(Math.max(0, Math.min(Math.round(index) || 0, into.length)), 0, exercise.id)
     await tx.update(lessonExercises).set({ lessonId: target.id, updatedAt: new Date() }).where(eq(lessonExercises.id, exercise.id))
-    if (exercise.lessonId !== target.id) {
-      await tx.update(courseSpeakingQuestions).set({ lessonId: target.id, updatedAt: new Date() }).where(eq(courseSpeakingQuestions.exerciseId, exercise.id))
-    }
     for (const [i, id] of into.entries()) await tx.update(lessonExercises).set({ position: i + 1 }).where(eq(lessonExercises.id, id))
     if (exercise.lessonId !== target.id) {
       for (const [i, id] of (await order(exercise.lessonId)).entries()) await tx.update(lessonExercises).set({ position: i + 1 }).where(eq(lessonExercises.id, id))
@@ -372,8 +368,11 @@ export async function submitExercise(viewer: Viewer, exercise: Exercise, body: R
   let totalPoints = 0
 
   for (const q of qRows) results[q.id] = gradeLmsQuestion(q, submittedMap[q.id])
-  // Written responses: marked by the AI now (the teacher may look again).
-  const reviewStatus = await markWrittenResponses(qRows, submittedMap, results, viewer.id)
+  // Written and spoken answers: marked by the AI now (the teacher may look again, or marks what the AI could not).
+  const reviewStatus = combineReview(...await Promise.all([
+    markWrittenResponses(qRows, submittedMap, results, viewer.id),
+    markSpokenResponses(qRows, submittedMap, results, viewer.id)
+  ]))
   for (const g of Object.values(results)) {
     earnedPoints += g.earned
     totalPoints += g.max
@@ -405,7 +404,7 @@ export async function submitExercise(viewer: Viewer, exercise: Exercise, body: R
       autoCompletedLesson = true
     } else {
       const requiredExercises = await db.select({ id: lessonExercises.id }).from(lessonExercises)
-        .where(and(eq(lessonExercises.lessonId, lesson.id), eq(lessonExercises.requiredForCompletion, true)))
+        .where(and(eq(lessonExercises.lessonId, lesson.id), eq(lessonExercises.requiredForCompletion, true), ne(lessonExercises.exerciseType, 'SPEAKING')))
       if (requiredExercises.length > 0) {
         const passedRows = await db.selectDistinct({ exerciseId: exerciseAttempts.exerciseId }).from(exerciseAttempts)
           .where(and(
