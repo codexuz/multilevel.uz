@@ -23,10 +23,14 @@ interface LessonRow {
   quizQuestionCount?: number
   assignmentConfig?: AssignmentConfig | null
   has: { text: boolean, video: boolean, audio?: boolean, task: boolean, files: boolean, live: boolean, exercises: boolean }
+  /** A lesson's exercises, in order, with the learner's best score. */
+  steps?: ExerciseStep[]
+  quizBest?: number | null
   done: boolean
   taskDone: boolean
   drip: DripState
 }
+interface ExerciseStep { id: string, title: string, exerciseType: string, questionCount: number, best: number | null, passed: boolean }
 interface ModuleView {
   id: string
   position: number
@@ -107,11 +111,11 @@ const showAbout = ref(false)
 
 /** Vibrant Duolingo unit banner themes cycling per module. */
 const UNIT_THEMES = [
-  { banner: 'bg-emerald-600 border-emerald-700', node: 'bg-emerald-500 shadow-[0_6px_0_0_#15803d] text-white', ring: 'ring-emerald-400/45', accent: 'text-emerald-600 dark:text-emerald-400' },
-  { banner: 'bg-indigo-600 border-indigo-700', node: 'bg-indigo-500 shadow-[0_6px_0_0_#4338ca] text-white', ring: 'ring-indigo-400/45', accent: 'text-indigo-600 dark:text-indigo-400' },
-  { banner: 'bg-sky-600 border-sky-700', node: 'bg-sky-500 shadow-[0_6px_0_0_#0369a1] text-white', ring: 'ring-sky-400/45', accent: 'text-sky-600 dark:text-sky-400' },
-  { banner: 'bg-amber-500 border-amber-600', node: 'bg-amber-500 shadow-[0_6px_0_0_#b45309] text-white', ring: 'ring-amber-400/45', accent: 'text-amber-600 dark:text-amber-400' },
-  { banner: 'bg-rose-600 border-rose-700', node: 'bg-rose-500 shadow-[0_6px_0_0_#be123c] text-white', ring: 'ring-rose-400/45', accent: 'text-rose-600 dark:text-rose-400' }
+  { banner: 'bg-emerald-600 border-emerald-700', node: 'bg-emerald-500 shadow-[0_6px_0_0_#15803d] text-white', step: 'bg-default ring-4 ring-inset ring-emerald-500 shadow-[0_4px_0_0_#15803d] text-emerald-600', ring: 'ring-emerald-400/45', accent: 'text-emerald-600 dark:text-emerald-400' },
+  { banner: 'bg-indigo-600 border-indigo-700', node: 'bg-indigo-500 shadow-[0_6px_0_0_#4338ca] text-white', step: 'bg-default ring-4 ring-inset ring-indigo-500 shadow-[0_4px_0_0_#4338ca] text-indigo-600', ring: 'ring-indigo-400/45', accent: 'text-indigo-600 dark:text-indigo-400' },
+  { banner: 'bg-sky-600 border-sky-700', node: 'bg-sky-500 shadow-[0_6px_0_0_#0369a1] text-white', step: 'bg-default ring-4 ring-inset ring-sky-500 shadow-[0_4px_0_0_#0369a1] text-sky-600', ring: 'ring-sky-400/45', accent: 'text-sky-600 dark:text-sky-400' },
+  { banner: 'bg-amber-500 border-amber-600', node: 'bg-amber-500 shadow-[0_6px_0_0_#b45309] text-white', step: 'bg-default ring-4 ring-inset ring-amber-500 shadow-[0_4px_0_0_#b45309] text-amber-600', ring: 'ring-amber-400/45', accent: 'text-amber-600 dark:text-amber-400' },
+  { banner: 'bg-rose-600 border-rose-700', node: 'bg-rose-500 shadow-[0_6px_0_0_#be123c] text-white', step: 'bg-default ring-4 ring-inset ring-rose-500 shadow-[0_4px_0_0_#be123c] text-rose-600', ring: 'ring-rose-400/45', accent: 'text-rose-600 dark:text-rose-400' }
 ] as const
 
 const themeFor = (idx: number) => UNIT_THEMES[idx % UNIT_THEMES.length]!
@@ -119,6 +123,36 @@ const themeFor = (idx: number) => UNIT_THEMES[idx % UNIT_THEMES.length]!
 /** Gentle winding S-curve offsets along the learning path. */
 const PATH_OFFSETS = ['0px', '42px', '64px', '32px', '-24px', '-56px', '-36px', '12px'] as const
 const pathOffset = (idx: number) => PATH_OFFSETS[idx % PATH_OFFSETS.length]!
+
+/**
+ * The path of a unit, stone by stone: each lesson (its lecture), then its exercises as smaller stones,
+ * so the way reads unit → lesson → exercises. A quiz or assignment item is one stone.
+ */
+type PathStone = { kind: 'item', l: LessonRow } | { kind: 'step', l: LessonRow, st: ExerciseStep, last: boolean }
+function stonesOf(mod: ModuleView): PathStone[] {
+  return mod.lessons.flatMap((l): PathStone[] => [
+    { kind: 'item', l },
+    ...(l.itemType === 'LESSON' ? (l.steps ?? []) : []).map((st, i, all) => ({ kind: 'step' as const, l, st, last: i === all.length - 1 }))
+  ])
+}
+/** Stones done in a unit (lessons done, exercises passed) out of all of them. */
+function unitProgress(mod: ModuleView) {
+  const stones = stonesOf(mod)
+  const done = stones.filter(x => (x.kind === 'item' ? x.l.done : x.st.passed)).length
+  return { done, total: stones.length, pct: stones.length ? Math.round((done / stones.length) * 100) : 0 }
+}
+const stepPath = (l: LessonRow, st: ExerciseStep) => `/courses/${c.value!.slug}/${l.id}/quizzes/${st.id}`
+function stepIcon(l: LessonRow, st: ExerciseStep) {
+  if (st.passed) return 'i-lucide-star'
+  if (isLocked(l)) return 'i-lucide-lock'
+  if (st.exerciseType === 'SPEAKING') return 'i-lucide-mic'
+  return st.exerciseType === 'QUIZ' ? 'i-lucide-list-checks' : 'i-lucide-dumbbell'
+}
+function stepSurface(l: LessonRow, st: ExerciseStep, modIdx: number) {
+  if (st.passed) return 'bg-xp shadow-[0_4px_0_0_#b45309] text-white'
+  if (isLocked(l)) return 'bg-accented shadow-[0_4px_0_0_var(--ui-border-accented)] text-dimmed'
+  return themeFor(modIdx).step
+}
 
 const isLocked = (l: LessonRow) => !c.value!.access.learn || (l.drip.locked && !c.value!.access.teaches)
 const isCurrentNode = (l: LessonRow) => c.value!.access.learn && !c.value!.access.teaches && nextLesson.value?.id === l.id && !l.done
@@ -446,78 +480,142 @@ function lockLabel(drip: DripState): string {
                       name="i-lucide-star"
                       class="size-3.5"
                     />
-                    <template v-if="c!.access.learn">{{ mod.lessons.filter(l => l.done).length }}/{{ mod.lessons.length }}</template>
+                    <template v-if="c!.access.learn">{{ unitProgress(mod).done }}/{{ unitProgress(mod).total }}</template>
                     <template v-else>{{ t('builder.itemsCount', { n: mod.lessons.length }) }}</template>
                   </span>
+                  <div
+                    v-if="c!.access.learn && unitProgress(mod).total"
+                    class="basis-full h-2 rounded-full bg-black/15 overflow-hidden"
+                    role="progressbar"
+                    :aria-valuenow="unitProgress(mod).pct"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div
+                      class="h-full rounded-full bg-white/85 transition-[width] duration-500"
+                      :style="{ width: `${unitProgress(mod).pct}%` }"
+                    />
+                  </div>
                 </div>
 
                 <!-- Winding Stepping-Stone Nodes -->
-                <ol class="flex flex-col items-center gap-7 py-2">
+                <p
+                  v-if="!mod.lessons.length"
+                  class="text-center text-sm font-bold text-muted py-2"
+                >
+                  {{ t('duo.unitSoon') }}
+                </p>
+                <ol
+                  v-else
+                  class="flex flex-col items-center gap-6 py-2"
+                >
                   <li
-                    v-for="(l, lIdx) in mod.lessons"
-                    :key="l.id"
+                    v-for="(stone, sIdx) in stonesOf(mod)"
+                    :key="stone.kind === 'item' ? stone.l.id : stone.st.id"
                     class="relative flex flex-col items-center w-full max-w-md"
                   >
+                    <!-- An exercise of the lesson above: a smaller stone -->
                     <div
-                      class="flex flex-col items-center gap-2.5 transition-transform"
-                      :style="{ transform: `translateX(${pathOffset(lIdx)})` }"
+                      v-if="stone.kind === 'step'"
+                      class="flex flex-col items-center gap-1.5 transition-transform"
+                      :style="{ transform: `translateX(${pathOffset(sIdx)})` }"
+                      data-testid="path-step"
                     >
-                      <!-- Floating START bubble on the active next node -->
-                      <span
-                        v-if="isCurrentNode(l)"
-                        class="relative rounded-xl border-2 border-accented bg-default px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide shadow-sm animate-[duo-float_1.8s_ease-in-out_infinite]"
-                        :class="themeFor(mIdx).accent"
-                      >
-                        {{ done > 0 ? t('duo.continueBubble') : t('duo.startBubble') }}
-                        <span class="absolute left-1/2 -bottom-1.5 -translate-x-1/2 size-2.5 rotate-45 bg-default border-r-2 border-b-2 border-accented" />
-                      </span>
-
-                      <!-- 3D Circular Stepping-Stone Button -->
                       <component
-                        :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
-                        :to="c!.access.learn ? lessonPath(l) : undefined"
-                        :type="c!.access.learn ? undefined : 'button'"
-                        class="duo-node size-17 sm:size-19 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-                        :class="[nodeSurfaceClass(l, mIdx), isCurrentNode(l) ? `ring-8 ${themeFor(mIdx).ring}` : '']"
-                        data-testid="lesson-row"
-                        @click="c!.access.learn ? undefined : openLesson(l)"
+                        :is="c!.access.learn && !isLocked(stone.l) ? resolveComponent('NuxtLink') : 'button'"
+                        :to="c!.access.learn && !isLocked(stone.l) ? stepPath(stone.l, stone.st) : undefined"
+                        :type="c!.access.learn && !isLocked(stone.l) ? undefined : 'button'"
+                        class="duo-node size-13 sm:size-14 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                        :class="stepSurface(stone.l, stone.st, mIdx)"
+                        :aria-label="stone.st.title"
+                        @click="c!.access.learn ? undefined : openLesson(stone.l)"
                       >
                         <UIcon
-                          :name="nodeIcon(l)"
-                          class="size-7 sm:size-8"
+                          :name="stepIcon(stone.l, stone.st)"
+                          class="size-6"
                         />
                       </component>
-
-                      <!-- Crisp Node Title & Type Pill -->
-                      <component
-                        :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
-                        :to="c!.access.learn ? lessonPath(l) : undefined"
-                        :type="c!.access.learn ? undefined : 'button'"
-                        class="text-center max-w-56 sm:max-w-64 group cursor-pointer"
-                        @click="c!.access.learn ? undefined : openLesson(l)"
+                      <p
+                        class="text-xs font-extrabold leading-snug line-clamp-2 text-center max-w-48"
+                        :class="isLocked(stone.l) ? 'text-muted' : 'text-highlighted'"
                       >
-                        <p
-                          class="text-sm font-extrabold leading-snug line-clamp-2 group-hover:text-primary transition-colors"
-                          :class="isLocked(l) ? 'text-muted' : 'text-highlighted'"
+                        {{ stone.st.title }}
+                      </p>
+                      <p class="flex items-center gap-1.5 text-[11px] font-bold text-muted -mt-1">
+                        <span v-if="stone.st.questionCount">{{ t('quiz.questionsCount', { n: stone.st.questionCount }) }}</span>
+                        <span
+                          v-if="stone.st.best != null"
+                          class="rounded-md px-1.5 py-0.5 tabular-nums"
+                          :class="stone.st.passed ? 'bg-xp/18 text-amber-700 dark:text-xp' : 'bg-elevated text-toned'"
+                        >{{ t('duo.best', { n: stone.st.best }) }}</span>
+                      </p>
+                    </div>
+                    <div
+                      v-else
+                      class="flex flex-col items-center gap-2.5 transition-transform"
+                      :style="{ transform: `translateX(${pathOffset(sIdx)})` }"
+                    >
+                      <template
+                        v-for="l in [stone.l]"
+                        :key="l.id"
+                      >
+                        <!-- Floating START bubble on the active next node -->
+                        <span
+                          v-if="isCurrentNode(l)"
+                          class="relative rounded-xl border-2 border-accented bg-default px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide shadow-sm animate-[duo-float_1.8s_ease-in-out_infinite]"
+                          :class="themeFor(mIdx).accent"
                         >
-                          {{ l.title }}
-                        </p>
-                        <p class="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-muted">
-                          <span
-                            class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5"
-                            :class="l.itemType === 'QUIZ' ? 'bg-primary/12 text-primary' : l.itemType === 'ASSIGNMENT' ? 'bg-xp/18 text-amber-700 dark:text-xp' : 'bg-elevated text-toned'"
+                          {{ done > 0 ? t('duo.continueBubble') : t('duo.startBubble') }}
+                          <span class="absolute left-1/2 -bottom-1.5 -translate-x-1/2 size-2.5 rotate-45 bg-default border-r-2 border-b-2 border-accented" />
+                        </span>
+
+                        <!-- 3D Circular Stepping-Stone Button -->
+                        <component
+                          :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
+                          :to="c!.access.learn ? lessonPath(l) : undefined"
+                          :type="c!.access.learn ? undefined : 'button'"
+                          class="duo-node size-17 sm:size-19 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                          :class="[nodeSurfaceClass(l, mIdx), isCurrentNode(l) ? `ring-8 ${themeFor(mIdx).ring}` : '']"
+                          data-testid="lesson-row"
+                          @click="c!.access.learn ? undefined : openLesson(l)"
+                        >
+                          <UIcon
+                            :name="nodeIcon(l)"
+                            class="size-7 sm:size-8"
+                          />
+                        </component>
+
+                        <!-- Crisp Node Title & Type Pill -->
+                        <component
+                          :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
+                          :to="c!.access.learn ? lessonPath(l) : undefined"
+                          :type="c!.access.learn ? undefined : 'button'"
+                          class="text-center max-w-56 sm:max-w-64 group cursor-pointer"
+                          @click="c!.access.learn ? undefined : openLesson(l)"
+                        >
+                          <p
+                            class="text-sm font-extrabold leading-snug line-clamp-2 group-hover:text-primary transition-colors"
+                            :class="isLocked(l) ? 'text-muted' : 'text-highlighted'"
                           >
-                            {{ l.itemType === 'QUIZ' ? t('builder.quiz') : l.itemType === 'ASSIGNMENT' ? t('assignment.label') : t('duo.lecture') }}
-                          </span>
-                          <span v-if="l.itemType === 'QUIZ' && l.quizQuestionCount">{{ t('quiz.questionsCount', { n: l.quizQuestionCount }) }}</span>
-                          <span v-else-if="l.itemType === 'ASSIGNMENT' && l.assignmentConfig?.totalPoints">{{ t('assignment.pointsBadge', { n: l.assignmentConfig.totalPoints }) }}</span>
-                          <span v-else-if="l.durationMinutes">{{ duration(l.durationMinutes) }}</span>
-                          <span
-                            v-if="l.drip.locked && c!.access.learn && !c!.access.teaches"
-                            class="text-warning"
-                          >{{ lockLabel(l.drip) }}</span>
-                        </p>
-                      </component>
+                            {{ l.title }}
+                          </p>
+                          <p class="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-muted">
+                            <span
+                              class="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5"
+                              :class="l.itemType === 'QUIZ' ? 'bg-primary/12 text-primary' : l.itemType === 'ASSIGNMENT' ? 'bg-xp/18 text-amber-700 dark:text-xp' : 'bg-elevated text-toned'"
+                            >
+                              {{ l.itemType === 'QUIZ' ? t('builder.quiz') : l.itemType === 'ASSIGNMENT' ? t('assignment.label') : t('duo.lecture') }}
+                            </span>
+                            <span v-if="l.itemType === 'QUIZ' && l.quizQuestionCount">{{ t('quiz.questionsCount', { n: l.quizQuestionCount }) }}</span>
+                            <span v-else-if="l.itemType === 'ASSIGNMENT' && l.assignmentConfig?.totalPoints">{{ t('assignment.pointsBadge', { n: l.assignmentConfig.totalPoints }) }}</span>
+                            <span v-else-if="l.durationMinutes">{{ duration(l.durationMinutes) }}</span>
+                            <span
+                              v-if="l.drip.locked && c!.access.learn && !c!.access.teaches"
+                              class="text-warning"
+                            >{{ lockLabel(l.drip) }}</span>
+                          </p>
+                        </component>
+                      </template>
                     </div>
                   </li>
                 </ol>

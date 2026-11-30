@@ -3154,7 +3154,11 @@
     "listView": "List",
     "pathView": "Path",
     "startBubble": "Start",
-    "streakLabel": "Day streak"
+    "streakLabel": "Day streak",
+    "best": "Best {n}%",
+    "unitSoon": "Lessons are coming soon.",
+    "lessonSteps": "Lesson steps",
+    "continueTo": "Continue: {title}"
   },
   "examReport": {
     "button": "Report test error",

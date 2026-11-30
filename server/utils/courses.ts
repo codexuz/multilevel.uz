@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { H3Event } from 'h3'
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, max, sql } from 'drizzle-orm'
 import {
   attempts,
   classGroups,
@@ -523,6 +523,7 @@ export async function courseView(viewer: Viewer, course: Course) {
       ? db.select({
           id: lessonExercises.id,
           lessonId: lessonExercises.lessonId,
+          title: lessonExercises.title,
           exerciseType: lessonExercises.exerciseType,
           passingScore: lessonExercises.passingScore,
           timeLimitSeconds: lessonExercises.timeLimitSeconds,
@@ -538,6 +539,12 @@ export async function courseView(viewer: Viewer, course: Course) {
     ? await db.select({ exerciseId: exerciseQuestions.exerciseId, n: count() }).from(exerciseQuestions).where(inArray(exerciseQuestions.exerciseId, exIds)).groupBy(exerciseQuestions.exerciseId)
     : []
   const qCountMap = new Map(qCounts.map(q => [q.exerciseId, Number(q.n)]))
+  // The viewer's best score on each exercise, and whether they passed it: the path's exercise steps.
+  const bestRows = viewer && access.learn && exIds.length
+    ? await db.select({ exerciseId: exerciseAttempts.exerciseId, best: max(exerciseAttempts.score), passed: sql<boolean>`bool_or(${exerciseAttempts.passed})` })
+        .from(exerciseAttempts).where(and(eq(exerciseAttempts.userId, viewer.id), inArray(exerciseAttempts.exerciseId, exIds))).groupBy(exerciseAttempts.exerciseId)
+    : []
+  const bestMap = new Map(bestRows.map(r => [r.exerciseId, r]))
 
   const doneIds = new Set(doneRows.map(r => r.id))
   const exByLesson = new Map<string, typeof exRows>()
@@ -563,6 +570,18 @@ export async function courseView(viewer: Viewer, course: Course) {
       quizQuestionCount,
       assignmentConfig: itemType === 'ASSIGNMENT' ? configOfAssignment(l) : null,
       has: what(l, exerciseCount),
+      /** A lesson's exercises in order (a quiz item's own quiz is the item itself). */
+      steps: itemType === 'QUIZ'
+        ? []
+        : list.map(e => ({
+            id: e.id,
+            title: e.title,
+            exerciseType: e.exerciseType,
+            questionCount: e.maxQuestions ? Math.min(e.maxQuestions, qCountMap.get(e.id) ?? 0) : (qCountMap.get(e.id) ?? 0),
+            best: bestMap.get(e.id)?.best ?? null,
+            passed: !!bestMap.get(e.id)?.passed
+          })),
+      quizBest: primary ? (bestMap.get(primary.id)?.best ?? null) : null,
       done: doneIds.has(l.id),
       taskDone: handedIn.has(l.id),
       drip: dripMap.get(l.id)!

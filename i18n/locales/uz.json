@@ -3154,7 +3154,11 @@
     "listView": "Ro‘yxat",
     "pathView": "Yo‘l",
     "startBubble": "Boshlash",
-    "streakLabel": "Kunlik seriya"
+    "streakLabel": "Kunlik seriya",
+    "best": "Eng yaxshi {n}%",
+    "unitSoon": "Darslar tez orada qo‘shiladi.",
+    "lessonSteps": "Dars bosqichlari",
+    "continueTo": "Davom etish: {title}"
   },
   "examReport": {
     "button": "Test xatosini xabar qilish",

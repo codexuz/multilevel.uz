@@ -3154,7 +3154,11 @@
     "listView": "Список",
     "pathView": "Путь",
     "startBubble": "Начать",
-    "streakLabel": "Дней подряд"
+    "streakLabel": "Дней подряд",
+    "best": "Лучший {n}%",
+    "unitSoon": "Уроки скоро появятся.",
+    "lessonSteps": "Шаги урока",
+    "continueTo": "Дальше: {title}"
   },
   "examReport": {
     "button": "Сообщить об ошибке в тесте",
