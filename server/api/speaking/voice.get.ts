@@ -2,6 +2,7 @@
 // the test's own audio for it, or to the generated clip. 404 when there is neither; the exam then
 // uses the browser's voice.
 export default defineEventHandler(async (event) => {
+  await requireUser(event)
   const query = getQuery(event)
   const partId = String(query.part ?? '')
   const position = Math.max(0, Math.floor(Number(query.position) || 0))

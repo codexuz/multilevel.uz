@@ -1,59 +1,28 @@
 # Mockmee (mockmee.uz)
 
-Multilevel (CEFR) English mock tests. Anyone can look through the tests; sitting one needs a
-free sign-in (Telegram or Google), which keeps every result and sends Writing and Speaking to
-an examiner.
+Online **IELTS** (Academic & General Training) and **Multilevel (CEFR)** English mock tests, gamified courses, vocabulary training, and teacher classroom tools. Anyone can browse the test and course catalogues; sitting a test or enrolling in a course uses a free sign-in (Telegram or Google), which saves every result and connects students with their teachers and AI/human examiners.
 
-Built with Nuxt 4 (SSR), Nuxt UI, Nitro, Drizzle ORM on PostgreSQL, and JWT cookie auth
-with Google sign-in. The tests, the exam screens, the review and the builder follow the
-IELTS app and IELTS addon in erp-lms: the same data structure, question types, marking
-and `erp-lms/ielts-test` import/export format, set to the Multilevel format.
+Built with Nuxt 4 (SSR), Nuxt UI v4, Tailwind CSS v4, Nitro, Drizzle ORM on PostgreSQL, and JWT cookie auth with Google OAuth and Telegram Login. The tests, exam screens, review, and builder share the `erp-lms/ielts-test` data structure, question types, marking rules, and import/export format across both Multilevel and IELTS formats.
 
 ## What it does
 
-- **Open to look at, signed in to sit.** `/tests` and each test's page `/tests/{slug}` are rendered on the
-  server with the test's title, description and structured data (Quiz, BreadcrumbList),
-  and listed in `/sitemap.xml`, so search engines show a test when its title is searched.
-- **Full tests or one part at a time.** `/tests` lists full tests or single parts (Listening and
-  Reading parts, Writing tasks, Speaking parts), filtered by words, skill, part, question type and
-  "all four skills"; the filters live in the address. A part is sat at
-  `/tests/{slug}/{skill}?part=N`, with its own share of the time, and saved as that part. Its
-  score is what its right answers are worth on the official table (only all 35 right in a whole
-  section reach the top), not its share scaled up.
-- **Signed in to sit.** Sitting a section (`/tests/{slug}/{skill}`, its paper and its hand-in)
-  needs sign-in: a guest who presses Start signs in first and comes back to the test.
-- **Checked and saved.** Listening and Reading are checked on the server when handed in, and
-  every attempt is saved under **My results**.
-- **Writing and Speaking.** A candidate with a marking credit hands them in, and an examiner
-  gives a score out of 75 with feedback (the candidate is told live and by push); without one
-  they practise: Writing downloads as PDF or Word, recordings play back and download.
-- **Builder** (`/builder`, admins): Listening parts, Reading passages, Writing tasks and
-  Speaking parts in a library, put together into tests section by section. Publishing
-  checks the test against the official format; import and export use
-  `erp-lms/ielts-test` files (see `examples/multilevel-practice-test-1.json`).
-- **Marking** (`/marking`, examiners and admins).
+- **Open to browse, signed in to sit.** `/tests`, `/Tests/{slug}`, `/courses`, and the public answer & sample hubs (`/listening`, `/reading`, `/writing`) are server-rendered with structured data and listed in `/sitemap.xml`.
+- **IELTS & Multilevel in one platform.** Students choose their target exam (`IELTS` or `MULTILEVEL`) during onboarding. Listening and Reading are scored on the 0–75 scale (Multilevel) or 0–9 half-band scale (IELTS); Writing and Speaking support both AI evaluation and teacher/examiner marking.
+- **Full tests or one part at a time.** `/tests` lists full tests, single parts (Listening and Reading parts, Writing tasks, Speaking parts), or curated **Packs** (`/tests?view=packs`, `/packs/{slug}`), filtered by keywords, skill, part, and question type. A single part is sat at `/tests/{slug}/{skill}?part=N` with its own share of the time.
+- **Gamified Courses & LMS (`/courses`, `/courses/manage/{id}`).** Duolingo-style gamified course paths alongside Tutor LMS–style modules, lessons, interactive quizzes (`QuestionPlayer` / `QuestionEditor`), file/text assignments with teacher grading, and a **Course Speaking Studio** (`/courses/{slug}/speaking`) with voice recording, AI band assessment, peer review, likes, and comments.
+- **Vocabulary & Spaced Repetition (`/words`, `/teacher/vocabulary`).** An in-app floating **Tilmoch** translator widget (disabled during active exams), **Speechify TTS** pronunciation cached in S3, personal word lists with Leitner spaced-repetition review (`shared/utils/word-review.ts`), and teacher-created vocabulary decks with flashcards, word games (`/words/play`), mastery matrices, and CSV exports.
+- **Teacher Panel (`/teacher`, `/classes`, `/mocks`, `/builder`).** Teachers create classes (`/join/CODE`), track student skill levels and attempt history, assign test sections or vocabulary decks, schedule live online classes with Google Calendar / Meet (`/online`), author private isolated tests (`visibility = 'PRIVATE'`) shared only with chosen classes or students, and run in-person proctored **Mock Sessions** (`/mocks`, `/seat`).
+- **Builder (`/builder`, admins & teachers).** Listening parts (with one-click AssemblyAI WebVTT transcription), Reading passages, Writing tasks, and Speaking parts in a library, assembled into tests section by section with `erp-lms/ielts-test` JSON import/export (see `examples/multilevel-practice-test-1.json`).
+- **Marking (`/marking`, admins & teachers).** Queue of student Writing and Speaking submissions with AI draft suggestions, criteria breakdown, and instant Telegram/FCM notification upon release.
 
-## Free and Premium
+## Access, Packs, and Credits
 
-| Free | Premium (time) | Marking credits |
+| Free tests | Test Packs (`/packs/{slug}`) | Reward Credits (`/earn`) |
 | --- | --- | --- |
-| Every test marked Free, checked instantly with score, CEFR level and the answer key | Premium tests (their pages stay public and indexed) and the explanations in every review | One Writing or Speaking section marked by an examiner |
+| Every test marked Free, checked instantly with score, band/CEFR level, answer key, and daily AI explanations | Curated bundles of premium tests or skill parts unlocked permanently upon purchase | Earned by inviting friends or joining the Multilevel / IELTS Telegram channels; 1 credit unlocks 1 premium test permanently |
 
-- Plans live in the `plans` table and are edited on `/admin/plans`; the first five come from
-  the first migration (prices are a starting guess). A plan gives days of Premium, credits, or both.
-  Buying while Premium runs adds the new days after the current ones; nothing renews by itself.
-- Tests are Free or Premium (Builder → test → Details → Access).
-- **Click.uz**: set `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID` and `CLICK_SECRET_KEY` (and optionally
-  `CLICK_MERCHANT_USER_ID`), and give Click these URLs:
-  - Prepare: `https://mockmee.uz/api/billing/click/prepare`
-  - Complete: `https://mockmee.uz/api/billing/click/complete`
-
-  Buy then sends the buyer to Click; the plan switches on when Click confirms (signed with the
-  secret key, safe to repeat), and `/billing/return` waits for it.
-- **Without Click**: Buy opens a Telegram chat with `NUXT_PUBLIC_SALES_TELEGRAM` (the admin's
-  account) with the order written out. When they have paid, an admin finds them on
-  `/admin/users` and presses **Grant**, which records a paid order with the amount received.
-- `/admin/orders` lists every order and this month's revenue.
+- **Packs** are managed on `/admin/packs` and sold via **Click.uz** (`/api/billing/click/prepare` and `/api/billing/click/complete`) or via Telegram (`NUXT_PUBLIC_SALES_TELEGRAM`) where an admin grants the order on `/admin/users` or `/admin/orders`.
+- Legacy routes (`/pricing`, `/promo`, `/packs`) redirect to `/tests?view=packs`.
 
 ### AI feedback on Writing
 
@@ -118,19 +87,25 @@ strengths and priorities in Uzbek or Russian, while the candidate's words and th
 in English. The exam screens keep English instructions, as the real exam does; the admin and
 builder pages are in English.
 
-### Learning centres (B2B)
+### Teacher panel, classes, and mock sessions
 
-An admin opens a centre at `/admin/centres`: a name, its owner (their email or Telegram @username;
-they must have signed in once), seats and how long the licence runs. Everyone in a centre whose
-licence runs has Premium; each student takes a seat, and joining is refused when the seats are full.
+Any user can become a teacher from `/teach` or by creating their first class at `/classes` (legacy `/centres` and `/centre` routes redirect here). The Teacher panel (`/teacher`) has its own layout and navigation (`shared/utils/areas.ts`):
 
-The owner and teachers work at `/centre` (teachers join with the owner's teacher code on their
-Profile). They make groups, each with a join link (`/join/CODE`, or the code on a student's Profile);
-see each student's level per skill (the average of their last three whole sections) and activity,
-and open their results; and set assignments: a section of a published test or one part of it, with
-a due date and a note. Students get a Telegram message, find the work on My results, and an
-assignment counts as done once they hand in that section after it was set. Taking a student out of
-their last group in a centre frees the seat.
+- **Classes & Assignments (`/teacher/classes`, `/classes/{id}`)**: Each class has a join link (`/join/CODE`). Teachers see each student's level per skill, activity, and attempt history, and set assignments (a test section/part or a vocabulary deck) with due dates and Telegram reminders (`reminders:work`).
+- **Isolated Teacher Tests (`/builder`)**: Teachers can build their own private tests and library parts (`visibility = 'PRIVATE'`, `server/utils/test-access.ts`), which are hidden from the public catalogue and visible only to the classes or individual students the teacher grants access to.
+- **Online Classes (`/online`)**: Teachers connect Google Calendar (`/auth/google-calendar`) to schedule live lessons with Google Meet links; `lessons:remind` notifies students 15 minutes before class starts.
+- **In-person Mock Sessions (`/mocks`, `/seat`)**: Teachers and admins run proctored mock exam sessions using mock credits. Candidates check in at room computers via a 6-digit seat code on `/seat` (`mockOnly` accounts restricted strictly to the active session's unlocked sections) while the invigilator monitors live progress, enters marks, and exports CSV results.
+
+### Gamified courses & Speaking Studio
+
+- **Courses (`/courses`, `/courses/manage/{id}`)**: Teachers and admins build multi-module courses (`courses`, `course_modules`, `course_lessons`) containing video/article lessons, interactive quizzes (`lesson_exercises`, `exercise_questions`), and file/text assignments (`course_assignment_submissions`). Students progress along a Duolingo-style stepping-stone path or standard curriculum view.
+- **Course Speaking Studio (`/courses/{slug}/speaking`)**: Prompt-based speaking practice inside courses where enrolled students record voice responses, receive automated 0–9 IELTS band AI assessments, listen to peers' recordings, and leave peer ratings, likes, and comments.
+
+### Vocabulary, Tilmoch translator & Speechify TTS
+
+- **Floating Translator (`/api/translate`)**: Selecting text outside active exam screens opens a floating **Tilmoch / Tahrirchi** translation popup (`TILMOCH_API_KEY`) with one-click saving to the user's personal word list (`/words`).
+- **Vocabulary Voice (`/api/tts/vocab`)**: Pronunciations are generated via **Speechify TTS** (`SPEECHIFY_API_KEY`, `simba-3.5`) and cached permanently in S3 (`server/utils/vocab-voice.ts`).
+- **Decks & Spaced Repetition (`/words`, `/teacher/vocabulary`)**: Personal words follow a 5-box Leitner review schedule (`shared/utils/word-review.ts`). Teachers also author structured vocabulary decks (`vocab_decks`, `vocab_cards`) assigned to classes, complete with flashcard study, interactive games (`/words/play`), per-word mastery matrices, and CSV exports.
 
 ### Growth dashboard
 
@@ -252,7 +227,9 @@ tasks.
   offers to connect it.
 - `TEST_UNLOCK_CREDITS` (1) is what one test costs. Set any reward to `0` to turn it off.
 
-## The Multilevel format
+## Exam formats (Multilevel & IELTS)
+
+### Multilevel (CEFR)
 
 | Section | Parts | Questions | Time |
 | --- | --- | --- | --- |
@@ -263,6 +240,17 @@ tasks.
 
 Raw Listening and Reading scores convert to 0–75 with the official tables
 (`server/utils/score.ts`); CEFR: 65+ C1, 51+ B2, 38+ B1, below that A2 (shown as "Below B1").
+
+### IELTS (Academic & General Training)
+
+| Section | Parts | Questions | Time |
+| --- | --- | --- | --- |
+| Listening | 4 | 40 | ~32 min |
+| Reading | 3 passages | 40 | 60 min |
+| Writing | Task 1 (150+ words), Task 2 (250+ words) | — | 60 min |
+| Speaking | Part 1, Part 2 (cue card), Part 3 | — | ~14 min |
+
+Raw Listening and Reading scores out of 40 convert to 0–9 half-bands using official Listening, Academic Reading, and General Training Reading conversion tables (`shared/utils/exams.ts`).
 
 ## Setup
 
@@ -354,22 +342,19 @@ deployed; add a new one.
 npm run dev        # dev server
 npm run lint       # eslint
 npm run typecheck  # vue-tsc
+npm test           # unit tests (tsx --test)
 npm run build      # production build
 ```
 
 ## Where things are
 
-- `server/database/schema.ts` — users and sessions; tests → sections → section items →
-  parts (question groups → question items) / writing tasks / speaking parts (questions);
-  attempts with answers, essays and speaking recordings.
-- `server/utils/answers.ts` — answer checking, the same as erp-lms.
-- `server/utils/content.ts`, `library.ts`, `marking.ts`, `test-file.ts` — papers without
-  keys, the builder library, marking and review, import and export.
-- `server/api/tests/**` — the open API: the catalogue, a test, a section's paper, and
-  handing in (saved only when signed in).
-- `server/api/admin/**` — builder, marking, users, plans and orders; `server/api/__sitemap__/urls.ts` —
-  the sitemap's test pages.
-- `server/utils/billing.ts`, `server/api/billing/**` — access (Premium, credits), Click's Prepare and
-  Complete, orders.
-- `app/pages/tests/**` — catalogue, test page, sitting a section, result and review.
-- `app/components/exam`, `review`, `builder` — shared with the erp-lms IELTS app.
+- `server/database/schema.ts` — 66 PostgreSQL tables: users & sessions; tests → sections → section items → parts / writing tasks / speaking parts; attempts, answers, essays, speaking responses, AI reviews; classes, assignments, test sharing (`test_groups`, `test_students`), mock sessions; packs, orders, promo codes, reward/credit transactions; courses, modules, lessons, exercises, questions, speaking studio; vocabulary cache, user words, decks, cards, progress.
+- `shared/utils/` — role-partitioned app areas (`areas.ts`), Multilevel & IELTS format/band rules (`exams.ts`), speaking turn sequencing (`speaking.ts`), LMS question types (`lms.ts`), and Leitner spaced-repetition scheduling (`word-review.ts`).
+- `server/utils/answers.ts`, `score.ts`, `speaking-score.ts`, `lms-grading.ts` — objective answer checking, 0–75 / band scoring, speaking length caps, and LMS quiz grading.
+- `server/utils/content.ts`, `library.ts`, `marking.ts`, `test-file.ts`, `test-access.ts` — papers without keys, builder library, teacher test isolation & audience sharing, marking and review, import and export.
+- `server/utils/courses.ts`, `speaking-studio.ts`, `vocab.ts`, `vocab-voice.ts`, `words.ts` — courses & LMS curriculum, Course Speaking Studio, vocabulary decks, Speechify TTS caching, and personal word lists.
+- `server/api/tests/**`, `server/api/courses/**`, `server/api/vocab/**`, `server/api/mocks/**` — core domain APIs for tests, courses, vocabulary decks, and proctored mock sessions.
+- `server/api/admin/**` — builder, marking, users, packs, orders, promos, broadcasts, channels, and live mocks.
+- `server/utils/billing.ts`, `server/api/billing/**` — access (packs, credits, legacy subscriptions), Click.uz Prepare and Complete, orders.
+- `app/pages/tests/**`, `app/pages/courses/**`, `app/pages/words/**`, `app/pages/teacher/**`, `app/pages/admin/**` — student, teacher, and admin UI views.
+- `tests/` — unit tests for answer normalization/grading, Multilevel & IELTS scoring, role access boundaries, speaking steps, and Leitner review scheduling.
