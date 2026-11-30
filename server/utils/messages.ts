@@ -212,12 +212,12 @@ ${escapeHtml(group)} guruhidan. ${dayText(l, due, true)} gacha topshiring.`,
 От группы ${escapeHtml(group)}. Сдайте до ${dayText(l, due, true)}.`
   })[l],
   /** A teacher marked a written response in a course quiz. */
-  writtenMarked: (l: Locale, quiz: string, score: number) => ({
-    en: `✅ <b>Your teacher marked your written answer</b>
+  writtenMarked: (l: Locale, quiz: string, score: number, spoken = false) => ({
+    en: `✅ <b>Your teacher marked your ${spoken ? 'spoken' : 'written'} answer</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. See the comments.`,
-    uz: `✅ <b>O‘qituvchingiz yozma javobingizni baholadi</b>
+    uz: `✅ <b>O‘qituvchingiz ${spoken ? 'ovozli' : 'yozma'} javobingizni baholadi</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. Izohlarni ko‘ring.`,
-    ru: `✅ <b>Учитель оценил ваш письменный ответ</b>
+    ru: `✅ <b>Учитель оценил ваш ${spoken ? 'устный' : 'письменный'} ответ</b>
 ${escapeHtml(quiz)}: <b>${score}/100</b>. Посмотрите комментарии.`
   })[l],
   /** An online class (Google Meet) was set for a class or a course the student is in. */

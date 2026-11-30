@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     reviewStatus: allTeacher ? 'TEACHER' : (writtenIds.some(id => results[id]?.review?.status === 'PENDING') ? 'PENDING' : 'AI')
   }).where(eq(exerciseAttempts.id, attempt.id)).returning()
   if (tell) {
-    await notifyTelegram(attempt.userId, l => ({ text: MSG.writtenMarked(l, exercise.title, score), path: `/courses/${course.slug}/${lesson.id}`, button: MSG.markedButton[l] })).catch(() => false)
+    await notifyTelegram(attempt.userId, l => ({ text: MSG.writtenMarked(l, exercise.title, score, q.type === 'SPEAKING'), path: `/courses/${course.slug}/${lesson.id}`, button: MSG.markedButton[l] })).catch(() => false)
   }
   return { score: updated!.score, passed: updated!.passed, reviewStatus: updated!.reviewStatus, grade }
 })

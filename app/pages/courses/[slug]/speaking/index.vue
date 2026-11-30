@@ -164,16 +164,69 @@ async function onPostDeleted() {
       v-if="studio"
       class="max-w-4xl px-0 flex flex-col gap-6"
     >
+      <!-- What the studio is, and how much is in it -->
+      <div class="rounded-2xl border-2 border-accented bg-default p-4 sm:p-5 flex flex-wrap items-center gap-4">
+        <span class="size-12 shrink-0 rounded-2xl grid place-items-center bg-primary text-white shadow-[0_4px_0_0_var(--ui-color-primary-700)]">
+          <UIcon
+            name="i-lucide-mic"
+            class="size-6"
+          />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="font-extrabold text-highlighted">
+            {{ t('speakingStudio.title') }}
+          </p>
+          <p class="text-sm text-muted">
+            {{ t('speakingStudio.intro') }}
+          </p>
+        </div>
+        <div class="flex gap-2 text-center">
+          <div
+            v-for="stat in [
+              { n: studio.questions.length, label: t('speakingStudio.statPrompts') },
+              { n: studio.totalRecordings, label: t('speakingStudio.statAnswers') },
+              { n: studio.myRecordings, label: t('speakingStudio.statMine') }
+            ]"
+            :key="stat.label"
+            class="rounded-xl bg-elevated/60 px-3 py-1.5 min-w-16"
+          >
+            <p class="text-lg font-extrabold tabular-nums text-highlighted">
+              {{ stat.n }}
+            </p>
+            <p class="text-[11px] font-bold text-muted">
+              {{ stat.label }}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <UCard v-if="!studio.questions.length">
+        <UEmpty
+          icon="i-lucide-message-circle-question"
+          :title="t('speakingStudio.noPromptsTitle')"
+          :description="studio.teaches ? t('speakingStudio.noPromptsTeacher') : t('speakingStudio.noPromptsStudent')"
+          :actions="studio.teaches ? [{ label: t('speakingStudio.addQuestion'), icon: 'i-lucide-plus', onClick: openAddQuestion }] : undefined"
+          variant="naked"
+        />
+      </UCard>
+
       <!-- Prompts -->
+      <h2
+        v-if="studio.questions.length"
+        class="text-sm font-extrabold uppercase tracking-wide text-muted -mb-3"
+      >
+        {{ t('speakingStudio.prompts') }}
+      </h2>
       <div
         v-if="studio.questions.length"
-        class="grid gap-3"
+        class="grid sm:grid-cols-2 gap-3"
+        data-testid="studio-prompts"
       >
         <UCard
           v-for="(q, idx) in studio.questions"
           :key="q.id"
           variant="outline"
-          :ui="{ header: 'flex flex-wrap items-center justify-between gap-2', body: 'flex flex-col gap-2.5' }"
+          :ui="{ root: 'flex flex-col', header: 'flex flex-wrap items-center justify-between gap-2', body: 'flex flex-col gap-2.5 flex-1' }"
         >
           <template #header>
             <UUser
@@ -221,75 +274,82 @@ async function onPostDeleted() {
             variant="soft"
             :description="q.tips"
           />
-          <div class="flex items-center justify-between gap-2 pt-1">
+          <div class="flex items-center justify-between gap-2 pt-1 mt-auto">
             <span class="text-xs text-muted">{{ t('speakingStudio.recordingsCount', { n: q.recordingsCount }) }}</span>
             <UButton
               icon="i-lucide-mic"
               :label="q.myRecordingsCount ? t('speakingStudio.recordAnother') : t('speakingStudio.recordAnswer')"
               size="sm"
+              :variant="q.myRecordingsCount ? 'soft' : 'solid'"
+              class="duo-press font-extrabold"
               @click="openRecorder(q)"
             />
           </div>
         </UCard>
       </div>
 
-      <!-- Feed (FB/IG style cards opening dedicated detail page) -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <USelect
-          v-model="selectedQuestionId"
-          :items="questionFilterItems"
-          class="w-full sm:w-64"
-          size="sm"
-        />
-        <UCheckbox
-          v-model="onlyMine"
-          :label="t('speakingStudio.onlyMine')"
-        />
-      </div>
-
-      <div
-        v-if="feedStatus === 'pending' && !feed"
-        class="grid gap-3"
-      >
-        <USkeleton class="h-40 rounded-xl" />
-      </div>
-
-      <div
-        v-else-if="feed?.items?.length"
-        class="flex flex-col gap-4"
-      >
-        <CourseSpeakingPostCard
-          v-for="rec in feed.items"
-          :key="rec.id"
-          :rec="rec"
-          :course-slug="slug"
-          :back-to="route.fullPath"
-          show-question-title
-          @assess="openAssess"
-          @updated="onPostUpdated"
-          @deleted="onPostDeleted"
-        />
-
-        <div
-          v-if="feed.pages > 1"
-          class="flex justify-center"
-        >
-          <UPagination
-            v-model:page="page"
-            :total="feed.total"
-            :items-per-page="feed.limit"
+      <!-- Answers: everyone's recordings, newest first -->
+      <template v-if="studio.questions.length">
+        <h2 class="text-sm font-extrabold uppercase tracking-wide text-muted -mb-3">
+          {{ t('speakingStudio.answers') }}
+        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <USelect
+            v-model="selectedQuestionId"
+            :items="questionFilterItems"
+            class="w-full sm:w-64"
+            size="sm"
+          />
+          <UCheckbox
+            v-model="onlyMine"
+            :label="t('speakingStudio.onlyMine')"
           />
         </div>
-      </div>
 
-      <UCard v-else>
-        <UEmpty
-          icon="i-lucide-audio-lines"
-          :title="t('speakingStudio.noRecordingsTitle')"
-          :description="t('speakingStudio.noRecordingsHint')"
-          variant="naked"
-        />
-      </UCard>
+        <div
+          v-if="feedStatus === 'pending' && !feed"
+          class="grid gap-3"
+        >
+          <USkeleton class="h-40 rounded-xl" />
+        </div>
+
+        <div
+          v-else-if="feed?.items?.length"
+          class="flex flex-col gap-4"
+        >
+          <CourseSpeakingPostCard
+            v-for="rec in feed.items"
+            :key="rec.id"
+            :rec="rec"
+            :course-slug="slug"
+            :back-to="route.fullPath"
+            show-question-title
+            @assess="openAssess"
+            @updated="onPostUpdated"
+            @deleted="onPostDeleted"
+          />
+
+          <div
+            v-if="feed.pages > 1"
+            class="flex justify-center"
+          >
+            <UPagination
+              v-model:page="page"
+              :total="feed.total"
+              :items-per-page="feed.limit"
+            />
+          </div>
+        </div>
+
+        <UCard v-else>
+          <UEmpty
+            icon="i-lucide-audio-lines"
+            :title="t('speakingStudio.noRecordingsTitle')"
+            :description="t('speakingStudio.noRecordingsHint')"
+            variant="naked"
+          />
+        </UCard>
+      </template>
     </UContainer>
 
     <CourseSpeakingQuestionModal
