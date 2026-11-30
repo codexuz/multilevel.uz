@@ -3092,5 +3092,17 @@
     "title": "Vaqtsiz mashq rejimi",
     "unmute": "Ovozni yoqish",
     "untimed": "Taymersiz"
+  },
+  "courseFile": {
+    "import": "Kursni import qilish",
+    "export": "Eksport",
+    "tooBig": "Fayl juda katta (ko‘pi bilan 50 MB)",
+    "notJson": "Bu JSON fayl emas",
+    "imported": "Import qilindi: {title}",
+    "importedText": "{items} ta element va {questions} ta savol, yopiq qoralama sifatida.",
+    "notImported": "Import qilinmadi",
+    "skippedTitle": "{n} ta narsa ko‘chirilmadi",
+    "skippedText": "Qolgan hammasi kursda. Kerak bo‘lsa, bularni konstruktorda qayta qo‘shing.",
+    "openIt": "Konstruktorda ochish"
   }
 }

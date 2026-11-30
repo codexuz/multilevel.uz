@@ -243,6 +243,18 @@ const previewMenu = computed(() => [[
         </UButton>
       </UDropdownMenu>
       <UButton
+        :href="`/api/courses/${c.id}/export`"
+        external
+        download
+        icon="i-lucide-file-down"
+        color="neutral"
+        variant="outline"
+        :aria-label="t('courseFile.export')"
+        data-testid="course-export"
+      >
+        <span class="hidden sm:inline">{{ t('courseFile.export') }}</span>
+      </UButton>
+      <UButton
         :label="c.published ? t('courses.unpublish') : t('courses.publish')"
         :icon="c.published ? 'i-lucide-eye-off' : 'i-lucide-rocket'"
         :color="c.published ? 'neutral' : 'primary'"
