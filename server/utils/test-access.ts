@@ -259,7 +259,7 @@ export async function listStudentTeacherTests(userId: string, exam?: Exam | null
 
   for (const r of directRows) addClass(r.testId)
   for (const r of groupRows) addClass(r.testId, r.groupId)
-  for (const r of assignRows) addClass(r.testId, r.groupId)
+  for (const r of assignRows) if (r.testId) addClass(r.testId, r.groupId)
 
   const testIds = [...classesByTest.keys()]
   if (!testIds.length) return []

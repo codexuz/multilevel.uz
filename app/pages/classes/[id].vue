@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { MarkScale } from '#shared/utils/tasks'
+
 /**
  * One class for its teacher: the join link, each student's level per skill and activity (opening
  * their results), and assignments with who has done them.
@@ -8,10 +10,10 @@ const { confirm, prompt } = useDialogs()
 useSeoMeta({ title: () => t('classes.class'), robots: 'noindex' })
 
 interface Student { id: string, name: string, avatarUrl: string | null, joinedAt: string, attempts: number, lastActive: string | null, level: Record<string, number | null>, bands?: string[] }
-interface Piece { id: string, testId: string, skill: string, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, done: number }
-interface AssignmentRow { id: string, skill: string, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, done: number, of: number, average: number | null, pieces: Piece[] }
+interface Piece { id: string, kind: 'TEST' | 'TASK' | 'EXERCISE', testId: string | null, skill: string | null, partNumber: number | null, title: string | null, course: string | null, test: { slug: string, title: string } | null, to: string | null, done: number }
+interface AssignmentRow { id: string, skill: string | null, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, done: number, of: number, average: number | null, pieces: Piece[] }
 interface GroupView { id: string, name: string, exam: 'IELTS' | 'MULTILEVEL', level?: string | null, joinCode: string, archived: boolean, students: Student[], assignments: AssignmentRow[] }
-interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string }
+interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string, to?: string | null }
 interface Detail extends AssignmentRow { students: { id: string, name: string, handIn: HandIn | null, pieces: Record<string, HandIn>, piecesDone: number }[] }
 
 const route = useRoute()
@@ -89,8 +91,23 @@ async function removeStudent(s: Student) {
 const testQuery = computed(() => ({ limit: 100, exam: groupExam.value, includeOwn: '1' }))
 const { data: testList } = await useFetch<{ items: { id: string, title: string, visibility?: string, sections: { skill: string, items: number, silentParts?: number[] }[] }[] }>('/api/tests', { query: testQuery, lazy: true })
 /** The pieces to set (each a whole skill of a test or one part), and the one being picked. */
-interface Pick { testId: string, skill: string, partNumber: number | null }
-const form = ref<{ testId: string | undefined, skill: string, part: number | 0, dueAt: string, note: string, pieces: Pick[] } | null>(null)
+interface Pick { kind: 'TEST' | 'TASK' | 'EXERCISE', testId?: string, skill?: string, partNumber?: number | null, taskId?: string, exerciseId?: string }
+type PickKind = Pick['kind']
+const form = ref<{ kind: PickKind, testId: string | undefined, skill: string, part: number | 0, taskId: string | undefined, exerciseId: string | undefined, dueAt: string, note: string, pieces: Pick[] } | null>(null)
+// The teacher's tasks (for this group's exam, or any exam) and their courses' quizzes, once Set work opens.
+interface TaskItem { id: string, title: string, exam: string | null }
+interface QuizItem { id: string, title: string, course: string, lesson: string, type: string }
+const { data: myTasks, execute: loadTasks } = useLazyFetch<TaskItem[]>('/api/tasks', { immediate: false, default: () => [] })
+const { data: myQuizzes, execute: loadQuizzes } = useLazyFetch<QuizItem[]>('/api/teacher/quizzes', { immediate: false, default: () => [] })
+const kindItems = computed(() => [
+  { label: t('tasks.kindTest'), value: 'TEST', icon: 'i-lucide-file-check-2' },
+  { label: t('tasks.kindTask'), value: 'TASK', icon: 'i-lucide-clipboard-pen-line' },
+  { label: t('tasks.kindQuiz'), value: 'EXERCISE', icon: 'i-lucide-puzzle' }
+])
+const taskItems = computed(() => myTasks.value.filter(x => !x.exam || x.exam === groupExam.value).map(x => ({ label: x.title, value: x.id })))
+const quizItems = computed(() => myQuizzes.value.map(x => ({ label: x.title, description: `${x.course} · ${x.lesson}`, value: x.id })))
+const taskTitle = (taskId?: string) => myTasks.value.find(x => x.id === taskId)?.title ?? ''
+const quiz = (exerciseId?: string) => myQuizzes.value.find(x => x.id === exerciseId)
 const saving = ref(false)
 const testItems = computed(() => (testList.value?.items ?? []).map(item => ({
   label: item.visibility === 'PRIVATE' ? `${item.title} (${t('builder.private')})` : item.title,
@@ -115,29 +132,54 @@ watch(() => form.value?.testId, () => {
 })
 function startAssign() {
   const week = new Date(Date.now() + 7 * 864e5)
-  form.value = { testId: undefined, skill: 'READING', part: 0, dueAt: `${week.toISOString().slice(0, 10)}T20:00`, note: '', pieces: [] }
+  form.value = { kind: 'TEST', testId: undefined, skill: 'READING', part: 0, taskId: undefined, exerciseId: undefined, dueAt: `${week.toISOString().slice(0, 10)}T20:00`, note: '', pieces: [] }
+  loadTasks()
+  loadQuizzes()
 }
 const testTitle = (testId: string) => testList.value?.items.find(x => x.id === testId)?.title ?? ''
-const pickLabel = (p: Pick) => `${skillLabel(p.skill)}${p.partNumber ? ` ${partName(p.skill, p.partNumber, groupExam.value)}` : ''}`
-const current = computed<Pick | null>(() => (form.value?.testId ? { testId: form.value.testId, skill: form.value.skill, partNumber: form.value.part || null } : null))
+const pickLabel = (p: Pick) => (p.kind === 'TASK'
+  ? t('tasks.kindTask')
+  : p.kind === 'EXERCISE'
+    ? t('tasks.kindQuiz')
+    : `${skillLabel(p.skill!)}${p.partNumber ? ` ${partName(p.skill!, p.partNumber, groupExam.value)}` : ''}`)
+const pickWhat = (p: Pick) => (p.kind === 'TASK' ? taskTitle(p.taskId) : p.kind === 'EXERCISE' ? quiz(p.exerciseId)?.title ?? '' : testTitle(p.testId!))
+const pickArt = (p: Pick) => (p.kind === 'TEST' ? SKILL_ART[p.skill!] : null)
+const pickKey = (p: Pick) => `${p.kind}-${p.testId ?? p.taskId ?? p.exerciseId}-${p.skill}-${p.partNumber}`
+const current = computed<Pick | null>(() => {
+  const f = form.value
+  if (!f) return null
+  if (f.kind === 'TASK') return f.taskId ? { kind: 'TASK', taskId: f.taskId } : null
+  if (f.kind === 'EXERCISE') return f.exerciseId ? { kind: 'EXERCISE', exerciseId: f.exerciseId } : null
+  return f.testId ? { kind: 'TEST', testId: f.testId, skill: f.skill, partNumber: f.part || null } : null
+})
 /** Whether the piece being picked is already on the list (or inside a whole skill on it). */
-const alreadyIn = computed(() => !!current.value && !!form.value?.pieces.some(p => p.testId === current.value!.testId && p.skill === current.value!.skill && (p.partNumber == null || p.partNumber === current.value!.partNumber)))
+const alreadyIn = computed(() => {
+  const c = current.value
+  if (!c || !form.value) return false
+  return form.value.pieces.some(p => p.kind === c.kind && (c.kind === 'TASK'
+    ? p.taskId === c.taskId
+    : c.kind === 'EXERCISE'
+      ? p.exerciseId === c.exerciseId
+      : p.testId === c.testId && p.skill === c.skill && (p.partNumber == null || p.partNumber === c.partNumber)))
+})
 function addPiece() {
   const f = form.value
   const c = current.value
   if (!f || !c || alreadyIn.value) return
   // A whole skill takes the place of its parts already on the list.
-  if (c.partNumber == null) f.pieces = f.pieces.filter(p => !(p.testId === c.testId && p.skill === c.skill))
+  if (c.kind === 'TEST' && c.partNumber == null) f.pieces = f.pieces.filter(p => !(p.kind === 'TEST' && p.testId === c.testId && p.skill === c.skill))
   f.pieces.push(c)
   f.part = 0
+  f.taskId = undefined
+  f.exerciseId = undefined
 }
 /** Every skill of the chosen test, whole. */
 function addWholeTest() {
   const f = form.value
   if (!f?.testId) return
   for (const s of skillItems.value.map(x => x.value)) {
-    f.pieces = f.pieces.filter(p => !(p.testId === f.testId && p.skill === s))
-    f.pieces.push({ testId: f.testId, skill: s, partNumber: null })
+    f.pieces = f.pieces.filter(p => !(p.kind === 'TEST' && p.testId === f.testId && p.skill === s))
+    f.pieces.push({ kind: 'TEST', testId: f.testId, skill: s, partNumber: null })
   }
 }
 async function assign() {
@@ -174,12 +216,48 @@ async function removeAssignment(a: AssignmentRow) {
   detail.value = null
   await refresh()
 }
-const pieceWhat = (p: { skill: string, partNumber: number | null }, exam: string) => `${skillLabel(p.skill)}${p.partNumber ? ` ${partName(p.skill, p.partNumber, exam)}` : ''}`
-/** What an assignment asks for: its one piece and test, or how many pieces and which skills. */
+/** A piece's kind in a word: the skill (and part) of a test, a task, or a course quiz. */
+const pieceWhat = (p: { kind?: string, skill: string | null, partNumber: number | null }, exam: string) => (p.kind === 'TASK'
+  ? t('tasks.kindTask')
+  : p.kind === 'EXERCISE'
+    ? t('tasks.kindQuiz')
+    : `${p.skill ? skillLabel(p.skill) : ''}${p.skill && p.partNumber ? ` ${partName(p.skill, p.partNumber, exam)}` : ''}`)
+/** A piece's own name: its test, task or quiz. */
+const pieceName = (p: Piece) => (p.kind === 'TEST' ? p.test?.title ?? t('centre.removedTest') : p.title ?? '')
+/** What an assignment asks for: its one piece and its name, or how many pieces and of what. */
 const what = (a: AssignmentRow) => (a.pieces.length > 1
-  ? `${t('centre.piecesN', { n: a.pieces.length })} · ${[...new Set(a.pieces.map(p => skillLabel(p.skill)))].join(', ')}`
-  : `${pieceWhat(a, a.exam)} · ${a.test?.title ?? t('centre.removedTest')}`)
-const tests = (a: AssignmentRow) => [...new Set(a.pieces.map(p => p.test?.title).filter(Boolean))].join(', ')
+  ? `${t('centre.piecesN', { n: a.pieces.length })} · ${[...new Set(a.pieces.map(p => (p.kind === 'TEST' ? skillLabel(p.skill!) : pieceWhat(p, a.exam))))].join(', ')}`
+  : a.pieces[0]
+    ? `${pieceWhat(a.pieces[0], a.exam)} · ${pieceName(a.pieces[0])}`
+    : `${pieceWhat(a, a.exam)} · ${a.test?.title ?? t('centre.removedTest')}`)
+const tests = (a: AssignmentRow) => [...new Set(a.pieces.map(pieceName).filter(Boolean))].join(', ')
+/** The art for an assignment of one piece: its skill's, or a task's or quiz's icon. */
+const oneKind = (a: AssignmentRow) => a.pieces[0]?.kind ?? 'TEST'
+// ---- a task's hand-ins, and one under review ----
+interface HandInsView { piece: { id: string, title: string, scale: MarkScale, passMark: number, mode: string }, students: { id: string, name: string, avatarUrl: string | null, count: number, latest: { id: string, status: string, aiPercent: number | null, finalPercent: number | null, submittedAt: string, late: boolean } | null }[] }
+const handIns = ref<HandInsView | null>(null)
+async function openHandIns(pieceId: string) {
+  try {
+    handIns.value = await $fetch<HandInsView>(`/api/pieces/${pieceId}/submissions`)
+  } catch (e) {
+    toast.add({ title: t('centre.couldNotOpen'), description: errorMessage(e), color: 'error' })
+  }
+}
+const reviewing = ref<string | null>(null)
+const reviewOpen = computed({ get: () => !!reviewing.value, set: (v: boolean) => { if (!v) reviewing.value = null } })
+async function reviewed() {
+  if (handIns.value) await openHandIns(handIns.value.piece.id)
+  if (detail.value) detail.value = await $fetch<Detail>(`/api/assignments/${detail.value.id}`).catch(() => detail.value)
+  await refresh()
+}
+/** A hand-in's state in a word, for the teacher. */
+const subLabel = (st: string) => t(`tasks.st.${st}`)
+/** What a student's hand-in of one piece shows: its mark, or that it waits for marking. */
+const handInLabel = (h: HandIn) => (h.band != null
+  ? `${t('result.band')} ${fmtBand(h.band)}`
+  : h.score != null
+    ? `${h.score}/75`
+    : h.status === 'AWAITING_CREDIT' ? t('result.notSentBadge') : h.status === 'SUBMITTED' ? t('tasks.toMarkBadge') : t('result.withExaminer'))
 const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date() && a.done < a.of
 </script>
 
@@ -420,11 +498,18 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
             @click="openAssignment(a)"
           >
             <img
-              v-if="a.pieces.length <= 1"
+              v-if="a.pieces.length <= 1 && oneKind(a) === 'TEST' && a.skill"
               :src="SKILL_ART[a.skill]"
               alt=""
               class="size-8 shrink-0"
             >
+            <span
+              v-else-if="a.pieces.length <= 1"
+              class="size-8 shrink-0 rounded-lg bg-primary/10 text-primary grid place-items-center"
+            ><UIcon
+              :name="oneKind(a) === 'TASK' ? 'i-lucide-clipboard-pen-line' : 'i-lucide-puzzle'"
+              class="size-4.5"
+            /></span>
             <span
               v-else
               class="size-8 shrink-0 rounded-lg bg-primary/10 text-primary grid place-items-center text-sm font-extrabold"
@@ -471,7 +556,78 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
           class="grid gap-4"
           @submit.prevent="assign"
         >
-          <UFormField :label="t('sit.test')">
+          <UTabs
+            v-model="form.kind"
+            :items="kindItems"
+            :content="false"
+            size="sm"
+            class="w-full"
+            data-testid="assign-kind"
+          />
+          <template v-if="form.kind === 'TASK'">
+            <UFormField
+              :label="t('tasks.kindTask')"
+              :help="t('tasks.pickTaskHelp')"
+            >
+              <USelectMenu
+                v-model="form.taskId"
+                :items="taskItems"
+                value-key="value"
+                :placeholder="t('tasks.pickTask')"
+                class="w-full"
+                data-testid="assign-task"
+              />
+            </UFormField>
+            <div class="flex flex-wrap gap-2 -mt-1">
+              <UButton
+                :label="alreadyIn ? t('centre.onTheList') : t('centre.addPiece')"
+                :icon="alreadyIn ? 'i-lucide-check' : 'i-lucide-plus'"
+                size="sm"
+                variant="soft"
+                :disabled="!form.taskId || alreadyIn"
+                data-testid="assign-add-task"
+                @click="addPiece"
+              />
+              <UButton
+                to="/teacher/tasks/new"
+                target="_blank"
+                :label="t('tasks.newTask')"
+                icon="i-lucide-external-link"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+              />
+            </div>
+          </template>
+          <template v-else-if="form.kind === 'EXERCISE'">
+            <UFormField
+              :label="t('tasks.kindQuiz')"
+              :help="myQuizzes.length ? t('tasks.pickQuizHelp') : t('tasks.noQuizzes')"
+            >
+              <USelectMenu
+                v-model="form.exerciseId"
+                :items="quizItems"
+                value-key="value"
+                :placeholder="t('tasks.pickQuiz')"
+                class="w-full"
+                data-testid="assign-quiz"
+              />
+            </UFormField>
+            <UButton
+              :label="alreadyIn ? t('centre.onTheList') : t('centre.addPiece')"
+              :icon="alreadyIn ? 'i-lucide-check' : 'i-lucide-plus'"
+              size="sm"
+              variant="soft"
+              class="self-start -mt-1"
+              :disabled="!form.exerciseId || alreadyIn"
+              data-testid="assign-add-quiz"
+              @click="addPiece"
+            />
+          </template>
+          <UFormField
+            v-else
+            :label="t('sit.test')"
+          >
             <USelectMenu
               v-model="form.testId"
               :items="testItems"
@@ -480,7 +636,10 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               class="w-full"
             />
           </UFormField>
-          <div class="grid grid-cols-2 gap-3">
+          <div
+            v-if="form.kind === 'TEST'"
+            class="grid grid-cols-2 gap-3"
+          >
             <UFormField :label="t('centre.section')">
               <USelect
                 v-model="form.skill"
@@ -498,7 +657,10 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               />
             </UFormField>
           </div>
-          <div class="flex flex-wrap gap-2 -mt-1">
+          <div
+            v-if="form.kind === 'TEST'"
+            class="flex flex-wrap gap-2 -mt-1"
+          >
             <UButton
               :label="alreadyIn ? t('centre.onTheList') : t('centre.addPiece')"
               :icon="alreadyIn ? 'i-lucide-check' : 'i-lucide-plus'"
@@ -527,16 +689,22 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
             </p>
             <div
               v-for="(p, i) in form.pieces"
-              :key="`${p.testId}-${p.skill}-${p.partNumber}`"
+              :key="pickKey(p)"
               class="flex items-center gap-2 text-sm"
             >
               <img
-                :src="SKILL_ART[p.skill]"
+                v-if="pickArt(p)"
+                :src="pickArt(p)!"
                 alt=""
                 class="size-5 shrink-0"
               >
+              <UIcon
+                v-else
+                :name="p.kind === 'TASK' ? 'i-lucide-clipboard-pen-line' : 'i-lucide-puzzle'"
+                class="size-5 shrink-0 text-primary"
+              />
               <span class="font-medium text-highlighted">{{ pickLabel(p) }}</span>
-              <span class="text-muted truncate flex-1 min-w-0">{{ testTitle(p.testId) }}</span>
+              <span class="text-muted truncate flex-1 min-w-0">{{ pickWhat(p) }}</span>
               <UButton
                 icon="i-lucide-x"
                 size="xs"
@@ -548,7 +716,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
             </div>
           </div>
           <UAlert
-            v-if="silent.length"
+            v-if="form.kind === 'TEST' && silent.length"
             icon="i-lucide-headphone-off"
             color="warning"
             variant="subtle"
@@ -587,7 +755,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               type="submit"
               :label="form.pieces.length > 1 ? t('centre.setPieces', { n: form.pieces.length }) : t('centre.setIt')"
               :loading="saving"
-              :disabled="!form.testId && !form.pieces.length"
+              :disabled="!current && !form.pieces.length"
               data-testid="assign-submit"
             />
           </div>
@@ -619,10 +787,20 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
             >
               <span class="size-5 shrink-0 rounded-full bg-default text-[11px] font-bold grid place-items-center">{{ i + 1 }}</span>
               <span class="font-medium text-highlighted">{{ pieceWhat(p, detail.exam) }}</span>
-              <span class="text-muted truncate flex-1 min-w-0">{{ p.test?.title ?? t('centre.removedTest') }}</span>
+              <span class="text-muted truncate flex-1 min-w-0">{{ pieceName(p) }}</span>
               <span class="text-xs tabular-nums text-muted">{{ p.done }}/{{ detail.of }}</span>
               <UButton
-                v-if="p.to"
+                v-if="p.kind === 'TASK'"
+                icon="i-lucide-inbox"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :aria-label="t('tasks.handIns')"
+                data-testid="detail-hand-ins"
+                @click="openHandIns(p.id)"
+              />
+              <UButton
+                v-else-if="p.kind === 'TEST' && p.to"
                 :to="p.to"
                 icon="i-lucide-external-link"
                 size="xs"
@@ -647,8 +825,26 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               <template v-if="s.handIn">
                 <span class="text-xs text-muted">{{ relativeTime(s.handIn.at) }}</span>
                 <UButton
+                  v-if="detail.pieces.length === 1 && detail.pieces[0]!.kind === 'TASK'"
+                  :label="handInLabel(s.handIn)"
+                  icon="i-lucide-eye"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  @click="reviewing = s.handIn.attemptId"
+                />
+                <UButton
+                  v-else-if="detail.pieces.length === 1 && detail.pieces[0]!.kind === 'EXERCISE'"
+                  :label="handInLabel(s.handIn)"
+                  size="xs"
+                  color="neutral"
+                  variant="soft"
+                  class="pointer-events-none"
+                />
+                <UButton
+                  v-else
                   :to="`/results/${s.handIn.attemptId}`"
-                  :label="s.handIn.band != null ? `${t('result.band')} ${fmtBand(s.handIn.band)}` : s.handIn.score != null ? `${s.handIn.score}/75` : s.handIn.status === 'AWAITING_CREDIT' ? t('result.notSentBadge') : t('result.withExaminer')"
+                  :label="handInLabel(s.handIn)"
                   size="xs"
                   color="neutral"
                   variant="outline"
@@ -670,7 +866,16 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               @click="removeAssignment(detail)"
             />
             <UButton
-              v-if="detail.to && detail.pieces.length <= 1"
+              v-if="detail.pieces.length === 1 && detail.pieces[0]!.kind === 'TASK'"
+              :label="t('tasks.handIns')"
+              icon="i-lucide-inbox"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              @click="openHandIns(detail.pieces[0]!.id)"
+            />
+            <UButton
+              v-else-if="detail.to && detail.pieces.length <= 1 && (detail.pieces[0]?.kind ?? 'TEST') === 'TEST'"
               :to="detail.to"
               :label="t('centre.openTest')"
               icon="i-lucide-external-link"
@@ -682,5 +887,62 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
         </div>
       </template>
     </UModal>
+
+    <!-- A task's hand-ins -->
+    <UModal
+      :open="!!handIns"
+      :title="handIns ? t('tasks.handInsOf', { task: handIns.piece.title }) : ''"
+      @update:open="v => !v && (handIns = null)"
+    >
+      <template #body>
+        <ul
+          v-if="handIns"
+          class="divide-y divide-default"
+          data-testid="hand-ins"
+        >
+          <li
+            v-for="s in handIns.students"
+            :key="s.id"
+            class="flex items-center gap-3 py-2"
+          >
+            <UAvatar
+              :src="s.avatarUrl ?? undefined"
+              :alt="s.name"
+              size="xs"
+            />
+            <span class="flex-1 min-w-0 truncate text-sm">{{ s.name }}<span
+              v-if="s.count > 1"
+              class="text-muted"
+            > · {{ t('tasks.attemptN', { n: s.count }) }}</span></span>
+            <template v-if="s.latest">
+              <UBadge
+                v-if="s.latest.late"
+                :label="t('tasks.lateBadge')"
+                color="warning"
+                variant="subtle"
+                size="sm"
+              />
+              <UButton
+                :label="s.latest.status === 'MARKED' && s.latest.finalPercent != null ? formatMark(s.latest.finalPercent, handIns.piece.scale, handIns.piece.passMark) : subLabel(s.latest.status)"
+                :icon="s.latest.status === 'MARKED' ? 'i-lucide-check' : 'i-lucide-eye'"
+                size="xs"
+                :color="s.latest.status === 'MARKED' ? 'success' : s.latest.status === 'RETURNED' ? 'neutral' : 'primary'"
+                variant="soft"
+                @click="reviewing = s.latest.id"
+              />
+            </template>
+            <span
+              v-else
+              class="text-xs text-muted"
+            >{{ t('common.notYet') }}</span>
+          </li>
+        </ul>
+      </template>
+    </UModal>
+    <TaskReviewModal
+      v-model:open="reviewOpen"
+      :submission-id="reviewing"
+      @saved="reviewed"
+    />
   </AppPage>
 </template>

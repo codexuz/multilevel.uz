@@ -11,6 +11,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('nav.online'), icon: 'i-lucide-video', to: '/teacher/classes' },
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/teacher/courses' },
   { label: t('vocab.title'), icon: 'i-lucide-layers', to: '/teacher/vocabulary' },
+  { label: t('tasks.nav'), icon: 'i-lucide-clipboard-pen-line', to: '/teacher/tasks' },
   {
     label: t('panel.tests'),
     icon: 'i-lucide-clipboard-list',

@@ -111,7 +111,7 @@ export default defineEventHandler(async (event) => {
     id: string
     group: string
     exam: string
-    skill: string
+    skill: string | null
     partNumber: number | null
     note: string | null
     dueAt: Date | null
