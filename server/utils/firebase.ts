@@ -4,6 +4,8 @@ import { sessions } from '../database/schema'
 let _app: import('firebase-admin/app').App | null = null
 let _initTried = false
 
+const siteUrl = () => String(useRuntimeConfig().public.siteUrl || 'https://mockmee.uz').replace(/\/$/, '')
+
 async function getMessaging() {
   if (!_initTried) {
     _initTried = true
@@ -14,6 +16,8 @@ async function getMessaging() {
     if (projectId && clientEmail && privateKey) {
       const { initializeApp, getApps, cert } = await import('firebase-admin/app')
       _app = getApps()[0] ?? initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) })
+    } else {
+      console.warn('[push] Firebase Admin credentials not configured (FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY).')
     }
   }
   if (!_app) return null
@@ -27,15 +31,21 @@ export interface PushPayload {
   data?: Record<string, string>
 }
 
+export interface PushResult {
+  configured: boolean
+  tokens: number
+  sent: number
+  failed: number
+}
+
 /**
- * Send a push to every non-revoked device session belonging to the given users.
- * Silently no-ops if Firebase admin credentials aren't configured. Prunes tokens
- * that FCM reports as unregistered.
+ * Send a web push to every non-revoked device session belonging to the given users.
+ * Prunes tokens that FCM reports as unregistered.
  */
-export async function sendPush(userIds: string[], payload: PushPayload) {
-  if (!userIds.length) return
+export async function sendPush(userIds: string[], payload: PushPayload): Promise<PushResult> {
+  if (!userIds.length) return { configured: true, tokens: 0, sent: 0, failed: 0 }
   const messaging = await getMessaging()
-  if (!messaging) return
+  if (!messaging) return { configured: false, tokens: 0, sent: 0, failed: 0 }
 
   const db = useDb()
   const rows = await db.select({ token: sessions.fcmToken }).from(sessions)
@@ -45,25 +55,52 @@ export async function sendPush(userIds: string[], payload: PushPayload) {
       isNotNull(sessions.fcmToken)
     ))
   const tokens = [...new Set(rows.map(r => r.token!).filter(Boolean))]
-  if (!tokens.length) return
+  if (!tokens.length) return { configured: true, tokens: 0, sent: 0, failed: 0 }
+
+  const rawUrl = payload.data?.url || '/'
+  const link = rawUrl.startsWith('http') ? rawUrl : `${siteUrl()}${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`
 
   const res = await messaging.sendEachForMulticast({
     tokens,
     notification: { title: payload.title, body: payload.body },
-    data: payload.data ?? {}
+    data: {
+      title: payload.title,
+      body: payload.body,
+      ...(payload.data ?? {}),
+      url: rawUrl
+    },
+    webpush: {
+      headers: { Urgency: 'high' },
+      notification: {
+        title: payload.title,
+        body: payload.body,
+        icon: '/favicon.ico'
+      },
+      fcmOptions: { link }
+    }
   })
 
-  // Prune tokens FCM rejected as no longer valid.
+  // Prune tokens FCM rejected as no longer valid and log unexpected errors.
   const dead: string[] = []
   res.responses.forEach((r, i) => {
+    if (r.success) return
     const code = r.error?.code
     if (code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token') {
       dead.push(tokens[i]!)
+    } else {
+      console.warn('[push] FCM delivery error:', code, r.error?.message)
     }
   })
   if (dead.length) {
     await Promise.all(dead.map(t =>
       db.update(sessions).set({ fcmToken: null }).where(eq(sessions.fcmToken, t))
     ))
+  }
+
+  return {
+    configured: true,
+    tokens: tokens.length,
+    sent: res.successCount,
+    failed: res.failureCount
   }
 }

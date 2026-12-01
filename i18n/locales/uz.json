@@ -3104,5 +3104,21 @@
     "skippedTitle": "{n} ta narsa ko‘chirilmadi",
     "skippedText": "Qolgan hammasi kursda. Kerak bo‘lsa, bularni konstruktorda qayta qo‘shing.",
     "openIt": "Konstruktorda ochish"
+  },
+  "pushNotify": {
+    "title": "Brauzer bildirishnomalari",
+    "description": "Ishingiz baholanganda, AI tahlil tayyor bo‘lganda yoki kreditlar tushganda brauzerda tezkor bildirishnoma oling.",
+    "blockedTitle": "Bildirishnomalar bloklangan",
+    "blockedText": "Bu sayt uchun brauzer bildirishnomalari bloklangan. Brauzer sayt sozlamalaridan ruxsat bering va sahifani yangilang.",
+    "unsupported": "Bu brauzer web push bildirishnomalarini qo‘llab-quvvatlamaydi (iOS’da avval Mockmee’ni bosh ekranga qo‘shing).",
+    "httpsRequired": "Brauzer bildirishnomalari uchun HTTPS ulanishi talab qilinadi.",
+    "notConfigured": "Bu serverda push bildirishnomalari hali sozlanmagan.",
+    "serverNotConfigured": "Serverda Firebase Admin kalitlari sozlanmagan (FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY).",
+    "enabledToast": "Brauzer bildirishnomalari yoqildi",
+    "disabledToast": "Ushbu qurilmada brauzer bildirishnomalari o‘chirildi",
+    "failed": "Brauzer bildirishnomalarini yoqib bo‘lmadi",
+    "sendTest": "Sinov bildirishnomasini yuborish",
+    "testSent": "Sinov bildirishnomasi yuborildi — brauzeringizni tekshiring",
+    "testFailed": "Sinov bildirishnomasini yuborib bo‘lmadi"
   }
 }

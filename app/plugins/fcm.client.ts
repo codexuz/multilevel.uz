@@ -1,9 +1,10 @@
-// Registers the current device for push once the user is signed in.
+// Syncs the current device's push token after sign-in ONLY when the user already granted browser
+// notification permission (modern browsers block Notification.requestPermission() outside user gestures).
 export default defineNuxtPlugin(() => {
   const { loggedIn } = useMe()
-  const { enable } = useFcm()
+  const { syncIfGranted } = useFcm()
 
   watch(loggedIn, (isIn) => {
-    if (isIn) enable()
+    if (isIn) void syncIfGranted()
   }, { immediate: true })
 })

@@ -48,6 +48,10 @@ export const users = pgTable('users', {
   dailyGoal: integer('daily_goal').notNull().default(30),
   /** Made for a walk-in candidate of a mock session: it signs in only at their seat (mock-sessions.ts). */
   mockOnly: boolean('mock_only').notNull().default(false),
+  /** Last authenticated activity on the site (throttled updates); used to detect 30+ day inactivity. */
+  lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
+  /** When the pre-purge Telegram warning was sent for inactivity; cleared on return. */
+  inactivityWarnedAt: timestamp('inactivity_warned_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 })

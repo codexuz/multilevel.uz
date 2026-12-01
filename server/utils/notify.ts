@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { users } from '../database/schema'
 import { telegramApi, telegramBotToken } from './telegram'
+import { sendPush } from './firebase'
 import { MSG, asLocale, criterionLabel, typeLabel, type Locale, type Offer } from './messages'
 
 /**
@@ -79,13 +80,28 @@ export const notifyMarked = (userId: string, attemptId: string, skill: string, s
   text: MSG.marked(l, skill, score, cefr, band), path: `/results/${attemptId}`, button: MSG.markedButton[l]
 }))
 
-export const notifyAiReview = (userId: string, reviewId: string, attemptId: string | null, score: number, cefr: string, skill = 'WRITING', band = false) => notifyTelegram(userId, l => ({
-  text: MSG.aiReview(l, skill, score, cefr, band), path: attemptId ? `/results/${attemptId}` : `/feedback/${reviewId}`, button: MSG.aiReviewButton[l]
-}))
+export const notifyAiReview = async (userId: string, reviewId: string, attemptId: string | null, score: number, cefr: string, skill = 'WRITING', band = false) => {
+  const path = attemptId ? `/results/${attemptId}` : `/feedback/${reviewId}`
+  void sendPush([userId], {
+    title: 'Your AI feedback is ready',
+    body: `Estimated ${skill === 'SPEAKING' ? 'Speaking' : 'Writing'} ${band ? `band ${Number(score).toFixed(1)}` : `${score}/75`} (${cefr}).`,
+    data: { url: path }
+  }).catch(() => {})
+  return notifyTelegram(userId, l => ({
+    text: MSG.aiReview(l, skill, score, cefr, band), path, button: MSG.aiReviewButton[l]
+  }))
+}
 
-export const notifyInviteReward = (userId: string, credits: number) => notifyTelegram(userId, l => ({
-  text: MSG.inviteReward(l, credits), path: '/earn', button: MSG.inviteRewardButton[l]
-}))
+export const notifyInviteReward = async (userId: string, credits: number) => {
+  void sendPush([userId], {
+    title: `+${credits} credit${credits === 1 ? '' : 's'} earned`,
+    body: 'A friend you invited finished their first test.',
+    data: { url: '/earn' }
+  }).catch(() => {})
+  return notifyTelegram(userId, l => ({
+    text: MSG.inviteReward(l, credits), path: '/earn', button: MSG.inviteRewardButton[l]
+  }))
+}
 
 /** A promo offer is worded in the user's language when it is sent. */
 type OfferOf = ((l: Locale) => Offer) | null
