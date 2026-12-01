@@ -151,6 +151,9 @@ function stepSurface(l: LessonRow, st: ExerciseStep, modIdx: number) {
   return themeFor(modIdx).step
 }
 
+/** NuxtLink for <component :is>: resolved here, as a call inside the template renders a bare <nuxtlink> tag. */
+const NuxtLinkComponent = resolveComponent('NuxtLink')
+
 const isLocked = (l: LessonRow) => !c.value!.access.learn || (l.drip.locked && !c.value!.access.teaches)
 const isCurrentNode = (l: LessonRow) => c.value!.access.learn && !c.value!.access.teaches && nextLesson.value?.id === l.id && !l.done
 
@@ -519,7 +522,7 @@ function lockLabel(drip: DripState): string {
                       data-testid="path-step"
                     >
                       <component
-                        :is="c!.access.learn && !isLocked(stone.l) ? resolveComponent('NuxtLink') : 'button'"
+                        :is="c!.access.learn && !isLocked(stone.l) ? NuxtLinkComponent : 'button'"
                         :to="c!.access.learn && !isLocked(stone.l) ? stepPath(stone.l, stone.st) : undefined"
                         :type="c!.access.learn && !isLocked(stone.l) ? undefined : 'button'"
                         class="duo-node size-13 sm:size-14 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
@@ -568,7 +571,7 @@ function lockLabel(drip: DripState): string {
 
                         <!-- 3D Circular Stepping-Stone Button -->
                         <component
-                          :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
+                          :is="c!.access.learn ? NuxtLinkComponent : 'button'"
                           :to="c!.access.learn ? lessonPath(l) : undefined"
                           :type="c!.access.learn ? undefined : 'button'"
                           class="duo-node size-17 sm:size-19 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
@@ -584,7 +587,7 @@ function lockLabel(drip: DripState): string {
 
                         <!-- Crisp Node Title & Type Pill -->
                         <component
-                          :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
+                          :is="c!.access.learn ? NuxtLinkComponent : 'button'"
                           :to="c!.access.learn ? lessonPath(l) : undefined"
                           :type="c!.access.learn ? undefined : 'button'"
                           class="text-center max-w-56 sm:max-w-64 group cursor-pointer"
@@ -660,7 +663,7 @@ function lockLabel(drip: DripState): string {
                     :key="l.id"
                   >
                     <component
-                      :is="c!.access.learn ? resolveComponent('NuxtLink') : 'button'"
+                      :is="c!.access.learn ? NuxtLinkComponent : 'button'"
                       :to="c!.access.learn ? lessonPath(l) : undefined"
                       :type="c!.access.learn ? undefined : 'button'"
                       class="w-full flex items-center gap-3 px-4 py-2.5 text-start cursor-pointer hover:bg-elevated/50"
