@@ -339,6 +339,15 @@ function finish(tasks: AiTaskInput[], parsed: WritingReviewResult) {
   }
 }
 
+/**
+ * Marks writing at once, with the exam's own examiner (IELTS bands or Multilevel criteria), for a
+ * teacher's task: no review row, no allowance (the task's own limit applies).
+ */
+export async function markWritingNow(tasks: AiTaskInput[], userId: string, locale: string | null) {
+  const { parsed } = await assess(tasks, userId, locale)
+  return isIelts(tasks) ? finishIelts(tasks, parsed as z.infer<typeof IeltsWritingReview>) : finish(tasks, parsed as WritingReviewResult)
+}
+
 /** Runs a PENDING review and stores what came back (or why it failed). */
 async function run(id: string, notify = true) {
   const db = useDb()

@@ -432,8 +432,9 @@ export const testStudents = pgTable('test_students', {
 export const assignments = pgTable('assignments', {
   id: uuid('id').primaryKey().defaultRandom(),
   groupId: uuid('group_id').notNull().references(() => classGroups.id, { onDelete: 'cascade' }),
-  testId: uuid('test_id').notNull().references(() => tests.id, { onDelete: 'cascade' }),
-  skill: text('skill').notNull(),
+  /** The first test piece's test, skill and part (kept for older readers); null when it has no test piece. */
+  testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }),
+  skill: text('skill'),
   partNumber: integer('part_number'),
   note: text('note'),
   dueAt: timestamp('due_at', { withTimezone: true }),
@@ -453,10 +454,72 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   id: uuid('id').primaryKey().defaultRandom(),
   assignmentId: uuid('assignment_id').notNull().references(() => assignments.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(1),
-  testId: uuid('test_id').notNull().references(() => tests.id, { onDelete: 'cascade' }),
-  skill: text('skill').notNull(),
-  partNumber: integer('part_number')
-}, t => [index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position), index('assignment_pieces_test_idx').on(t.testId)])
+  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz). */
+  kind: text('kind').notNull().default('TEST'),
+  testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }),
+  skill: text('skill'),
+  partNumber: integer('part_number'),
+  taskId: uuid('task_id').references(() => teacherTasks.id, { onDelete: 'cascade' }),
+  exerciseId: uuid('exercise_id').references(() => lessonExercises.id, { onDelete: 'cascade' })
+}, t => [
+  index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position),
+  index('assignment_pieces_test_idx').on(t.testId),
+  index('assignment_pieces_task_idx').on(t.taskId),
+  index('assignment_pieces_exercise_idx').on(t.exerciseId)
+])
+
+/**
+ * A task in a teacher's bank (shared/utils/tasks.ts): instructions and attachments, what students hand
+ * in (text, voice, files) and how it is marked (who, against what, on which scale, what they see).
+ */
+export const teacherTasks = pgTable('teacher_tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  teacherId: uuid('teacher_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** IELTS | MULTILEVEL, or null for any group. */
+  exam: text('exam'),
+  title: text('title').notNull(),
+  /** Sanitized rich text. */
+  instructions: text('instructions'),
+  attachments: jsonb('attachments').notNull().default([]),
+  response: jsonb('response').notNull(),
+  marking: jsonb('marking').notNull(),
+  archived: boolean('archived').notNull().default(false),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [index('teacher_tasks_teacher_idx').on(t.teacherId, t.updatedAt)])
+
+/**
+ * A student's hand-in of a task set as a piece of work: what they wrote, recorded and uploaded, the
+ * AI's review, and the teacher's mark. Each new hand-in (after a return, or a resubmission) is a new row.
+ */
+export const taskSubmissions = pgTable('task_submissions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  pieceId: uuid('piece_id').notNull().references(() => assignmentPieces.id, { onDelete: 'cascade' }),
+  taskId: uuid('task_id').notNull().references(() => teacherTasks.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  attemptNumber: integer('attempt_number').notNull().default(1),
+  text: text('text'),
+  recordings: jsonb('recordings').notNull().default([]),
+  files: jsonb('files').notNull().default([]),
+  /** SUBMITTED | MARKING | AI_MARKED | MARKED | RETURNED | AI_FAILED */
+  status: text('status').notNull().default('SUBMITTED'),
+  ai: jsonb('ai'),
+  aiPercent: integer('ai_percent'),
+  teacherPercent: integer('teacher_percent'),
+  teacherComment: text('teacher_comment'),
+  markedById: uuid('marked_by_id').references(() => users.id, { onDelete: 'set null' }),
+  markedAt: timestamp('marked_at', { withTimezone: true }),
+  /** The mark that counts (0..100): the teacher's, or the AI's when the AI alone marks. */
+  finalPercent: integer('final_percent'),
+  late: boolean('late').notNull().default(false),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('task_submissions_piece_user_idx').on(t.pieceId, t.userId, t.submittedAt),
+  index('task_submissions_task_idx').on(t.taskId),
+  index('task_submissions_status_idx').on(t.status, t.submittedAt)
+])
 
 // ---------- relations ----------
 // ---------- Billing ----------

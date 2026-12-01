@@ -202,8 +202,10 @@ export const MSG = {
     return ({ en: `${s} of ${escapeHtml(test)}`, uz: `${escapeHtml(test)}: ${s}`, ru: `${escapeHtml(test)}: ${s}` })[l]
   },
   /** Several pieces of work: up to three named, then how many more. */
-  workList: (l: Locale, pieces: { skill: string, partNumber: number | null, test: { title: string } | null }[]) => {
-    const named = pieces.slice(0, 3).map(p => MSG.workWhat(l, p.skill, p.partNumber, p.test?.title ?? ''))
+  workList: (l: Locale, pieces: { kind?: string, skill: string | null, partNumber: number | null, test: { title: string } | null, title?: string | null }[]) => {
+    const named = pieces.slice(0, 3).map(p => (p.kind === 'TASK' || p.kind === 'EXERCISE' || !p.skill
+      ? `${({ TASK: { en: 'Task', uz: 'Topshiriq', ru: 'Задание' }, EXERCISE: { en: 'Quiz', uz: 'Test-mashq', ru: 'Тест' } } as Record<string, Record<Locale, string>>)[p.kind ?? 'TASK']?.[l] ?? ''}: ${escapeHtml(p.title ?? '')}`
+      : MSG.workWhat(l, p.skill, p.partNumber, p.test?.title ?? '')))
     const more = pieces.length - named.length
     return named.join('; ') + (more > 0 ? ({ en: ` and ${more} more`, uz: ` va yana ${more} ta`, ru: ` и ещё ${more}` })[l] : '')
   },
@@ -217,6 +219,18 @@ ${escapeHtml(group)} guruhidan. ${dayText(l, due, true)} gacha topshiring.`,
     ru: `⏰ <b>Скоро срок: ${what}</b>
 От группы ${escapeHtml(group)}. Сдайте до ${dayText(l, due, true)}.`
   })[l],
+  /** A task handed in for a group was marked (by the teacher, or by the AI alone). */
+  taskMarked: (l: Locale, task: string, mark: string, group: string) => ({
+    en: `✅ <b>Your work was marked: ${escapeHtml(task)}</b>\n${escapeHtml(group)} · <b>${escapeHtml(mark)}</b>. See the feedback.`,
+    uz: `✅ <b>Ishingiz baholandi: ${escapeHtml(task)}</b>\n${escapeHtml(group)} · <b>${escapeHtml(mark)}</b>. Izohlarni ko‘ring.`,
+    ru: `✅ <b>Ваша работа оценена: ${escapeHtml(task)}</b>\n${escapeHtml(group)} · <b>${escapeHtml(mark)}</b>. Посмотрите отзыв.`
+  })[l],
+  /** The teacher returned a hand-in to be done again. */
+  taskReturned: (l: Locale, task: string, group: string, comment: string | null) => ({
+    en: `↩️ <b>Please redo: ${escapeHtml(task)}</b>\n${escapeHtml(group)}. Your teacher returned your work.`,
+    uz: `↩️ <b>Qayta bajaring: ${escapeHtml(task)}</b>\n${escapeHtml(group)}. Ustozingiz ishingizni qaytardi.`,
+    ru: `↩️ <b>Переделайте: ${escapeHtml(task)}</b>\n${escapeHtml(group)}. Учитель вернул вашу работу.`
+  })[l] + (comment ? `\n\n${escapeHtml(comment)}` : ''),
   /** A teacher marked a written response in a course quiz. */
   writtenMarked: (l: Locale, quiz: string, score: number, spoken = false) => ({
     en: `✅ <b>Your teacher marked your ${spoken ? 'spoken' : 'written'} answer</b>

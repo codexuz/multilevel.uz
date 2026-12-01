@@ -242,7 +242,10 @@ function maskResultsMap(results: Record<string, LmsQuestionGrade>, reveal: boole
 async function checkExerciseAccess(viewer: Viewer, exercise: Exercise) {
   const lesson = await findLesson(exercise.lessonId)
   const course = await findCourse(lesson.courseId)
-  const access = await accessTo(viewer, course)
+  let access = await accessTo(viewer, course)
+  // A quiz the teacher set for one of my groups is open to me (whatever the course's drip says).
+  const assigned = (!access.see || !access.learn) && await quizSetForMe(viewer.id, exercise.id)
+  if (assigned) access = { ...access, see: true, learn: true }
   if (!access.see || !access.learn) throw createError({ statusCode: 403, message: 'Enroll in the course to access this exercise' })
 
   const { modules, lessons } = await loadOrderedCurriculum(course.id)
@@ -251,7 +254,7 @@ async function checkExerciseAccess(viewer: Viewer, exercise: Exercise) {
     : []
   const dripMap = evaluateCourseDrip(course, modules, lessons, new Set(doneRows.map(r => r.id)), access.teaches)
   const drip = dripMap.get(lesson.id)
-  if (!access.teaches && drip?.locked) {
+  if (!access.teaches && !assigned && drip?.locked) {
     throw createError({ statusCode: 403, message: 'This lesson is currently locked by content drip', data: { code: 'DRIP_LOCKED', drip } })
   }
   const idx = lessons.findIndex(l => l.id === lesson.id)
