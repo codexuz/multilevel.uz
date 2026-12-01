@@ -185,10 +185,10 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 
       />
     </UCard>
 
-    <!-- Teacher Reference Attachments -->
+    <!-- Teacher Reference Attachments: images shown inline, other files downloaded as Blobs -->
     <UCard
       v-if="files.length"
-      :ui="{ body: 'flex flex-col gap-2' }"
+      :ui="{ body: 'flex flex-col gap-3' }"
     >
       <template #header>
         <div class="flex items-center gap-2 font-semibold text-sm text-highlighted">
@@ -199,20 +199,9 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 
           {{ t('assignment.attachmentsLabel') }}
         </div>
       </template>
-      <UButton
-        v-for="(f, i) in files"
-        :key="`${f.url}-${i}`"
-        :to="f.url"
-        target="_blank"
-        rel="noopener"
-        external
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-file-text"
-        trailing-icon="i-lucide-download"
-        :label="sizeText(f.size) ? `${f.name} (${sizeText(f.size)})` : f.name"
-        block
-        :ui="{ base: 'justify-between' }"
+      <CourseAttachmentList
+        :files="files"
+        :download-url="i => `/api/course-lessons/${lessonId}/files/${i}`"
       />
     </UCard>
 
@@ -316,7 +305,15 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 
               :key="`${f.url}-${fi}`"
               class="flex items-center justify-between gap-2 rounded-lg bg-elevated/50 ring ring-default px-3 py-1.5 text-sm"
             >
-              <span class="truncate">{{ f.name }} <span class="text-xs text-muted">({{ sizeText(f.size) }})</span></span>
+              <div class="flex items-center gap-2 min-w-0">
+                <img
+                  v-if="isImageFile(f)"
+                  :src="mediaUrl(f.url)"
+                  :alt="f.name"
+                  class="size-10 rounded object-cover shrink-0 ring ring-default bg-default"
+                >
+                <span class="truncate">{{ f.name }} <span class="text-xs text-muted">({{ sizeText(f.size) }})</span></span>
+              </div>
               <UButton
                 icon="i-lucide-x"
                 size="xs"
@@ -400,24 +397,12 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 
           class="text-sm text-toned rich-content"
           v-html="sub.content"
         />
-        <div
+        <CourseAttachmentList
           v-if="sub.attachments.length"
-          class="flex flex-wrap gap-1.5"
-        >
-          <UButton
-            v-for="(a, ai) in sub.attachments"
-            :key="`${sub.id}-f-${ai}`"
-            :to="a.url"
-            target="_blank"
-            rel="noopener"
-            external
-            size="xs"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-paperclip"
-            :label="a.name"
-          />
-        </div>
+          :files="sub.attachments"
+          :download-url="i => `/api/course-assignments/submissions/${sub.id}/files/${i}`"
+          compact
+        />
         <div
           v-if="sub.feedback"
           class="rounded-lg bg-default ring ring-default p-2.5 text-xs"

@@ -1,3 +1,4 @@
+import type { H3Event } from 'h3'
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
@@ -47,4 +48,37 @@ export function s3KeyFromUrl(url: string): string | null {
 /** Short-lived signed GET URL for a private object (default 5 min). */
 export function presignGetObject(key: string, expiresIn = 300): Promise<string> {
   return getSignedUrl(useS3Client(), new GetObjectCommand({ Bucket: s3Bucket(), Key: key }), { expiresIn })
+}
+
+function contentDisposition(fileName: string): string {
+  const clean = fileName.replace(/[\r\n"/\\]+/g, '_').trim() || 'attachment'
+  const ascii = clean.replace(/[^\x20-\x7E]+/g, '_')
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`
+}
+
+/** Streams an S3 object as an attachment download after verifying its key prefix. */
+export async function streamS3Download(event: H3Event, url: string, fileName: string, allowedPrefix: string) {
+  const key = s3KeyFromUrl(url)
+  if (!key || !key.startsWith(allowedPrefix)) {
+    throw createError({ statusCode: 404, message: 'File not found' })
+  }
+
+  let obj
+  try {
+    obj = await useS3Client().send(new GetObjectCommand({ Bucket: s3Bucket(), Key: key }))
+  } catch (err: any) {
+    if (err?.$metadata?.httpStatusCode === 404 || err?.name === 'NoSuchKey') {
+      throw createError({ statusCode: 404, message: 'File not found in storage' })
+    }
+    throw err
+  }
+  if (!obj.Body) throw createError({ statusCode: 404, message: 'File is empty' })
+
+  setHeader(event, 'Content-Type', obj.ContentType || 'application/octet-stream')
+  setHeader(event, 'Content-Disposition', contentDisposition(fileName || 'attachment'))
+  setHeader(event, 'X-Content-Type-Options', 'nosniff')
+  setHeader(event, 'Cache-Control', 'private, max-age=300')
+  if (obj.ContentLength != null) setHeader(event, 'Content-Length', obj.ContentLength)
+
+  return sendStream(event, obj.Body.transformToWebStream())
 }
