@@ -11,6 +11,7 @@ export interface AttachmentItem {
   name: string
   url: string
   size?: number | null
+  type?: string | null
 }
 
 const props = withDefaults(defineProps<{
@@ -24,9 +25,14 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 const toast = useToast()
 
+const AUDIO_EXT_RE = /\.(?:mp3|m4a|wav|ogg|webm|aac|flac)$/i
+const isImg = (f: AttachmentItem) => !!f.type?.startsWith('image/') || isImageFile(f)
+const isAud = (f: AttachmentItem) => !isImg(f) && (!!f.type?.startsWith('audio/') || AUDIO_EXT_RE.test(f.name) || AUDIO_EXT_RE.test((f.url ?? '').split(/[?#]/)[0] ?? ''))
+
 const indexed = computed(() => props.files.map((file, index) => ({ file, index })))
-const images = computed(() => indexed.value.filter(i => isImageFile(i.file)))
-const documents = computed(() => indexed.value.filter(i => !isImageFile(i.file)))
+const images = computed(() => indexed.value.filter(i => isImg(i.file)))
+const audios = computed(() => indexed.value.filter(i => isAud(i.file)))
+const documents = computed(() => indexed.value.filter(i => !isImg(i.file) && !isAud(i.file)))
 
 const downloadingIdx = ref<number | null>(null)
 const lightbox = ref<{ file: AttachmentItem, index: number } | null>(null)
@@ -100,6 +106,34 @@ async function onDownload(index: number, name: string) {
           </div>
         </figcaption>
       </figure>
+    </div>
+
+    <!-- Inline Audio Players + Blob Download -->
+    <div
+      v-if="audios.length"
+      class="flex flex-col gap-2"
+    >
+      <div
+        v-for="item in audios"
+        :key="`${item.file.url}-${item.index}`"
+        class="flex items-center gap-2"
+      >
+        <AudioPlayer
+          :src="mediaUrl(item.file.url)"
+          :compact="compact"
+          class="flex-1 min-w-0"
+        />
+        <UButton
+          type="button"
+          icon="i-lucide-download"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :loading="downloadingIdx === item.index"
+          :aria-label="t('sit.download')"
+          @click="onDownload(item.index, item.file.name)"
+        />
+      </div>
     </div>
 
     <!-- Non-Image File Blob Downloads -->

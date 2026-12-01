@@ -87,6 +87,8 @@ const atSeat = computed(() => !!data.value?.seat)
 const practiceMode = computed(() => !atSeat.value && route.query.mode === 'practice')
 // Allow students to report paper errors to admins via Telegram bot from any exam header.
 provide(EXAM_REPORT_CONTEXT, computed(() => (data.value ? { slug: data.value.test.slug, title: data.value.test.title, skill } : null)))
+// Practice mode translator ("Tarjima" popover on text selection): Reading & Listening only, never in timed exam or mock seat.
+provide(PRACTICE_TRANSLATOR_ENABLED, computed(() => practiceMode.value && (skill === 'READING' || skill === 'LISTENING')))
 // My Words: a part practised on its own (or practice mode) shows what a saved word means at once; a whole timed section only
 // keeps it, for the result page, so it stays like the real test. Not at a mock session's seat.
 provideWordSaver({ mode: () => (partNo || practiceMode.value ? 'card' : 'quiet'), enabled: () => !atSeat.value })

@@ -3090,6 +3090,11 @@
     "speed": "Playback speed",
     "startSkill": "Practice {skill}",
     "title": "Untimed practice mode",
+    "translateBtn": "Tarjima",
+    "translateEmpty": "No translation returned.",
+    "translateFailed": "Could not translate right now.",
+    "translateTitle": "Translator",
+    "translating": "Translating…",
     "unmute": "Unmute",
     "untimed": "No timer"
   },

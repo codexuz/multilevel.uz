@@ -15,12 +15,20 @@ const COLORS = [
 
 const { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, selection } = useHighlighter()
 const pick = useWordPick()
+const translator = usePracticeTranslator()
 const canSaveWord = computed(() => props.saveWords && popup.value.visible && !popup.value.highlightId && pick.canSave(selection()))
+const canTranslate = computed(() => popup.value.visible && !popup.value.highlightId && translator.canTranslate(selection()))
 
 function saveWord() {
   const range = selection()
   closePopup()
   pick.saveRange(range, props.partId)
+}
+
+function translateSelection() {
+  const range = selection()
+  closePopup()
+  translator.openFromRange(range)
 }
 
 const noteOpen = ref(false)
@@ -125,6 +133,16 @@ function saveNote(text: string) {
               @mousedown.prevent.stop="saveWord"
             />
           </UTooltip>
+          <UButton
+            v-if="canTranslate"
+            icon="i-lucide-languages"
+            :label="t('practiceMode.translateBtn')"
+            color="primary"
+            variant="soft"
+            size="xs"
+            data-testid="translate-selection"
+            @mousedown.prevent.stop="translateSelection"
+          />
         </template>
       </UCard>
     </template>
@@ -137,6 +155,13 @@ function saveNote(text: string) {
       :text="pick.card.value.text"
       @close="pick.close"
       @removed="pick.close"
+    />
+
+    <ExamTranslatePopover
+      v-if="translator.state.value"
+      :anchor="translator.state.value.anchor"
+      :text="translator.state.value.text"
+      @close="translator.close"
     />
 
     <ExamNotesSlideover

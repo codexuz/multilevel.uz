@@ -162,7 +162,6 @@ const stateOf = (s: Sub) => {
   return { icon: 'i-lucide-hourglass', color: 'text-primary', label: t('tasks.sWaiting') }
 }
 const isImage = (f: TaskAttachment) => (f.type ?? '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.url)
-const isAudio = (f: TaskAttachment) => (f.type ?? '').startsWith('audio/')
 const passed = (s: Sub) => (s.finalPercent ?? 0) >= (task.value?.marking.passMark ?? 60)
 const fileSize = (n: number | null) => (n == null ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 </script>
@@ -223,44 +222,11 @@ const fileSize = (n: number | null) => (n == null ? '' : n > 1048576 ? `${(n / 1
             class="rich-content text-highlighted"
             v-html="task.instructions"
           />
-          <div
+          <CourseAttachmentList
             v-if="task.attachments.length"
-            class="grid sm:grid-cols-2 gap-2"
-          >
-            <template
-              v-for="f in task.attachments"
-              :key="f.url"
-            >
-              <a
-                v-if="isImage(f)"
-                :href="mediaUrl(f.url)"
-                target="_blank"
-                rel="noopener"
-                class="sm:col-span-2"
-              >
-                <img
-                  :src="mediaUrl(f.url)"
-                  :alt="f.name"
-                  class="rounded-xl ring ring-default w-full object-contain max-h-[28rem] bg-muted"
-                >
-              </a>
-              <AudioPlayer
-                v-else-if="isAudio(f)"
-                :src="mediaUrl(f.url)"
-                class="sm:col-span-2"
-              />
-              <UButton
-                v-else
-                :to="mediaUrl(f.url)"
-                target="_blank"
-                :label="f.name"
-                icon="i-lucide-file-down"
-                color="neutral"
-                variant="outline"
-                class="justify-start"
-              />
-            </template>
-          </div>
+            :files="task.attachments"
+            :download-url="i => `/api/tasks/${task?.id}/files/${i}`"
+          />
           <details
             v-if="task.marking.criteria.length"
             class="text-sm"
@@ -427,17 +393,11 @@ const fileSize = (n: number | null) => (n == null ? '' : n > 1048576 ? `${(n / 1
                 :src="mediaUrl(r.audioUrl)"
                 compact
               />
-              <UButton
-                v-for="f in latest.files"
-                :key="f.url"
-                :to="mediaUrl(f.url)"
-                target="_blank"
-                :label="f.name"
-                icon="i-lucide-paperclip"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                class="justify-start"
+              <CourseAttachmentList
+                v-if="latest.files.length"
+                :files="latest.files"
+                :download-url="i => `/api/task-submissions/${latest?.id}/files/${i}`"
+                compact
               />
             </div>
           </details>

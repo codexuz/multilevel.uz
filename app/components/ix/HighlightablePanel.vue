@@ -14,13 +14,21 @@ const props = defineProps<{
 const { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, selection } = useHighlighter()
 const chrome = useIxChrome()
 const pick = useWordPick()
+const translator = usePracticeTranslator()
 const { t } = useI18n()
 const canSaveWord = computed(() => props.saveWords && popup.value.visible && !popup.value.highlightId && pick.canSave(selection()))
+const canTranslate = computed(() => popup.value.visible && !popup.value.highlightId && translator.canTranslate(selection()))
 
 function saveWord() {
   const range = selection()
   closePopup()
   pick.saveRange(range, props.partId)
+}
+
+function translateSelection() {
+  const range = selection()
+  closePopup()
+  translator.openFromRange(range)
 }
 
 function highlight() {
@@ -132,6 +140,14 @@ function onContextMenu(e: MouseEvent) {
           >
             <UIcon name="i-lucide-book-plus" />{{ t('words.saveShort') }}<br>{{ t('words.wordShort') }}
           </button>
+          <button
+            v-if="canTranslate"
+            type="button"
+            data-testid="translate-selection"
+            @click="translateSelection"
+          >
+            <UIcon name="i-lucide-languages" />{{ t('practiceMode.translateBtn') }}
+          </button>
         </template>
       </div>
     </template>
@@ -144,6 +160,13 @@ function onContextMenu(e: MouseEvent) {
       :text="pick.card.value.text"
       @close="pick.close"
       @removed="pick.close"
+    />
+
+    <ExamTranslatePopover
+      v-if="translator.state.value"
+      :anchor="translator.state.value.anchor"
+      :text="translator.state.value.text"
+      @close="translator.close"
     />
   </div>
 </template>
