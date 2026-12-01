@@ -83,14 +83,14 @@ export default defineNuxtConfig({
       },
       // Public base URL objects are served from (CDN / bucket public URL)
       s3PublicUrl: process.env.S3_PUBLIC_URL,
-      // Firebase web SDK config (client FCM)
+      // Firebase web SDK config (client FCM) — default to '' so Nitro preserves keys for runtime NUXT_PUBLIC_FIREBASE_* env overrides
       firebase: {
-        apiKey: process.env.NUXT_PUBLIC_FIREBASE_API_KEY,
-        authDomain: process.env.NUXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-        projectId: process.env.NUXT_PUBLIC_FIREBASE_PROJECT_ID,
-        messagingSenderId: process.env.NUXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-        appId: process.env.NUXT_PUBLIC_FIREBASE_APP_ID,
-        vapidKey: process.env.NUXT_PUBLIC_FIREBASE_VAPID_KEY
+        apiKey: process.env.NUXT_PUBLIC_FIREBASE_API_KEY || '',
+        authDomain: process.env.NUXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
+        projectId: process.env.NUXT_PUBLIC_FIREBASE_PROJECT_ID || '',
+        messagingSenderId: process.env.NUXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
+        appId: process.env.NUXT_PUBLIC_FIREBASE_APP_ID || '',
+        vapidKey: process.env.NUXT_PUBLIC_FIREBASE_VAPID_KEY || ''
       }
     }
   },
@@ -122,7 +122,7 @@ export default defineNuxtConfig({
   sourcemap: { server: false, client: false },
 
   compatibilityDate: '2026-06-30',
-  // Background jobs on a timer (server/tasks): exam plan, marking and online class reminders, and live mocks.
+  // Background jobs on a timer (server/tasks): exam plan, marking and online class reminders, live mocks, and inactive user cleanup.
   // Times are UTC (Tashkent is UTC+5).
   nitro: {
     experimental: { tasks: true },
@@ -137,6 +137,8 @@ export default defineNuxtConfig({
       '7 * * * *': ['live:mocks', 'reminders:marking', 'reminders:work'],
       // Online classes starting soon.
       '*/5 * * * *': ['lessons:remind'],
+      // 07:15 in Tashkent: warn/purge student accounts inactive > 30 days.
+      '15 2 * * *': ['users:purge-inactive'],
       // 09:41 in Tashkent
       '41 4 * * *': ['reminders:plan']
     }

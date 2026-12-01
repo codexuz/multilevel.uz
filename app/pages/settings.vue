@@ -64,6 +64,7 @@ async function revoke(id: string) {
         />
       </UCard>
       <TelegramNotifySettings />
+      <PushNotifySettings />
       <p class="text-muted">
         {{ t('settings.devices') }}
       </p>

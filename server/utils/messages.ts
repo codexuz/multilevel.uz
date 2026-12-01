@@ -304,5 +304,19 @@ ${escapeHtml(quiz)}: <b>${score}/100</b>. Посмотрите коммента�
     en: `I scored ${band ? `band ${resultText(score, true)}` : `${score}/75`} (${levelText(l, cefr)}) in ${band ? 'IELTS' : 'Multilevel'} ${skillName(l, skill)}. Can you beat it? Practise free:`,
     uz: `${band ? 'IELTS' : 'Multilevel'} ${skillName(l, skill)} bo‘limida ${band ? `${resultText(score, true)} band` : `${score}/75 ball`} (${levelText(l, cefr)}) oldim. Undan yuqori ola olasizmi? Bepul mashq qiling:`,
     ru: `Я набрал(а) ${band ? `band ${resultText(score, true)}` : `${score}/75`} (${levelText(l, cefr)}) в ${band ? 'IELTS' : 'Multilevel'}, раздел «${skillName(l, skill)}». Сможете лучше? Тренируйтесь бесплатно:`
-  })[l]
+  })[l],
+
+  inactivityWarning: (l: Locale, daysLeft: number) => ({
+    en: `⚠️ <b>Your Mockmee account will be deleted in ${days(l, daysLeft)}</b>\nYou have not been active for over 3 weeks. Open Mockmee and sign in within ${days(l, daysLeft)} — otherwise your account, test attempts, and all saved data will be permanently removed.`,
+    uz: `⚠️ <b>Mockmee hisobingiz ${days(l, daysLeft)}dan keyin o‘chiriladi</b>\n3 haftadan ortiq vaqt davomida faol bo‘lmadingiz. ${days(l, daysLeft)} ichida Mockmee’ga kiring — aks holda hisobingiz, test urinishlaringiz va barcha saqlangan ma’lumotlaringiz butunlay o‘chiriladi.`,
+    ru: `⚠️ <b>Ваш аккаунт Mockmee будет удалён через ${days(l, daysLeft)}</b>\nВы не заходили больше 3 недель. Войдите в Mockmee в течение ${days(l, daysLeft)} — иначе ваш аккаунт, все попытки и сохранённые данные будут безвозвратно удалены.`
+  })[l],
+  inactivityWarningButton: { en: 'Keep my account', uz: 'Hisobimni saqlab qolish', ru: 'Сохранить аккаунт' },
+
+  inactivityPurged: (l: Locale) => ({
+    en: '🗑️ <b>Your Mockmee account has been removed</b>\nBecause your account was inactive for more than a month, your account, test attempts, and saved data have been deleted. You can always sign in again to start fresh.',
+    uz: '🗑️ <b>Mockmee hisobingiz o‘chirildi</b>\nBir oydan ortiq faol bo‘lmaganingiz sababli hisobingiz, test urinishlaringiz va saqlangan ma’lumotlaringiz o‘chirildi. Istalgan vaqtda qaytadan kirib boshlashingiz mumkin.',
+    ru: '🗑️ <b>Ваш аккаунт Mockmee удалён</b>\nИз-за неактивности более месяца ваш аккаунт, попытки и сохранённые данные были удалены. Вы всегда можете зарегистрироваться снова и начать заново.'
+  })[l],
+  inactivityPurgedButton: { en: 'Open Mockmee', uz: 'Mockmee’ni ochish', ru: 'Открыть Mockmee' }
 }

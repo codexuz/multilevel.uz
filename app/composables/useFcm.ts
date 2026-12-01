@@ -1,66 +1,200 @@
 import type { FirebaseApp } from 'firebase/app'
 
-let appPromise: Promise<FirebaseApp | null> | null = null
-
-async function getApp(): Promise<FirebaseApp | null> {
-  const cfg = useRuntimeConfig().public.firebase as Record<string, string>
-  if (!cfg?.apiKey || !cfg?.projectId) return null
-  const { initializeApp, getApps } = await import('firebase/app')
-  return getApps()[0] ?? initializeApp({
-    apiKey: cfg.apiKey,
-    authDomain: cfg.authDomain,
-    projectId: cfg.projectId,
-    messagingSenderId: cfg.messagingSenderId,
-    appId: cfg.appId
-  })
+interface FcmClientConfig {
+  apiKey: string
+  authDomain: string
+  projectId: string
+  messagingSenderId: string
+  appId: string
+  vapidKey: string
 }
 
-/** Client-side Firebase Cloud Messaging helper. */
+export type FcmEnableResult
+  = | { ok: true, token: string }
+    | { ok: false, reason: 'unsupported' | 'insecure' | 'not_configured' | 'denied' | 'no_token' | 'error', detail?: string }
+
+let configPromise: Promise<FcmClientConfig | null> | null = null
+let appPromise: Promise<FirebaseApp | null> | null = null
+let foregroundBound = false
+
+async function loadFcmConfig(): Promise<FcmClientConfig | null> {
+  const pub = (useRuntimeConfig().public.firebase ?? {}) as Partial<FcmClientConfig>
+  if (pub.apiKey && pub.projectId && pub.messagingSenderId && pub.appId && pub.vapidKey) {
+    return {
+      apiKey: pub.apiKey,
+      authDomain: pub.authDomain || '',
+      projectId: pub.projectId,
+      messagingSenderId: pub.messagingSenderId,
+      appId: pub.appId,
+      vapidKey: pub.vapidKey
+    }
+  }
+  // Fallback to runtime endpoint (reads live container NUXT_PUBLIC_FIREBASE_* env vars).
+  const remote = await $fetch<Partial<FcmClientConfig> & { configured?: boolean }>('/api/fcm-config').catch(() => null)
+  if (remote?.apiKey && remote.projectId && remote.messagingSenderId && remote.appId && remote.vapidKey) {
+    return {
+      apiKey: remote.apiKey,
+      authDomain: remote.authDomain || '',
+      projectId: remote.projectId,
+      messagingSenderId: remote.messagingSenderId,
+      appId: remote.appId,
+      vapidKey: remote.vapidKey
+    }
+  }
+  return null
+}
+
+async function getConfig() {
+  configPromise ??= loadFcmConfig().then((cfg) => {
+    if (!cfg) configPromise = null
+    return cfg
+  })
+  return configPromise
+}
+
+async function getApp(cfg: FcmClientConfig): Promise<FirebaseApp> {
+  appPromise ??= (async () => {
+    const { initializeApp, getApps } = await import('firebase/app')
+    return getApps()[0] ?? initializeApp({
+      apiKey: cfg.apiKey,
+      authDomain: cfg.authDomain,
+      projectId: cfg.projectId,
+      messagingSenderId: cfg.messagingSenderId,
+      appId: cfg.appId
+    })
+  })()
+  return (await appPromise)!
+}
+
+/** Registers the push service worker and waits until it is active before calling FCM getToken(). */
+async function getActiveRegistration(): Promise<ServiceWorkerRegistration> {
+  const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' })
+  if (reg.active) return reg
+
+  const worker = reg.installing || reg.waiting
+  if (worker) {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => resolve(), 8000)
+      const onChange = () => {
+        if (worker.state === 'activated') {
+          clearTimeout(timeout)
+          worker.removeEventListener('statechange', onChange)
+          resolve()
+        } else if (worker.state === 'redundant') {
+          clearTimeout(timeout)
+          worker.removeEventListener('statechange', onChange)
+          reject(new Error('Service worker became redundant'))
+        }
+      }
+      worker.addEventListener('statechange', onChange)
+    })
+  }
+  return navigator.serviceWorker.ready
+}
+
+/** Client-side browser native push (FCM) helper. */
 export function useFcm() {
   const toast = useToast()
 
-  async function enable() {
-    if (!import.meta.client || !('Notification' in window)) return
-    try {
-      const { getMessaging, getToken, isSupported, onMessage } = await import('firebase/messaging')
-      if (!(await isSupported())) return
+  async function registerToken(cfg: FcmClientConfig): Promise<FcmEnableResult> {
+    const { getMessaging, getToken, isSupported, onMessage } = await import('firebase/messaging')
+    if (!(await isSupported())) return { ok: false, reason: 'unsupported' }
 
-      appPromise ??= getApp()
-      const app = await appPromise
-      if (!app) return
+    const app = await getApp(cfg)
+    const registration = await getActiveRegistration()
+    const messaging = getMessaging(app)
+    const token = await getToken(messaging, {
+      vapidKey: cfg.vapidKey,
+      serviceWorkerRegistration: registration
+    })
+    if (!token) return { ok: false, reason: 'no_token' }
 
-      const permission = await Notification.requestPermission()
-      if (permission !== 'granted') return
+    await $fetch('/api/me/fcm-token', { method: 'POST', body: { token } })
 
-      const cfg = useRuntimeConfig().public.firebase as Record<string, string>
-      const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js')
-      const messaging = getMessaging(app)
-      const token = await getToken(messaging, {
-        vapidKey: cfg.vapidKey,
-        serviceWorkerRegistration: registration
-      })
-      if (token) {
-        await $fetch('/api/me/fcm-token', { method: 'POST', body: { token } })
-      }
-
-      // Foreground messages → toast.
+    if (!foregroundBound) {
+      foregroundBound = true
       onMessage(messaging, (payload) => {
-        const n = payload.notification
-        if (n?.title) {
-          toast.add({
-            title: n.title,
-            description: n.body,
-            icon: 'i-lucide-bell',
-            actions: payload.data?.url
-              ? [{ label: 'View', onClick: () => { navigateTo(payload.data!.url as string) } }]
-              : undefined
+        const title = payload.notification?.title || payload.data?.title
+        const body = payload.notification?.body || payload.data?.body
+        const url = payload.data?.url
+        if (!title) return
+        if (document.visibilityState === 'hidden' && Notification.permission === 'granted') {
+          void registration.showNotification(title, {
+            body,
+            icon: '/favicon.ico',
+            data: { url: url || '/' }
           })
+          return
         }
+        toast.add({
+          title,
+          description: body,
+          icon: 'i-lucide-bell',
+          actions: url
+            ? [{ label: 'View', onClick: () => { navigateTo(url) } }]
+            : undefined
+        })
       })
-    } catch {
-      // FCM is best-effort; ignore failures (unsupported browser, blocked, etc.)
+    }
+
+    return { ok: true, token }
+  }
+
+  /**
+   * Safe for automatic login sync: refreshes token & foreground listener ONLY if the user
+   * already granted Notification permission (never prompts without a user gesture).
+   */
+  async function syncIfGranted(): Promise<FcmEnableResult> {
+    if (!import.meta.client || !('Notification' in window) || !('serviceWorker' in navigator)) {
+      return { ok: false, reason: 'unsupported' }
+    }
+    if (!window.isSecureContext) return { ok: false, reason: 'insecure' }
+    if (Notification.permission !== 'granted') return { ok: false, reason: 'denied' }
+    try {
+      const cfg = await getConfig()
+      if (!cfg) return { ok: false, reason: 'not_configured' }
+      return await registerToken(cfg)
+    } catch (e: any) {
+      return { ok: false, reason: 'error', detail: e?.message }
     }
   }
 
-  return { enable }
+  /** Call directly from a user click/tap gesture (Settings or Onboarding) to request permission and register push. */
+  async function enable(): Promise<FcmEnableResult> {
+    if (!import.meta.client || !('Notification' in window) || !('serviceWorker' in navigator)) {
+      return { ok: false, reason: 'unsupported' }
+    }
+    if (!window.isSecureContext) return { ok: false, reason: 'insecure' }
+    try {
+      const cfg = await getConfig()
+      if (!cfg) return { ok: false, reason: 'not_configured' }
+
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission()
+      if (permission !== 'granted') return { ok: false, reason: 'denied' }
+
+      return await registerToken(cfg)
+    } catch (e: any) {
+      return { ok: false, reason: 'error', detail: e?.message }
+    }
+  }
+
+  /** Unregisters the FCM token on this device and removes it from the current session. */
+  async function disable(): Promise<void> {
+    if (!import.meta.client) return
+    try {
+      const cfg = await getConfig()
+      if (cfg) {
+        const { deleteToken, getMessaging, isSupported } = await import('firebase/messaging')
+        if (await isSupported()) {
+          const app = await getApp(cfg)
+          await deleteToken(getMessaging(app)).catch(() => {})
+        }
+      }
+    } catch {}
+    await $fetch('/api/me/fcm-token', { method: 'DELETE' }).catch(() => {})
+  }
+
+  return { enable, disable, syncIfGranted, getConfig }
 }

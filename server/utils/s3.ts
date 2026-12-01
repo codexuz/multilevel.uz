@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectsCommand, GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 let client: S3Client | null = null
@@ -81,4 +81,26 @@ export async function streamS3Download(event: H3Event, url: string, fileName: st
   if (obj.ContentLength != null) setHeader(event, 'Content-Length', obj.ContentLength)
 
   return sendStream(event, obj.Body.transformToWebStream())
+}
+
+/** Deletes up to N S3 object keys in batches of 1000 (best-effort; skips if bucket not configured). */
+export async function deleteS3Objects(keys: string[]): Promise<number> {
+  const unique = [...new Set(keys.filter(Boolean))]
+  const bucket = s3Bucket()
+  if (!unique.length || !bucket) return 0
+  const client = useS3Client()
+  let deleted = 0
+  for (let i = 0; i < unique.length; i += 1000) {
+    const chunk = unique.slice(i, i + 1000)
+    try {
+      await client.send(new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: chunk.map(Key => ({ Key })), Quiet: true }
+      }))
+      deleted += chunk.length
+    } catch (e) {
+      console.warn('[s3] batch delete failed:', e)
+    }
+  }
+  return deleted
 }

@@ -3104,5 +3104,21 @@
     "skippedTitle": "Not brought across: {n}",
     "skippedText": "Everything else is in the course. Add these again in the builder if you need them.",
     "openIt": "Open in the builder"
+  },
+  "pushNotify": {
+    "title": "Browser notifications",
+    "description": "Receive native browser alerts when your work is marked, AI feedback is ready, or credits arrive.",
+    "blockedTitle": "Notifications blocked",
+    "blockedText": "Browser notifications are blocked for this site. Allow them in your browser site settings and reload.",
+    "unsupported": "This browser does not support web push notifications (on iOS, add Mockmee to your Home Screen first).",
+    "httpsRequired": "Browser notifications require an HTTPS connection.",
+    "notConfigured": "Push notifications are not configured on this server yet.",
+    "serverNotConfigured": "Server Firebase Admin credentials are missing (FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY).",
+    "enabledToast": "Browser notifications enabled",
+    "disabledToast": "Browser notifications disabled on this device",
+    "failed": "Could not enable browser notifications",
+    "sendTest": "Send test notification",
+    "testSent": "Test notification sent — check your browser notifications",
+    "testFailed": "Could not send test notification"
   }
 }

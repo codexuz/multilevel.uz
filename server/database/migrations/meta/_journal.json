@@ -323,6 +323,13 @@
       "when": 1796064401575,
       "tag": "0045_assignment_pieces",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796142449538,
+      "tag": "0046_user_inactivity_purge",
+      "breakpoints": true
     }
   ]
 }
