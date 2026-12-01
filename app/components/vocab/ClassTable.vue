@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { downloadBlob } from '~/services/http'
+
 /**
  * A class's vocabulary for its teacher: one row per student, ranked by this week's XP, with their
  * round attempts, mastery breakdown in each deck set to the class, accuracy, last played, CSV
@@ -6,6 +8,7 @@
  */
 const props = defineProps<{ groupId: string }>()
 const { t } = useI18n()
+const toast = useToast()
 
 interface DeckCell {
   deckId: string
@@ -45,7 +48,18 @@ const segPct = (n: number, total: number) => (total ? `${Math.round(n / total * 
 const accColor = (a: number | null) => (a == null ? 'text-dimmed' : a >= 80 ? 'text-success' : a >= 60 ? 'text-warning' : 'text-error')
 const medal = (i: number, xp: number) => (xp > 0 && i < 3 ? ['bg-xp text-white', 'bg-accented text-highlighted', 'bg-flame/70 text-white'][i] : 'text-muted')
 const when = (d: string | null) => (d ? relativeTime(d) : '—')
-const csvHref = computed(() => `/api/groups/${props.groupId}/vocab.csv`)
+const exportingCsv = ref(false)
+async function exportCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    await downloadBlob(`/api/groups/${props.groupId}/vocab.csv`)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    exportingCsv.value = false
+  }
+}
 </script>
 
 <template>
@@ -56,14 +70,15 @@ const csvHref = computed(() => `/api/groups/${props.groupId}/vocab.csv`)
       </p>
       <UButton
         v-if="data?.decks.length && data?.students.length"
-        :href="csvHref"
-        download
+        type="button"
         :label="t('vocab.exportCsv')"
         icon="i-lucide-download"
         color="neutral"
         variant="outline"
         size="sm"
+        :loading="exportingCsv"
         data-testid="class-vocab-export"
+        @click="exportCsv"
       />
       <UButton
         to="/teacher/vocabulary"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { downloadBlob } from '~/services/http'
+
 /**
  * The invigilator's board for one mock session. Candidates are added (the teacher's class students, or
  * walk-ins registered at the desk) and checked in once their ID is seen: each gets a six-digit seat
@@ -12,6 +14,19 @@ const { t } = useI18n()
 const toast = useToast()
 const route = useRoute()
 const id = String(route.params.id)
+
+const exportingCsv = ref(false)
+async function exportCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    await downloadBlob(`/api/mocks/${id}/results.csv`)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    exportingCsv.value = false
+  }
+}
 
 type Status = 'LOCKED' | 'OPEN' | 'SITTING' | 'DONE' | 'FACE_TO_FACE'
 interface Sec { status: Status, attemptId?: string, mark?: number | null, estimate?: number | null, correct?: number | null, total?: number | null, flags?: string[] | null, integrity?: any, given?: boolean }
@@ -186,16 +201,18 @@ async function removeSession() {
   >
     <template #actions>
       <UButton
-        :href="`/api/mocks/${id}/results.csv`"
+        type="button"
         :label="t('mocks.export')"
         icon="i-lucide-download"
         color="neutral"
         variant="ghost"
+        :loading="exportingCsv"
         class="max-sm:hidden"
+        @click="exportCsv"
       />
       <UDropdownMenu
         :items="[[
-          { label: t('mocks.export'), icon: 'i-lucide-download', to: `/api/mocks/${id}/results.csv`, external: true, class: 'sm:hidden' },
+          { label: t('mocks.export'), icon: 'i-lucide-download', onSelect: exportCsv, class: 'sm:hidden' },
           { label: b.session.status === 'ARCHIVED' ? t('mocks.restore') : t('mocks.archive'), icon: b.session.status === 'ARCHIVED' ? 'i-lucide-archive-restore' : 'i-lucide-archive', onSelect: archive },
           ...(!started ? [{ label: t('mocks.delete'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: removeSession }] : [])
         ]]"

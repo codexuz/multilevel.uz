@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { downloadBlob } from '~/services/http'
+
 /**
  * Deck analytics dashboard for teachers: Students progress & attempts, Per-word difficulty ranking,
  * interactive Student × Word mastery matrix, and CSV exports (students / words / matrix).
@@ -62,6 +64,7 @@ interface DeckStatsPayload {
 
 const props = defineProps<{ deckId: string }>()
 const { t } = useI18n()
+const toast = useToast()
 
 const ALL = '__ALL__'
 const selectedGroup = ref<string>(ALL)
@@ -89,10 +92,23 @@ const csvUrl = (kind: 'students' | 'words' | 'matrix') => {
   return `/api/vocab/decks/${props.deckId}/stats.csv?${qs.toString()}`
 }
 
+const exportingCsv = ref(false)
+async function exportCsv(kind: 'students' | 'words' | 'matrix') {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  try {
+    await downloadBlob(csvUrl(kind))
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    exportingCsv.value = false
+  }
+}
+
 const exportItems = computed(() => [[
-  { label: t('vocab.exportStudentsCsv'), icon: 'i-lucide-users', href: csvUrl('students'), download: true },
-  { label: t('vocab.exportWordsCsv'), icon: 'i-lucide-book-open-text', href: csvUrl('words'), download: true },
-  { label: t('vocab.exportMatrixCsv'), icon: 'i-lucide-grid-3x3', href: csvUrl('matrix'), download: true }
+  { label: t('vocab.exportStudentsCsv'), icon: 'i-lucide-users', onSelect: () => exportCsv('students') },
+  { label: t('vocab.exportWordsCsv'), icon: 'i-lucide-book-open-text', onSelect: () => exportCsv('words') },
+  { label: t('vocab.exportMatrixCsv'), icon: 'i-lucide-grid-3x3', onSelect: () => exportCsv('matrix') }
 ]])
 
 const filteredStudents = computed(() => {
@@ -252,6 +268,7 @@ const say = (term: string) => speakWord(term)
               size="sm"
               color="neutral"
               variant="outline"
+              :loading="exportingCsv"
               data-testid="deck-stats-export"
             />
           </UDropdownMenu>

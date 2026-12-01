@@ -90,7 +90,6 @@ if (error.value?.statusCode === 403 && !dripLocked.value) {
 
 useSeoMeta({ title: () => (l.value ? `${l.value.title} · ${l.value.course.title}` : t('nav.courses')), robots: 'noindex' })
 
-const sizeText = (n: number | null) => (n == null ? '' : n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 const taskName = computed(() => (l.value?.task ? `${skillLabel(l.value.task.skill)}${l.value.task.partNumber ? ` · ${partName(l.value.task.skill, l.value.task.partNumber)}` : ''}` : ''))
 
 const canTakeQuiz = (ex: LessonExerciseSummary) => {
@@ -574,10 +573,10 @@ async function onItemProgressChanged() {
           />
         </UCard>
 
-        <!-- Downloadable Handouts -->
+        <!-- Attachments: images shown inline, other files downloaded as Blobs -->
         <UCard
           v-if="l.files.length"
-          :ui="{ body: 'flex flex-col gap-2' }"
+          :ui="{ body: 'flex flex-col gap-3' }"
         >
           <template #header>
             <UUser
@@ -586,20 +585,9 @@ async function onItemProgressChanged() {
               size="sm"
             />
           </template>
-          <UButton
-            v-for="f in l.files"
-            :key="f.url"
-            :to="f.url"
-            target="_blank"
-            rel="noopener"
-            external
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-file-text"
-            trailing-icon="i-lucide-download"
-            :label="sizeText(f.size) ? `${f.name} (${sizeText(f.size)})` : f.name"
-            block
-            :ui="{ base: 'justify-between' }"
+          <CourseAttachmentList
+            :files="l.files"
+            :download-url="i => `/api/course-lessons/${l?.id}/files/${i}`"
           />
         </UCard>
       </template>

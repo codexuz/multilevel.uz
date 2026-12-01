@@ -101,17 +101,40 @@ export function qs(params: Record<string, unknown> = {}) {
   return q ? `?${q}` : ''
 }
 
-/** A JSON value saved as a file (a test exported from the builder). */
-export function saveJson(value: unknown, fileName: string) {
-  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
+/** Saves an in-memory Blob/File directly to the user's device without opening a URL. */
+export function saveBlob(blob: Blob, fileName: string) {
   const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = objectUrl
-  link.download = fileName
+  link.download = fileName || 'download'
   document.body.appendChild(link)
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+}
+
+/** A JSON value saved as a file (a test exported from the builder). */
+export function saveJson(value: unknown, fileName: string) {
+  saveBlob(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }), fileName)
+}
+
+function fileNameFromDisposition(header: string | null): string | null {
+  if (!header) return null
+  const utf8 = header.match(/filename\*=UTF-8''([^;\s]+)/i)
+  if (utf8?.[1]) {
+    try { return decodeURIComponent(utf8[1]) } catch {}
+  }
+  const plain = header.match(/filename="([^"]+)"/i) || header.match(/filename=([^;\s]+)/i)
+  return plain?.[1]?.trim() || null
+}
+
+/** Fetches an API file endpoint as a Blob and triggers a browser download without opening the URL. */
+export async function downloadBlob(url: string, fileName?: string) {
+  const res = await $fetch.raw<Blob>(url, { responseType: 'blob' })
+  const blob = res._data
+  if (!blob) throw new Error('Empty file response')
+  const resolvedName = fileName || fileNameFromDisposition(res.headers.get('content-disposition')) || 'download'
+  saveBlob(blob, resolvedName)
 }
 
 export { errorMessage, mediaUrl } from '~/utils/http'

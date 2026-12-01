@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Part, SpeakingPart, TestSummary, WritingTask } from '~/types/ielts'
+import { downloadBlob } from '~/services/http'
 import { libraryAPI } from '~/services/ielts'
 
 /**
@@ -251,6 +252,18 @@ async function importFile(e: Event) {
 // ─── Speaking parts with their audio and sample answers, in and out as a file ───
 const speakingImport = ref(false)
 const speakingExport = computed(() => `/api/admin/speaking-parts/export?exam=${exam.value}`)
+const exportingSpeaking = ref(false)
+async function exportSpeaking(url: string) {
+  if (exportingSpeaking.value) return
+  exportingSpeaking.value = true
+  try {
+    await downloadBlob(url)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    exportingSpeaking.value = false
+  }
+}
 /** How much of a part's examiner audio and sample answers the test brings itself. */
 function speakingExtras(s: SpeakingPart) {
   const longTurn = !answeredByQuestion(s.partNumber, s.exam)
@@ -299,13 +312,14 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
       </template>
       <template v-if="tab === 'speaking'">
         <UButton
+          type="button"
           label="Export"
           icon="i-lucide-file-up"
           color="neutral"
           variant="ghost"
+          :loading="exportingSpeaking"
           class="max-sm:hidden"
-          :href="speakingExport"
-          download
+          @click="exportSpeaking(speakingExport)"
         />
         <UButton
           label="Import"
@@ -526,13 +540,14 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
             </template>
             <UButton
               v-if="tab === 'speaking'"
+              type="button"
               label="Export"
               icon="i-lucide-file-up"
               size="sm"
               color="neutral"
               variant="outline"
-              :href="speakingExportPicked"
-              download
+              :loading="exportingSpeaking"
+              @click="exportSpeaking(speakingExportPicked)"
             />
             <UButton
               label="Delete"

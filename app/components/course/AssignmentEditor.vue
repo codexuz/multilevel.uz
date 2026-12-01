@@ -2,7 +2,7 @@
 import type { AssignmentAttachment, AssignmentConfig, AssignmentSubmissionDto } from '#shared/utils/lms'
 import { DEFAULT_ASSIGNMENT_CONFIG } from '#shared/utils/lms'
 import type { EditableLesson } from '~/components/course/LessonEditor.vue'
-import { uploadFile } from '~/services/http'
+import { downloadBlob, saveBlob, uploadFile } from '~/services/http'
 
 /**
  * Tutor LMS-style Assignment Editor + Submissions Grading Panel:
@@ -62,6 +62,7 @@ const moduleOptions = computed(() => [
 ])
 
 const uploading = ref(false)
+const localReferenceFiles = new Map<string, File>()
 async function onUploadAttachment(e: Event) {
   const list = [...((e.target as HTMLInputElement).files ?? [])]
   if (!list.length) return
@@ -69,6 +70,7 @@ async function onUploadAttachment(e: Event) {
   try {
     for (const file of list) {
       const up = await uploadFile(file, { purpose: 'assignment-file' })
+      localReferenceFiles.set(up.url, file)
       form.files.push({ name: file.name, url: up.url, size: file.size })
     }
     toast.add({ title: t('assignment.fileUploaded'), color: 'success' })
@@ -77,6 +79,26 @@ async function onUploadAttachment(e: Event) {
   } finally {
     uploading.value = false
     ;(e.target as HTMLInputElement).value = ''
+  }
+}
+
+async function downloadReferenceFile(file: AssignmentAttachment) {
+  const local = localReferenceFiles.get(file.url)
+  if (local) {
+    saveBlob(local, file.name)
+    return
+  }
+  const savedIndex = (props.assignment?.files ?? []).findIndex(f => f.url === file.url)
+  if (!props.assignment || savedIndex < 0) return
+  const key = `ref:${file.url}`
+  if (downloadingKey.value === key) return
+  downloadingKey.value = key
+  try {
+    await downloadBlob(`/api/course-lessons/${props.assignment.id}/files/${savedIndex}`, file.name)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    downloadingKey.value = null
   }
 }
 
@@ -171,6 +193,20 @@ async function submitGrade(sub: AssignmentSubmissionDto, status: 'GRADED' | 'REV
   }
 }
 
+const downloadingKey = ref<string | null>(null)
+async function downloadSubmissionFile(subId: string, index: number, name: string) {
+  const key = `${subId}:${index}`
+  if (downloadingKey.value === key) return
+  downloadingKey.value = key
+  try {
+    await downloadBlob(`/api/course-assignments/submissions/${subId}/files/${index}`, name)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    downloadingKey.value = null
+  }
+}
+
 const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -251,22 +287,22 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { month
               :key="`${f.url}-${fi}`"
               class="flex items-center justify-between gap-2 rounded-lg bg-elevated/50 ring ring-default px-3 py-1.5 text-sm"
             >
-              <a
-                :href="f.url"
-                target="_blank"
-                rel="noopener"
-                class="flex items-center gap-2 min-w-0 truncate hover:text-primary"
+              <button
+                type="button"
+                class="flex items-center gap-2 min-w-0 truncate hover:text-primary cursor-pointer text-start"
+                @click="downloadReferenceFile(f)"
               >
                 <UIcon
-                  name="i-lucide-file-text"
+                  :name="downloadingKey === `ref:${f.url}` ? 'i-lucide-loader-circle' : 'i-lucide-download'"
                   class="size-4 text-muted shrink-0"
+                  :class="downloadingKey === `ref:${f.url}` ? 'animate-spin' : ''"
                 />
                 <span class="truncate">{{ f.name }}</span>
                 <span
                   v-if="sizeText(f.size)"
                   class="text-xs text-muted shrink-0"
                 >({{ sizeText(f.size) }})</span>
-              </a>
+              </button>
               <UButton
                 icon="i-lucide-x"
                 size="xs"
@@ -448,16 +484,16 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { month
           <UButton
             v-for="(a, ai) in sub.attachments"
             :key="`${sub.id}-att-${ai}`"
-            :to="a.url"
-            target="_blank"
-            rel="noopener"
-            external
+            type="button"
             size="xs"
             color="neutral"
             variant="outline"
             icon="i-lucide-file-text"
             trailing-icon="i-lucide-download"
+            :loading="downloadingKey === `${sub.id}:${ai}`"
             :label="sizeText(a.size) ? `${a.name} (${sizeText(a.size)})` : a.name"
+            data-testid="assignment-submission-download"
+            @click="downloadSubmissionFile(sub.id, ai, a.name)"
           />
         </div>
 
