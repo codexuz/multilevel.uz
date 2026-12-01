@@ -39,6 +39,7 @@ const skill = ref(str(route.query.skill, ALL))
 const part = ref(str(route.query.part, ALL))
 const type = ref(str(route.query.type, ALL))
 const full = ref(route.query.full === '1')
+const audioOnly = ref(route.query.audio === '1')
 const access = ref(str(route.query.access, ALL))
 const category = ref(str(route.query.category, ALL))
 const page = ref(Number(route.query.page) || 1)
@@ -56,10 +57,11 @@ watch(exam, () => {
   if (exam.value !== 'IELTS') ieltsModule.value = ALL
   if (part.value !== ALL && !partNumbers.value.includes(Number(part.value))) part.value = ALL
 })
-// Question types belong to Listening and Reading.
+// Question types belong to Listening and Reading; audio filter applies to Listening or All skills.
 watch(skill, (s) => {
   if (part.value !== ALL && !partNumbers.value.includes(Number(part.value))) part.value = ALL
   if (s === 'WRITING' || s === 'SPEAKING') type.value = ALL
+  if (s !== ALL && s !== 'LISTENING') audioOnly.value = false
 })
 // The address can also change from outside (the Tests link, back and forward): follow it.
 watch(() => route.query, (rq) => {
@@ -70,16 +72,17 @@ watch(() => route.query, (rq) => {
   if (part.value !== str(rq.part, ALL)) part.value = str(rq.part, ALL)
   if (type.value !== str(rq.type, ALL)) type.value = str(rq.type, ALL)
   if (full.value !== (rq.full === '1')) full.value = rq.full === '1'
+  if (audioOnly.value !== (rq.audio === '1')) audioOnly.value = rq.audio === '1'
   if (access.value !== str(rq.access, ALL)) access.value = str(rq.access, ALL)
   if (category.value !== str(rq.category, ALL)) category.value = str(rq.category, ALL)
   if (ieltsModule.value !== str(rq.module, ALL)) ieltsModule.value = str(rq.module, ALL)
   if (!loggedIn.value && isExam(rq.exam) && rq.exam !== exam.value) setExam(rq.exam)
   if (isAdmin.value && isExam(rq.exam) && rq.exam !== exam.value) adminExam.value = rq.exam
 })
-watch([view, q, skill, part, type, full, access, category, exam, ieltsModule], () => (page.value = 1))
+watch([view, q, skill, part, type, full, audioOnly, access, category, exam, ieltsModule], () => (page.value = 1))
 // Another exam has other categories.
 watch(exam, () => (category.value = ALL))
-watch([view, q, skill, part, type, full, access, category, page, exam, ieltsModule], () => router.replace({
+watch([view, q, skill, part, type, full, audioOnly, access, category, page, exam, ieltsModule], () => router.replace({
   query: {
     exam: exam.value,
     ...(exam.value === 'IELTS' && ieltsModule.value !== ALL ? { module: ieltsModule.value } : {}),
@@ -89,6 +92,7 @@ watch([view, q, skill, part, type, full, access, category, page, exam, ieltsModu
     ...(view.value === 'parts' && part.value !== ALL ? { part: part.value } : {}),
     ...(type.value !== ALL ? { type: type.value } : {}),
     ...(view.value === 'tests' && full.value ? { full: '1' } : {}),
+    ...(audioOnly.value ? { audio: '1' } : {}),
     ...(view.value === 'tests' && access.value !== ALL ? { access: access.value } : {}),
     ...(view.value === 'tests' && category.value !== ALL ? { category: category.value } : {}),
     ...(page.value > 1 ? { page: String(page.value) } : {})
@@ -103,6 +107,7 @@ const query = computed(() => ({
   part: view.value === 'parts' && part.value !== ALL ? part.value : undefined,
   type: type.value !== ALL ? type.value : undefined,
   full: view.value === 'tests' && full.value ? '1' : undefined,
+  audio: audioOnly.value ? '1' : undefined,
   access: view.value === 'tests' && access.value !== ALL ? access.value : undefined,
   category: view.value === 'tests' && category.value !== ALL ? category.value : undefined,
   page: page.value,
@@ -141,13 +146,15 @@ const fullTests = ref<number | null>(null)
 watch(data, d => d && view.value === 'tests' && d.fullTests != null && (fullTests.value = d.fullTests), { immediate: true })
 const typeItems = computed(() => [{ label: t('tests.allTypes'), value: ALL }, ...QUESTION_TYPES.map(q => ({ label: questionTypeLabel(q.value), value: q.value, icon: q.icon }))])
 const typesApply = computed(() => skill.value !== 'WRITING' && skill.value !== 'SPEAKING')
-const filtered = computed(() => !!q.value || skill.value !== ALL || type.value !== ALL || ieltsModule.value !== ALL || (view.value === 'parts' && part.value !== ALL) || (view.value === 'tests' && (full.value || access.value !== ALL || category.value !== ALL)))
+const audioApplies = computed(() => skill.value === ALL || skill.value === 'LISTENING')
+const filtered = computed(() => !!q.value || skill.value !== ALL || type.value !== ALL || ieltsModule.value !== ALL || audioOnly.value || (view.value === 'parts' && part.value !== ALL) || (view.value === 'tests' && (full.value || access.value !== ALL || category.value !== ALL)))
 // The filters are drawn once and shown in a row (wide screens) or in a bottom sheet (phones).
 const [DefineFilters, ReuseFilters] = createReusableTemplate()
 const filtersOpen = ref(false)
 /** How many filters are set (the search aside): the count on the phone's Filter button. */
 const activeFilters = computed(() => [
   ieltsModule.value !== ALL, skill.value !== ALL, typesApply.value && type.value !== ALL,
+  audioApplies.value && audioOnly.value,
   view.value === 'parts' && part.value !== ALL,
   view.value === 'tests' && full.value, view.value === 'tests' && access.value !== ALL, view.value === 'tests' && category.value !== ALL
 ].filter(Boolean).length)
@@ -159,6 +166,7 @@ function clear() {
   part.value = ALL
   type.value = ALL
   full.value = false
+  audioOnly.value = false
   access.value = ALL
   category.value = ALL
 }
@@ -368,6 +376,14 @@ useSeoMeta({
               :label="t('tests.fullOnly')"
               :description="`${t('tests.allFour')}${fullTests != null ? ` · ${t('tests.countTests', { n: fullTests }, fullTests)}` : ''}`"
               class="lg:ms-2 max-lg:py-1"
+            />
+            <USwitch
+              v-if="audioApplies"
+              v-model="audioOnly"
+              :label="t('tests.audioOnly')"
+              :description="t('tests.audioOnlyDesc')"
+              class="lg:ms-2 max-lg:py-1"
+              data-testid="filter-audio-only"
             />
           </div>
         </DefineFilters>

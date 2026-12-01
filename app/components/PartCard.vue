@@ -1,7 +1,23 @@
 <script setup lang="ts">
 // One part to practise on its own: its skill and number, title, what it asks, the test it comes
 // from, and the way in. Premium parts are marked; their test's page offers Premium or opening it with credits.
-const props = defineProps<{ part: { id: string, skill: string, exam?: string, number: number | null, title: string | null, questions: number, types: string[], minWords: number | null, noAudio?: boolean, test: { id?: string, slug: string, title: string, access: string } } }>()
+const props = defineProps<{
+  part: {
+    id: string
+    skill: string
+    exam?: string
+    number: number | null
+    title: string | null
+    questions: number
+    types: string[]
+    minWords: number | null
+    noAudio?: boolean
+    audioAvailable?: boolean
+    audioBroken?: boolean
+    wholeSectionPlayable?: boolean
+    test: { id?: string, slug: string, title: string, access: string }
+  }
+}>()
 const { canOpen } = useMe()
 const { t } = useI18n()
 
@@ -14,12 +30,14 @@ const title = computed(() => (props.part.title ?? '').replace(/^(Task|Part) [\d.
 const asks = computed(() => props.part.questions
   ? `${t('common.questions', { n: props.part.questions }, props.part.questions)}${props.part.types.length ? ` · ${props.part.types.map(questionTypeLabel).join(', ')}` : ''}`
   : props.part.minWords ? t('tests.atLeastWords', { n: props.part.minWords }) : props.part.skill === 'SPEAKING' ? t('tests.recordAnswers') : '')
+
+const unplayable = computed(() => props.part.noAudio || props.part.audioBroken)
 </script>
 
 <template>
-  <!-- A Listening part with no recording of its own: not sat alone, the whole test instead -->
+  <!-- A Listening part with missing or broken audio: clearly marked so students never open dead audio -->
   <div
-    v-if="part.noAudio"
+    v-if="unplayable"
     class="flex gap-4 rounded-xl ring ring-default bg-elevated/40 p-4"
     data-testid="part-card-no-audio"
   >
@@ -31,23 +49,38 @@ const asks = computed(() => props.part.questions
       >
     </div>
     <div class="min-w-0 flex-1 flex flex-col gap-1">
-      <p class="text-xs font-semibold text-muted">
-        {{ label }}
-      </p>
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs font-semibold text-muted">
+          {{ label }}
+        </p>
+        <UBadge
+          :label="part.audioBroken ? t('tests.audioUnavailable') : t('tests.wholeTestOnly')"
+          :icon="part.audioBroken ? 'i-lucide-volume-x' : 'i-lucide-headphone-off'"
+          :color="part.audioBroken ? 'error' : 'warning'"
+          variant="soft"
+          size="xs"
+          data-testid="part-audio-badge"
+        />
+      </div>
       <p class="font-semibold text-toned leading-snug line-clamp-2">
         {{ title }}
       </p>
-      <p class="text-xs text-warning flex items-start gap-1">
+      <p
+        class="text-xs flex items-start gap-1"
+        :class="part.audioBroken || !part.wholeSectionPlayable ? 'text-error' : 'text-warning'"
+      >
         <UIcon
-          name="i-lucide-headphone-off"
+          :name="part.audioBroken || !part.wholeSectionPlayable ? 'i-lucide-volume-x' : 'i-lucide-headphone-off'"
           class="size-3.5 mt-px shrink-0"
-        />{{ t('tests.noAudioHint') }}
+        />
+        {{ part.audioBroken || !part.wholeSectionPlayable ? t('tests.audioBrokenHint') : t('tests.noAudioHint') }}
       </p>
       <div class="mt-1.5 flex items-center justify-between gap-2">
         <p class="text-xs text-dimmed truncate">
           {{ t('tests.from', { title: part.test.title }) }}
         </p>
         <UButton
+          v-if="!part.audioBroken && part.wholeSectionPlayable"
           :to="locked ? `/tests/${part.test.slug}` : `/tests/${part.test.slug}/listening`"
           :label="t('tests.wholeTest')"
           trailing-icon="i-lucide-arrow-right"
@@ -73,14 +106,25 @@ const asks = computed(() => props.part.questions
     <div class="min-w-0 flex-1 flex flex-col gap-1">
       <div class="flex items-center justify-between gap-2">
         <p class="text-xs font-semibold text-primary">{{ label }}</p>
-        <UBadge
-          v-if="part.test.access === 'PREMIUM'"
-          label="Premium"
-          icon="i-lucide-sparkles"
-          color="primary"
-          variant="soft"
-          size="sm"
-        />
+        <div class="flex items-center gap-1 shrink-0">
+          <UBadge
+            v-if="part.skill === 'LISTENING' && part.audioAvailable"
+            :label="t('tests.audioReady')"
+            icon="i-lucide-volume-2"
+            color="success"
+            variant="soft"
+            size="xs"
+            data-testid="part-audio-badge"
+          />
+          <UBadge
+            v-if="part.test.access === 'PREMIUM'"
+            label="Premium"
+            icon="i-lucide-sparkles"
+            color="primary"
+            variant="soft"
+            size="xs"
+          />
+        </div>
       </div>
       <p class="font-semibold text-highlighted leading-snug line-clamp-2">{{ title }}</p>
       <p

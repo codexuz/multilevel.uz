@@ -2,12 +2,19 @@
 // A published test as a tile (SmallTalk2Me's course cards): its level, whether it is free, its
 // title, what is in it, and an illustration. The whole tile links to the test's page, which search
 // engines index.
-const props = defineProps<{ test: { slug: string, title: string, description?: string | null, mode?: string, access?: string, category?: string | null, source?: string | null, exam?: string, module?: string, pinnedAt?: string | null, sections: { skill: string, questions?: number, items?: number, durationSeconds?: number | null }[] } }>()
+const props = defineProps<{ test: { slug: string, title: string, description?: string | null, mode?: string, access?: string, category?: string | null, source?: string | null, exam?: string, module?: string, pinnedAt?: string | null, audioStatus?: 'PLAYABLE' | 'PARTIAL' | 'MISSING' | 'NONE', audioPlayable?: boolean, sections: { skill: string, questions?: number, items?: number, durationSeconds?: number | null }[] } }>()
 
 const skills = computed(() => props.test.sections.filter(s => (s.items ?? 1) > 0))
 const questions = computed(() => skills.value.reduce((n, s) => n + (s.questions ?? 0), 0))
 const { t } = useI18n()
 const minutes = computed(() => Math.round(skills.value.reduce((n, s) => n + (s.durationSeconds ?? 0), 0) / 60))
+const audioBadge = computed(() => {
+  const st = props.test.audioStatus
+  if (!st || st === 'NONE') return null
+  if (st === 'PLAYABLE') return { icon: 'i-lucide-volume-2', label: t('tests.audioReady'), cls: 'bg-emerald-400/25 text-emerald-50 ring-1 ring-emerald-200/40' }
+  if (st === 'PARTIAL') return { icon: 'i-lucide-volume-1', label: t('tests.audioPartial'), cls: 'bg-amber-400/25 text-amber-50 ring-1 ring-amber-200/40' }
+  return { icon: 'i-lucide-volume-x', label: t('tests.audioUnavailable'), cls: 'bg-rose-500/30 text-rose-50 ring-1 ring-rose-200/40' }
+})
 </script>
 
 <template>
@@ -35,6 +42,18 @@ const minutes = computed(() => Math.round(skills.value.reduce((n, s) => n + (s.d
             v-if="test.mode === 'MOCK'"
             class="rounded-sm bg-white/15 px-1.5 py-0.5"
           >{{ t('tests.mockExam') }}</span>
+          <span
+            v-if="audioBadge"
+            class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5"
+            :class="audioBadge.cls"
+            data-testid="test-audio-badge"
+          >
+            <UIcon
+              :name="audioBadge.icon"
+              class="size-3"
+            />
+            {{ audioBadge.label }}
+          </span>
         </span>
         <span
           v-if="test.access === 'PREMIUM'"
