@@ -325,13 +325,15 @@ const { data: myGroups } = await useMyGroups()
               <div
                 v-for="c in data.courses"
                 :key="c.id"
-                class="rounded-xl ring ring-default p-3.5 flex flex-col gap-2.5"
+                class="group relative rounded-xl ring ring-default p-3.5 flex flex-col gap-2.5 hover:ring-primary/50 hover:bg-elevated/30 transition-colors"
+                data-testid="dash-course"
               >
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
+                    <!-- The whole card opens the course (the link stretches over it); Continue opens the next lesson. -->
                     <NuxtLink
                       :to="`/courses/${c.slug}`"
-                      class="font-semibold text-sm text-highlighted hover:text-primary line-clamp-1"
+                      class="font-semibold text-sm text-highlighted group-hover:text-primary line-clamp-1 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary"
                     >
                       {{ c.title }}
                     </NuxtLink>
@@ -346,6 +348,7 @@ const { data: myGroups } = await useMyGroups()
                     size="xs"
                     variant="soft"
                     trailing-icon="i-lucide-arrow-right"
+                    class="relative z-10 shrink-0"
                   />
                 </div>
                 <div class="flex items-center gap-2">
