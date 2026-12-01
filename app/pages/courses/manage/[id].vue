@@ -2,6 +2,7 @@
 import type { CourseCard } from '~/components/course/Card.vue'
 import type { EditableLesson } from '~/components/course/LessonEditor.vue'
 import type { Topic } from '~/components/course/builder/Curriculum.vue'
+import { downloadBlob } from '~/services/http'
 
 /**
  * The course builder, in four steps a teacher moves between freely:
@@ -43,6 +44,19 @@ const backPath = computed(() => (isAdmin.value ? '/admin/courses' : '/teacher/co
 
 const { data: c, error, refresh } = await useFetch<ManageCourse>(`/api/courses/${id}/manage`)
 if (error.value || !c.value) throw createError({ statusCode: 404, statusMessage: t('courses.notFound'), fatal: true })
+
+const exportingCourse = ref(false)
+async function exportCourse() {
+  if (!c.value || exportingCourse.value) return
+  exportingCourse.value = true
+  try {
+    await downloadBlob(`/api/courses/${c.value.id}/export`)
+  } catch (e) {
+    toast.add({ title: t('res.notLoaded'), description: errorMessage(e), color: 'error' })
+  } finally {
+    exportingCourse.value = false
+  }
+}
 useSeoMeta({ title: () => c.value?.title ?? t('nav.courses'), robots: 'noindex' })
 
 // ---- the steps, kept in the address (?tab=) so a reload or a link comes back to the same one ----
@@ -243,14 +257,14 @@ const previewMenu = computed(() => [[
         </UButton>
       </UDropdownMenu>
       <UButton
-        :href="`/api/courses/${c.id}/export`"
-        external
-        download
+        type="button"
         icon="i-lucide-file-down"
         color="neutral"
         variant="outline"
+        :loading="exportingCourse"
         :aria-label="t('courseFile.export')"
         data-testid="course-export"
+        @click="exportCourse"
       >
         <span class="hidden sm:inline">{{ t('courseFile.export') }}</span>
       </UButton>

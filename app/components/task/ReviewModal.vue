@@ -95,8 +95,7 @@ async function askAi() {
     busy.value = null
   }
 }
-const isImage = (f: TaskAttachment) => (f.type ?? '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.url)
-const isAudio = (f: TaskAttachment) => (f.type ?? '').startsWith('audio/')
+
 const max = computed(() => (scale.value === 'BAND' ? 9 : scale.value === 'OUT_OF_75' ? 75 : 100))
 const words = computed(() => (d.value?.text?.trim().match(/\S+/g) ?? []).length)
 </script>
@@ -155,43 +154,12 @@ const words = computed(() => (d.value?.text?.trim().match(/\S+/g) ?? []).length)
               compact
             />
           </div>
-          <div
+          <CourseAttachmentList
             v-if="d.files.length"
-            class="grid sm:grid-cols-2 gap-2"
-          >
-            <template
-              v-for="f in d.files"
-              :key="f.url"
-            >
-              <a
-                v-if="isImage(f)"
-                :href="mediaUrl(f.url)"
-                target="_blank"
-                rel="noopener"
-              >
-                <img
-                  :src="mediaUrl(f.url)"
-                  :alt="f.name"
-                  class="rounded-lg ring ring-default w-full object-contain max-h-80 bg-muted"
-                >
-              </a>
-              <AudioPlayer
-                v-else-if="isAudio(f)"
-                :src="mediaUrl(f.url)"
-                compact
-              />
-              <UButton
-                v-else
-                :to="mediaUrl(f.url)"
-                target="_blank"
-                :label="f.name"
-                icon="i-lucide-file-down"
-                color="neutral"
-                variant="outline"
-                class="justify-start"
-              />
-            </template>
-          </div>
+            :files="d.files"
+            :download-url="i => `/api/task-submissions/${d?.id}/files/${i}`"
+            compact
+          />
           <div
             v-if="d.ai?.transcripts?.length || d.ai?.photoText"
             class="rounded-lg ring ring-default p-3 text-sm flex flex-col gap-2"

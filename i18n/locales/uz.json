@@ -3090,6 +3090,11 @@
     "speed": "Ijro tezligi",
     "startSkill": "{skill} mashqi",
     "title": "Vaqtsiz mashq rejimi",
+    "translateBtn": "Tarjima",
+    "translateEmpty": "Tarjima topilmadi.",
+    "translateFailed": "Hozir tarjima qilib bo‘lmadi.",
+    "translateTitle": "Tarjimon",
+    "translating": "Tarjima qilinmoqda…",
     "unmute": "Ovozni yoqish",
     "untimed": "Taymersiz"
   },

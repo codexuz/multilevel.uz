@@ -3090,6 +3090,11 @@
     "speed": "Скорость воспроизведения",
     "startSkill": "Практика: {skill}",
     "title": "Режим практики без таймера",
+    "translateBtn": "Перевод",
+    "translateEmpty": "Перевод не получен.",
+    "translateFailed": "Не удалось выполнить перевод.",
+    "translateTitle": "Переводчик",
+    "translating": "Переводим…",
     "unmute": "Включить звук",
     "untimed": "Без таймера"
   },
