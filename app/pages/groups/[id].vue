@@ -13,9 +13,9 @@ const { confirm } = useDialogs()
 const { refresh: refreshMe } = useMe()
 const id = computed(() => String(route.params.id))
 
-interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string }
-interface WorkPiece { id: string, skill: string, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, mine?: HandIn | null }
-interface Work { id: string, skill: string, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, pieces: WorkPiece[], mine: HandIn | null }
+interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string, to?: string | null }
+interface WorkPiece { id: string, kind?: 'TEST' | 'TASK' | 'EXERCISE', title?: string | null, course?: string | null, skill: string | null, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, mine?: HandIn | null }
+interface Work { id: string, skill: string | null, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, pieces: WorkPiece[], mine: HandIn | null }
 interface Deck { id: string, title: string, topic: string | null, level: string | null, cards: number, known: number, toPlay: number }
 interface Mate { id: string, name: string, avatarUrl: string | null, weekXp: number, me: boolean }
 interface GroupPage {
@@ -51,11 +51,20 @@ const isIelts = (w: Work) => w.exam === 'IELTS'
 const scoreOf = (w: Work) => (w.mine ? (isIelts(w) && w.mine.band != null ? t('tp.band', { band: fmtBand(w.mine.band) }) : w.mine.score != null ? `${w.mine.score}/75` : t('groups.waitingMark')) : '')
 const day = (d: string) => localeDate(d, intlLocale(), { day: 'numeric', month: 'short' })
 const overdue = (w: Work) => !w.mine && !!w.dueAt && new Date(w.dueAt).getTime() < Date.now()
-const pieceTitle = (p: { skill: string, partNumber: number | null }, exam: string) => `${skillLabel(p.skill)}${p.partNumber ? ` · ${partName(p.skill, p.partNumber, exam)}` : ''}`
+/** A piece in a word: a test's skill (and part), a task, or a course quiz. */
+const pieceTitle = (p: { kind?: string, skill: string | null, partNumber: number | null }, exam: string) => (p.kind === 'TASK'
+  ? t('tasks.kindTask')
+  : p.kind === 'EXERCISE'
+    ? t('tasks.kindQuiz')
+    : p.skill ? `${skillLabel(p.skill)}${p.partNumber ? ` · ${partName(p.skill, p.partNumber, exam)}` : ''}` : '')
+/** A piece's own name: its test, task or quiz. */
+const pieceName = (p: WorkPiece) => (p.kind && p.kind !== 'TEST' ? p.title : p.test?.title) ?? ''
+/** Where a hand-in is seen: a task's or quiz's page, or a test's result. */
+const handInTo = (h: HandIn) => h.to ?? `/results/${h.attemptId}`
 const many = (w: Work) => (w.pieces?.length ?? 0) > 1
-const workTitle = (w: Work) => (many(w) ? t('groups.piecesDone', { done: w.pieces.filter(p => p.mine).length, of: w.pieces.length }) : pieceTitle(w, w.exam))
-/** The title of a piece of work: one test's name, or the tests of its pieces. */
-const workHeading = (w: Work) => (many(w) ? [...new Set(w.pieces.map(p => p.test?.title).filter(Boolean))].join(', ') : w.test?.title) || t('sdash.test')
+const workTitle = (w: Work) => (many(w) ? t('groups.piecesDone', { done: w.pieces.filter(p => p.mine).length, of: w.pieces.length }) : pieceTitle(w.pieces?.[0] ?? w, w.exam))
+/** The title of a piece of work: its one piece's name, or the names of its pieces. */
+const workHeading = (w: Work) => (many(w) ? [...new Set(w.pieces.map(pieceName).filter(Boolean))].join(', ') : w.pieces?.[0] ? pieceName(w.pieces[0]) : w.test?.title) || t('sdash.test')
 
 /** My average per skill over every piece of this group's work I handed in (band for IELTS, score of 75 otherwise). */
 const averages = computed(() => ['LISTENING', 'READING', 'WRITING', 'SPEAKING'].map((s) => {
@@ -198,10 +207,10 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
                     :class="p.mine ? 'text-success' : 'text-dimmed'"
                   />
                   <span class="text-sm font-bold text-highlighted">{{ pieceTitle(p, w.exam) }}</span>
-                  <span class="text-xs text-muted truncate flex-1 min-w-0">{{ p.test?.title }}</span>
+                  <span class="text-xs text-muted truncate flex-1 min-w-0">{{ pieceName(p) }}</span>
                   <UButton
                     v-if="p.mine"
-                    :to="`/results/${p.mine.attemptId}`"
+                    :to="handInTo(p.mine)"
                     :label="isIelts(w) && p.mine.band != null ? fmtBand(p.mine.band) : p.mine.score != null ? `${p.mine.score}/75` : t('groups.waitingMark')"
                     size="xs"
                     color="neutral"
@@ -241,7 +250,7 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
             <NuxtLink
               v-for="w in done"
               :key="w.id"
-              :to="`/results/${w.mine!.attemptId}`"
+              :to="handInTo(w.mine!)"
               class="flex items-center gap-3 px-4 py-3 hover:bg-elevated/40"
             >
               <UIcon
@@ -332,10 +341,10 @@ const menu = computed(() => [[{ label: t('groups.leave'), icon: 'i-lucide-log-ou
               >
                 <td class="px-4 py-3">
                   <NuxtLink
-                    :to="`/results/${w.mine!.attemptId}`"
+                    :to="handInTo(w.mine!)"
                     class="font-semibold text-highlighted hover:text-primary"
                   >
-                    {{ w.test?.title || t('sdash.test') }}
+                    {{ workHeading(w) }}
                   </NuxtLink>
                   <p class="text-xs text-muted">
                     {{ workTitle(w) }}

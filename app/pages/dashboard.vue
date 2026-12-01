@@ -35,7 +35,7 @@ interface DashboardPayload {
     id: string
     group: string
     exam: string
-    skill: string
+    skill: string | null
     partNumber: number | null
     note: string | null
     dueAt: string | null

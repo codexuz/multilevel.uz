@@ -131,7 +131,7 @@ export const TASK_PRESETS: Array<{ id: string, icon: string, exam: string | null
   { id: 'speaking-questions', icon: 'i-lucide-messages-square', exam: null, title: 'Speaking: answer questions',
     response: { text: { on: false, minWords: null, maxWords: null }, voice: { on: true, prompts: ['', '', ''], maxSeconds: 45, prepSeconds: null } }, marking: { rubric: 'SPEAKING', scale: 'BAND' } },
   { id: 'notebook', icon: 'i-lucide-camera', exam: null, title: 'Notebook homework (photo)',
-    response: { text: { on: false, minWords: null, maxWords: null }, files: { on: true, maxFiles: 4, maxSizeMb: 10, kinds: 'IMAGES' } }, marking: { mode: 'TEACHER_ONLY', rubric: 'KEY_POINTS', scale: 'PERCENT' } },
+    response: { text: { on: false, minWords: null, maxWords: null }, files: { on: true, maxFiles: 4, maxSizeMb: 10, kinds: 'IMAGES' } }, marking: { mode: 'AI_THEN_TEACHER', rubric: 'KEY_POINTS', scale: 'PERCENT', readPhotos: true } },
   { id: 'project', icon: 'i-lucide-paperclip', exam: null, title: 'Project or file upload',
     response: { text: { on: true, minWords: null, maxWords: null }, files: { on: true, maxFiles: 5, maxSizeMb: 20, kinds: 'ANY' } }, marking: { mode: 'TEACHER_ONLY', rubric: 'CUSTOM', scale: 'PERCENT' } }
 ]
