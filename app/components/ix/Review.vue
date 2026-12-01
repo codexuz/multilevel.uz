@@ -20,6 +20,8 @@ const { me } = useMe()
 const theme = provideIxTheme()
 // Words picked out of the passage go to My Words, with their meaning shown at once.
 provideWordSaver({ mode: 'card' })
+// Enable the draggable "Tarjima" selection translator on IELTS review pages.
+provide(PRACTICE_TRANSLATOR_ENABLED, computed(() => true))
 const section = computed(() => props.view.review?.sections?.[0] ?? null)
 const skill = computed(() => section.value?.skill ?? props.view.skill)
 const candidate = computed(() => me.value?.name || accountHandle(me.value) || '')
@@ -171,12 +173,17 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
             :labels="[skill === 'LISTENING' ? t('ixReview.transcript') : t('ixReview.passage'), t('ixReview.questions')]"
           >
             <template #left>
-              <IxReviewTranscriptPanel
+              <WordsPicker
                 v-if="skill === 'LISTENING'"
-                :audio-url="audioUrl"
-                :transcript-url="transcriptUrl"
-                :title="part.title"
-              />
+                :part-id="part.id"
+                class="h-full"
+              >
+                <IxReviewTranscriptPanel
+                  :audio-url="audioUrl"
+                  :transcript-url="transcriptUrl"
+                  :title="part.title"
+                />
+              </WordsPicker>
               <WordsPicker
                 v-else
                 :part-id="part.id"
@@ -194,16 +201,18 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
               </WordsPicker>
             </template>
             <template #right>
-              <div class="ix-questions">
-                <IxReviewGroup
-                  v-for="g in groups"
-                  :key="g.id"
-                  :group="g"
-                  :answers="answers"
-                  :show-key="showKey"
-                  :evidence-shown="highlighted?.found"
-                />
-              </div>
+              <WordsPicker :part-id="part.id">
+                <div class="ix-questions">
+                  <IxReviewGroup
+                    v-for="g in groups"
+                    :key="g.id"
+                    :group="g"
+                    :answers="answers"
+                    :show-key="showKey"
+                    :evidence-shown="highlighted?.found"
+                  />
+                </div>
+              </WordsPicker>
             </template>
           </IxSplitPane>
           <div
@@ -211,15 +220,17 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
             :key="part.id"
             class="ix-single"
           >
-            <div class="ix-questions">
-              <IxReviewGroup
-                v-for="g in groups"
-                :key="g.id"
-                :group="g"
-                :answers="answers"
-                :show-key="showKey"
-              />
-            </div>
+            <WordsPicker :part-id="part.id">
+              <div class="ix-questions">
+                <IxReviewGroup
+                  v-for="g in groups"
+                  :key="g.id"
+                  :group="g"
+                  :answers="answers"
+                  :show-key="showKey"
+                />
+              </div>
+            </WordsPicker>
           </div>
         </div>
       </template>

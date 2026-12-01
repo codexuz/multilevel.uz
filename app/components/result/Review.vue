@@ -12,6 +12,8 @@ const { t } = useI18n()
 const props = defineProps<{ view: ResultView, back: string }>()
 // Words picked out of the passage go to My Words, with their meaning shown at once.
 provideWordSaver({ mode: 'card' })
+// Enable the draggable "Tarjima" selection translator on review pages.
+provide(PRACTICE_TRANSLATOR_ENABLED, computed(() => true))
 
 export interface ResultView {
   id?: string | null
@@ -179,12 +181,17 @@ const skillMeta = computed(() => SKILL_META[(section.value?.skill ?? 'READING') 
         :labels="[section.skill === 'LISTENING' ? t('review.transcript') : t('review.passage'), t('review.questions')]"
       >
         <template #first>
-          <ReviewTranscriptPanel
+          <WordsPicker
             v-if="section.skill === 'LISTENING'"
-            :audio-url="audioUrl"
-            :transcript-url="transcriptUrl"
-            :title="part.title"
-          />
+            :part-id="part.id"
+            class="h-full"
+          >
+            <ReviewTranscriptPanel
+              :audio-url="audioUrl"
+              :transcript-url="transcriptUrl"
+              :title="part.title"
+            />
+          </WordsPicker>
           <div
             v-else
             ref="passageEl"
@@ -209,15 +216,17 @@ const skillMeta = computed(() => SKILL_META[(section.value?.skill ?? 'READING') 
             ref="questionsEl"
             class="h-full overflow-y-auto px-4 md:px-6 py-4"
           >
-            <div class="space-y-8 pb-6">
-              <ReviewGroup
-                v-for="g in groups"
-                :key="g.id"
-                :group="g"
-                :show-key="showKey"
-                :evidence-shown="highlighted?.found"
-              />
-            </div>
+            <WordsPicker :part-id="part.id">
+              <div class="space-y-8 pb-6">
+                <ReviewGroup
+                  v-for="g in groups"
+                  :key="g.id"
+                  :group="g"
+                  :show-key="showKey"
+                  :evidence-shown="highlighted?.found"
+                />
+              </div>
+            </WordsPicker>
           </div>
         </template>
       </ExamPanes>
@@ -227,14 +236,16 @@ const skillMeta = computed(() => SKILL_META[(section.value?.skill ?? 'READING') 
         ref="questionsEl"
         class="flex-1 min-h-0 overflow-y-auto px-4 md:px-8 py-4"
       >
-        <div class="max-w-4xl mx-auto space-y-8 pb-6">
-          <ReviewGroup
-            v-for="g in groups"
-            :key="g.id"
-            :group="g"
-            :show-key="showKey"
-          />
-        </div>
+        <WordsPicker :part-id="part.id">
+          <div class="max-w-4xl mx-auto space-y-8 pb-6">
+            <ReviewGroup
+              v-for="g in groups"
+              :key="g.id"
+              :group="g"
+              :show-key="showKey"
+            />
+          </div>
+        </WordsPicker>
       </div>
 
       <ReviewPartNav

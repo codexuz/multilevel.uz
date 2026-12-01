@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * Text a student can pick words out of, to save to My Words (the review of a marked paper): select
- * a word or a short phrase and a Save word button shows under it; pressed, the word's card opens.
+ * Text a student can select on a review page to save words to My Words and/or translate with the
+ * draggable "Tarjima" popover: shows a compact floating action bar under the selection.
  */
 const props = defineProps<{ partId?: string | null }>()
 const { t } = useI18n()
 const pick = useWordPick()
-const button = ref<{ x: number, y: number } | null>(null)
+const translator = usePracticeTranslator()
+const button = ref<{ x: number, y: number, canSave: boolean, canTranslate: boolean } | null>(null)
 let range: Range | null = null
 
 function onMouseUp(e: Event) {
@@ -15,14 +16,19 @@ function onMouseUp(e: Event) {
   requestAnimationFrame(() => {
     const sel = window.getSelection()
     const r = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null
-    if (!r || !pick.canSave(r)) {
+    const canSave = !!r && pick.canSave(r)
+    const canTranslate = !!r && translator.canTranslate(r)
+    if (!r || (!canSave && !canTranslate)) {
       button.value = null
       range = null
       return
     }
     range = r.cloneRange()
     const box = r.getBoundingClientRect()
-    button.value = { x: box.left + box.width / 2, y: box.bottom + 6 }
+    const vw = typeof window === 'undefined' ? 1024 : window.innerWidth
+    const x = Math.min(Math.max(84, box.left + box.width / 2), vw - 84)
+    const y = Math.min(box.bottom + 6, (typeof window === 'undefined' ? 768 : window.innerHeight) - 48)
+    button.value = { x, y, canSave, canTranslate }
   })
 }
 
@@ -31,6 +37,13 @@ function save() {
   button.value = null
   range = null
   pick.saveRange(r, props.partId)
+}
+
+function translateSelection() {
+  const r = range
+  button.value = null
+  range = null
+  translator.openFromRange(r)
 }
 
 function hide() {
@@ -47,19 +60,35 @@ onBeforeUnmount(() => document.removeEventListener('scroll', hide, true))
   >
     <slot />
     <Teleport
-      v-if="button && pick.available.value"
+      v-if="button"
       to="body"
     >
-      <UButton
-        class="fixed z-[59] -translate-x-1/2 shadow-md"
+      <div
+        class="fixed z-[59] -translate-x-1/2 flex items-center gap-1 rounded-lg border border-default bg-default p-1 shadow-lg"
         :style="{ left: `${button.x}px`, top: `${button.y}px` }"
-        :label="t('words.save')"
-        icon="i-lucide-book-plus"
-        size="sm"
-        data-testid="save-word"
         @mousedown.prevent.stop
-        @click="save"
-      />
+      >
+        <UButton
+          v-if="button.canSave"
+          :label="t('words.save')"
+          icon="i-lucide-book-plus"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          data-testid="save-word"
+          @click="save"
+        />
+        <UButton
+          v-if="button.canTranslate"
+          :label="t('practiceMode.translateBtn')"
+          icon="i-lucide-languages"
+          size="xs"
+          color="primary"
+          variant="soft"
+          data-testid="translate-selection"
+          @click="translateSelection"
+        />
+      </div>
     </Teleport>
     <WordsPopover
       v-if="pick.card.value"
@@ -69,6 +98,12 @@ onBeforeUnmount(() => document.removeEventListener('scroll', hide, true))
       :text="pick.card.value.text"
       @close="pick.close"
       @removed="pick.close"
+    />
+    <ExamTranslatePopover
+      v-if="translator.state.value"
+      :anchor="translator.state.value.anchor"
+      :text="translator.state.value.text"
+      @close="translator.close"
     />
   </div>
 </template>

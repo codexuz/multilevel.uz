@@ -292,8 +292,17 @@ if (!isPrivate) {
                   class="size-6"
                 >
               </div>
-              <h2 class="font-semibold text-highlighted">
+              <h2 class="font-semibold text-highlighted flex items-center gap-2 flex-wrap">
                 {{ skillLabel(s.skill) }}
+                <UBadge
+                  v-if="s.skill === 'LISTENING' && s.audioStatus && s.audioStatus !== 'NONE'"
+                  :label="s.audioStatus === 'PLAYABLE' ? tr('tests.audioReady') : s.audioStatus === 'PARTIAL' ? tr('tests.audioPartial') : tr('tests.audioUnavailable')"
+                  :icon="s.audioStatus === 'PLAYABLE' ? 'i-lucide-volume-2' : s.audioStatus === 'PARTIAL' ? 'i-lucide-volume-1' : 'i-lucide-volume-x'"
+                  :color="s.audioStatus === 'PLAYABLE' ? 'success' : s.audioStatus === 'PARTIAL' ? 'warning' : 'error'"
+                  variant="soft"
+                  size="xs"
+                  data-testid="section-audio-badge"
+                />
               </h2>
             </div>
             <span class="text-sm text-muted">
@@ -307,19 +316,42 @@ if (!isPrivate) {
               :key="i"
               class="flex items-center justify-between gap-3"
             >
-              <span class="min-w-0">{{ partLine(p) }}</span>
+              <span class="min-w-0 inline-flex items-center gap-1.5">
+                <UIcon
+                  v-if="s.skill === 'LISTENING' && p.audioAvailable"
+                  name="i-lucide-volume-2"
+                  class="size-3.5 text-success shrink-0"
+                  :title="tr('tests.audioReady')"
+                />
+                <span>{{ partLine(p) }}</span>
+              </span>
               <UTooltip
-                v-if="p.noAudio"
-                :text="tr('tests.noAudioHint')"
+                v-if="p.audioBroken"
+                :text="tr('tests.audioBrokenHint')"
               >
                 <span
-                  class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-dimmed"
+                  class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-error"
+                  data-testid="part-broken-audio-note"
+                >
+                  <UIcon
+                    name="i-lucide-volume-x"
+                    class="size-3.5"
+                  />{{ tr('tests.audioUnavailable') }}
+                </span>
+              </UTooltip>
+              <UTooltip
+                v-else-if="p.noAudio"
+                :text="s.sectionAudioPlayable ? tr('tests.noAudioHint') : tr('tests.audioBrokenHint')"
+              >
+                <span
+                  class="shrink-0 inline-flex items-center gap-1 text-xs font-semibold"
+                  :class="s.sectionAudioPlayable ? 'text-dimmed' : 'text-error'"
                   data-testid="part-no-audio-note"
                 >
                   <UIcon
-                    name="i-lucide-headphone-off"
+                    :name="s.sectionAudioPlayable ? 'i-lucide-headphone-off' : 'i-lucide-volume-x'"
                     class="size-3.5"
-                  />{{ tr('tests.wholeTestOnly') }}
+                  />{{ s.sectionAudioPlayable ? tr('tests.wholeTestOnly') : tr('tests.audioUnavailable') }}
                 </span>
               </UTooltip>
               <NuxtLink

@@ -162,6 +162,10 @@ export async function updatePart(id: string, body: Body) {
     ...(body.timeLimitMinutes !== undefined ? { timeLimitMinutes: body.timeLimitMinutes } : {}),
     ...(body.isActive !== undefined ? { isActive: !!body.isActive } : {})
   }).where(eq(parts.id, id))
+  if (body.audioRef !== undefined && part.skill === 'LISTENING') {
+    invalidateAudioHealth(part.audioRef)
+    invalidateAudioHealth(body.audioRef)
+  }
   return getPart(id)
 }
 
@@ -496,10 +500,49 @@ const FULL_TEST = sql`(select count(distinct s.skill) from ${sections} s where s
 const wantsFull = (query: Body) => query.full === '1' || query.full === 'true'
 /** ?full=0: tests not full yet (a skill missing, or a section with nothing in it); the builder's filter. */
 const wantsPartial = (query: Body) => query.full === '0' || query.full === 'false'
+const wantsAudio = (query: Body) => query.audio === '1' || query.audio === 'true'
+/** SQL pre-filter: test has a Listening section with at least one non-empty section or part audio URL. */
+const HAS_LISTENING_AUDIO_SQL = sql`exists (
+  select 1 from ${sections} s
+  where s.test_id = ${tests.id} and s.skill = 'LISTENING'
+    and exists (select 1 from ${sectionItems} si where si.section_id = s.id)
+    and (
+      coalesce(trim(s.audio_ref), '') <> ''
+      or exists (
+        select 1 from ${sectionItems} si
+        join ${parts} p on p.id = si.part_id
+        where si.section_id = s.id and coalesce(trim(p.audio_ref), '') <> ''
+      )
+    )
+)`
+
+function audioSummaryOfTest(row: any, playable: ReadonlyMap<string, boolean>) {
+  const listening = (row.sections ?? []).find((s: any) => s.skill === 'LISTENING')
+  const partItems = listening ? (listening.items ?? []).filter((i: any) => i.part) : []
+  return computeListeningAudioStatus(
+    !!listening && partItems.length > 0,
+    listening?.audioRef,
+    partItems.map((i: any) => i.part?.audioRef),
+    playable
+  )
+}
+
+function collectTestAudioUrls(rows: any[]): string[] {
+  const urls: string[] = []
+  for (const row of rows) {
+    const listening = (row.sections ?? []).find((s: any) => s.skill === 'LISTENING')
+    if (!listening) continue
+    if (listening.audioRef) urls.push(listening.audioRef)
+    for (const item of listening.items ?? []) {
+      if (item.part?.audioRef) urls.push(item.part.audioRef)
+    }
+  }
+  return urls
+}
 
 /**
  * The parts of published tests, each to practise on its own: Listening and Reading parts, Writing
- * tasks and Speaking parts, with what they hold. Filtered by skill, number, question type and words.
+ * tasks and Speaking parts, with what they hold. Filtered by skill, number, question type, audio playability and words.
  */
 export async function listPracticeParts(query: Body) {
   const db = useDb()
@@ -508,12 +551,14 @@ export async function listPracticeParts(query: Body) {
   const number = Number(query.part) || null
   const type = query.type && IELTS_QUESTION_TYPES[String(query.type)] ? String(query.type) : null
   const search = query.search?.trim()
+  const audioOnly = wantsAudio(query)
   const itemNo = sql<number>`coalesce(${parts.partNumber}, ${writingTasks.taskNumber}, ${speakingParts.partNumber})`
   const where = and(
     eq(tests.status, 'PUBLISHED'),
     eq(tests.visibility, 'PUBLIC'),
     testExamFilter(query.exam),
-    skill ? eq(sections.skill, skill) : undefined,
+    audioOnly ? eq(sections.skill, 'LISTENING') : (skill ? eq(sections.skill, skill) : undefined),
+    audioOnly ? sql`coalesce(trim(${parts.audioRef}), '') <> ''` : undefined,
     number ? sql`${itemNo} = ${number}` : undefined,
     type ? sql`exists (select 1 from ${questionGroups} g where g.part_id = ${sectionItems.partId} and g.type = ${type})` : undefined,
     query.access === 'FREE' || query.access === 'PREMIUM' ? eq(tests.access, String(query.access)) : undefined,
@@ -525,16 +570,37 @@ export async function listPracticeParts(query: Body) {
     .leftJoin(parts, eq(parts.id, sectionItems.partId))
     .leftJoin(writingTasks, eq(writingTasks.id, sectionItems.writingTaskId))
     .leftJoin(speakingParts, eq(speakingParts.id, sectionItems.speakingPartId))
-  const [rows, [total]] = await Promise.all([
-    base().where(where).orderBy(desc(tests.publishedAt), sections.position, sectionItems.position).limit(limit).offset(offset),
-    db.select({ n: count() }).from(sectionItems)
-      .innerJoin(sections, eq(sections.id, sectionItems.sectionId))
-      .innerJoin(tests, eq(tests.id, sections.testId))
-      .leftJoin(parts, eq(parts.id, sectionItems.partId))
-      .leftJoin(writingTasks, eq(writingTasks.id, sectionItems.writingTaskId))
-      .leftJoin(speakingParts, eq(speakingParts.id, sectionItems.speakingPartId))
-      .where(where)
-  ])
+
+  let rows: Awaited<ReturnType<typeof base>>
+  let totalCount: number
+  let playable: Map<string, boolean>
+
+  if (audioOnly) {
+    const candidates = await base().where(where).orderBy(desc(tests.publishedAt), sections.position, sectionItems.position)
+    playable = await checkAudioUrls(candidates.map(r => r.parts?.audioRef))
+    const verified = candidates.filter((r) => {
+      const ref = (r.parts?.audioRef ?? '').trim()
+      return !!ref && playable.get(ref) === true
+    })
+    totalCount = verified.length
+    rows = verified.slice(offset, offset + limit)
+  } else {
+    const [pageRows, [total]] = await Promise.all([
+      base().where(where).orderBy(desc(tests.publishedAt), sections.position, sectionItems.position).limit(limit).offset(offset),
+      db.select({ n: count() }).from(sectionItems)
+        .innerJoin(sections, eq(sections.id, sectionItems.sectionId))
+        .innerJoin(tests, eq(tests.id, sections.testId))
+        .leftJoin(parts, eq(parts.id, sectionItems.partId))
+        .leftJoin(writingTasks, eq(writingTasks.id, sectionItems.writingTaskId))
+        .leftJoin(speakingParts, eq(speakingParts.id, sectionItems.speakingPartId))
+        .where(where)
+    ])
+    rows = pageRows
+    totalCount = total?.n ?? 0
+    const urls = rows.filter(r => r.sections.skill === 'LISTENING').flatMap(r => [r.parts?.audioRef, r.sections.audioRef])
+    playable = await checkAudioUrls(urls)
+  }
+
   // What each Listening or Reading part asks: its question types and how many questions.
   const partIds = rows.map(r => r.parts?.id).filter((id): id is string => !!id)
   const groups = partIds.length
@@ -544,6 +610,12 @@ export async function listPracticeParts(query: Body) {
     : []
   const items = rows.map((r) => {
     const own = groups.filter(g => g.partId === r.parts?.id)
+    const isListening = r.sections.skill === 'LISTENING' && !!r.parts
+    const partRef = (r.parts?.audioRef ?? '').trim()
+    const secRef = (r.sections.audioRef ?? '').trim()
+    const audioAvailable = isListening ? (!!partRef && playable.get(partRef) === true) : undefined
+    const audioBroken = isListening ? (!!partRef && playable.get(partRef) !== true) : undefined
+    const wholeSectionPlayable = isListening ? (!!secRef && playable.get(secRef) === true) : undefined
     return {
       id: r.section_items.id,
       skill: r.sections.skill,
@@ -554,17 +626,21 @@ export async function listPracticeParts(query: Body) {
       exam: examOfModule(r.tests.module),
       minWords: r.writing_tasks ? minimumWordsFor(r.writing_tasks) : null,
       /** A Listening part with no recording of its own: sat only in the whole Listening test. */
-      noAudio: r.sections.skill === 'LISTENING' && !!r.parts && !r.parts.audioRef,
+      noAudio: isListening && !partRef,
+      audioAvailable,
+      audioBroken,
+      wholeSectionPlayable,
       test: { id: r.tests.id, slug: r.tests.slug, title: r.tests.title, access: r.tests.access, module: r.tests.module }
     }
   })
-  return paged(items, total?.n ?? 0, page, limit)
+  return paged(items, totalCount, page, limit)
 }
 
 export async function listTests(query: Body, opts: { publishedOnly?: boolean, teacherId?: string | null, includeOwnTeacherId?: string | null, includeAllVisibility?: boolean } = {}) {
   const db = useDb()
   const { page, limit, offset } = paging(query, opts.publishedOnly ? 60 : 100)
   const search = query.search?.trim()
+  const audioOnly = !!opts.publishedOnly && wantsAudio(query)
   const visibilityCond = opts.publishedOnly
     ? opts.includeAllVisibility
       ? undefined
@@ -580,22 +656,57 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
     search ? or(ilike(tests.title, `%${search}%`), ilike(tests.description, `%${search}%`)) : undefined,
     ...catalogFilters(query)
   )
-  const where = wantsFull(query) ? and(others, FULL_TEST) : wantsPartial(query) ? and(others, sql`not ${FULL_TEST}`) : others
-  const [rows, [total], [full], categories] = await Promise.all([
-    db.query.tests.findMany({
-      where, limit, offset,
-      orderBy: opts.publishedOnly ? [PINNED_FIRST, ...BY_NUMBER] : [PINNED_FIRST, desc(tests.updatedAt)],
-      with: { sections: { orderBy: (t, { asc }) => [asc(t.position)], with: { items: { with: { part: { with: { groups: { with: { items: { columns: { id: true } } } } } } } } } } }
-    }),
-    db.select({ n: count() }).from(tests).where(where),
-    // How many of the tests the other filters allow are full tests, for the catalogue's switch.
-    db.select({ n: count() }).from(tests).where(and(others, FULL_TEST)),
-    // The categories the exam's published tests come in, for the catalogue's filter.
-    opts.publishedOnly
-      ? db.selectDistinct({ c: tests.category }).from(tests)
-          .where(and(eq(tests.status, 'PUBLISHED'), visibilityCond, testExamFilter(query.exam), isIeltsModule(query.module) ? eq(tests.module, String(query.module)) : undefined, sql`${tests.category} is not null`))
-      : Promise.resolve([])
-  ])
+  const baseWhere = wantsFull(query) ? and(others, FULL_TEST) : wantsPartial(query) ? and(others, sql`not ${FULL_TEST}`) : others
+  const where = audioOnly ? and(baseWhere, HAS_LISTENING_AUDIO_SQL) : baseWhere
+  const testWith = { sections: { orderBy: (t: any, { asc }: any) => [asc(t.position)], with: { items: { with: { part: { with: { groups: { with: { items: { columns: { id: true } } } } } } } } } } }
+
+  let rows: any[]
+  let totalCount: number
+  let fullCount: number
+  let categories: Array<{ c: string | null }>
+  let playable = new Map<string, boolean>()
+
+  if (audioOnly) {
+    const [candidates, cats] = await Promise.all([
+      db.query.tests.findMany({
+        where,
+        orderBy: [PINNED_FIRST, ...BY_NUMBER],
+        with: testWith as any
+      }),
+      db.selectDistinct({ c: tests.category }).from(tests)
+        .where(and(eq(tests.status, 'PUBLISHED'), visibilityCond, testExamFilter(query.exam), isIeltsModule(query.module) ? eq(tests.module, String(query.module)) : undefined, sql`${tests.category} is not null`))
+    ])
+    playable = await checkAudioUrls(collectTestAudioUrls(candidates))
+    const verified = (candidates as any[]).filter(row => audioSummaryOfTest(row, playable).audioPlayable)
+    totalCount = verified.length
+    fullCount = verified.filter(row => new Set((row.sections ?? []).filter((s: any) => (s.items?.length ?? 0) > 0).map((s: any) => s.skill)).size === 4).length
+    rows = verified.slice(offset, offset + limit)
+    categories = cats
+  } else {
+    const [pageRows, [total], [full], cats] = await Promise.all([
+      db.query.tests.findMany({
+        where, limit, offset,
+        orderBy: opts.publishedOnly ? [PINNED_FIRST, ...BY_NUMBER] : [PINNED_FIRST, desc(tests.updatedAt)],
+        with: testWith as any
+      }),
+      db.select({ n: count() }).from(tests).where(where),
+      // How many of the tests the other filters allow are full tests, for the catalogue's switch.
+      db.select({ n: count() }).from(tests).where(and(others, FULL_TEST)),
+      // The categories the exam's published tests come in, for the catalogue's filter.
+      opts.publishedOnly
+        ? db.selectDistinct({ c: tests.category }).from(tests)
+            .where(and(eq(tests.status, 'PUBLISHED'), visibilityCond, testExamFilter(query.exam), isIeltsModule(query.module) ? eq(tests.module, String(query.module)) : undefined, sql`${tests.category} is not null`))
+        : Promise.resolve([])
+    ])
+    rows = pageRows
+    totalCount = total?.n ?? 0
+    fullCount = full?.n ?? 0
+    categories = cats
+    if (opts.publishedOnly && rows.length) {
+      playable = await checkAudioUrls(collectTestAudioUrls(rows))
+    }
+  }
+
   const counts = !opts.publishedOnly && rows.length
     ? new Map((await db.select({ testId: attempts.testId, n: count() }).from(attempts).where(inArray(attempts.testId, rows.map(r => r.id))).groupBy(attempts.testId)).map(r => [r.testId, r.n]))
     : new Map()
@@ -625,14 +736,14 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
     ...paged(rows.map(row => ({
       ...testSummary(row),
       ...(opts.publishedOnly
-        ? {}
+        ? audioSummaryOfTest(row, playable)
         : {
             attempts: counts.get(row.id) ?? 0,
             teacherName: row.teacherId ? (teacherMap.get(row.teacherId) ?? 'Teacher') : null,
             missingMapImages: missingMapImagesOf(row)
           })
-    })), total?.n ?? 0, page, limit),
-    fullTests: full?.n ?? 0,
+    })), totalCount, page, limit),
+    fullTests: fullCount,
     ...(opts.publishedOnly ? { categories: CATEGORIES.filter(c => categories.some(r => r.c === c)) } : {})
   }
 }
@@ -789,11 +900,16 @@ async function upsertSection(testId: string, skill: Skill, values: Body = {}) {
 
 export async function saveSection(testId: string, skillName: string, body: Body) {
   const skill = checkSkill(skillName)
-  await loadTest({ id: testId })
+  const test = await loadTest({ id: testId })
+  const prevAudio = test.sections.find((s: any) => s.skill === 'LISTENING')?.audioRef
   await upsertSection(testId, skill, {
     title: body.title ?? null, instructions: body.instructions ?? null, durationSeconds: body.durationSeconds ?? null,
     audioRef: skill === 'LISTENING' ? body.audioRef ?? null : null, settings: body.settings ?? {}
   })
+  if (skill === 'LISTENING') {
+    invalidateAudioHealth(prevAudio)
+    invalidateAudioHealth(body.audioRef)
+  }
   return getTest(testId)
 }
 
