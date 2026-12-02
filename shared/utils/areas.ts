@@ -38,7 +38,7 @@ export function mayOpen(role: string | null | undefined, path: string) {
   if (page === 'shared') return true
   if (page === 'staff') return area !== 'student'
   if (page === area) return true
-  return area === 'admin' && (under(path, '/courses/manage') || /^\/classes\/[^/]+\/?$/.test(path))
+  return area === 'admin' && (under(path, '/courses/manage') || under(path, '/teacher/grammar') || /^\/classes\/[^/]+\/?$/.test(path))
 }
 
 /** A path to go back to after signing in, if it is one this role may open; else the role's home. */

@@ -351,6 +351,13 @@
       "when": 1796192067347,
       "tag": "0049_live_games_pro",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796210613476,
+      "tag": "0050_grammar_island",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ watch(() => route.fullPath, () => (menuOpen.value = false))
 const links = computed(() => [
   { label: t('nav.tests'), to: '/tests' },
   { label: t('nav.courses'), to: '/courses' },
+  { label: t('grammar.nav'), to: '/grammar' },
   { label: t('nav.teach'), to: '/teach' }
 ])
 const isActive = (to: string) => !to.includes('#') && (route.path === to || route.path.startsWith(`${to}/`))
