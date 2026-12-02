@@ -18,12 +18,39 @@ const { t } = useI18n()
 const toast = useToast()
 const route = useRoute()
 
+/** A question as played this round: choices shuffled and lettered again, with the way back to the stored letters. */
+interface RoundItem {
+  q: LmsQuestionDto
+  toOriginal?: Record<string, string>
+  toShown?: Record<string, string>
+}
+
+/** A new order every play, so a replay is practice and not memory. */
+function buildRound(): RoundItem[] {
+  return grammarShuffle(props.questions).map((q) => {
+    const options = q.config?.options
+    if ((q.type === 'SINGLE_CHOICE' || q.type === 'MCQ') && options?.length) {
+      const r = relabelChoices(options)
+      return { q: { ...q, config: { ...q.config, options: r.options } }, toOriginal: r.toOriginal, toShown: r.toShown }
+    }
+    return { q }
+  })
+}
+
+const round = ref<RoundItem[]>(buildRound())
 const step = ref(0)
 const answers = reactive<Record<string, unknown>>({})
 const grades = reactive<Record<string, LmsQuestionGrade>>({})
 const checking = ref(false)
 const finishing = ref(false)
 const muted = ref(false)
+
+onMounted(() => {
+  muted.value = localStorage.getItem('grammar-muted') === '1'
+  window.addEventListener('keydown', onKey)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+watch(muted, v => localStorage.setItem('grammar-muted', v ? '1' : '0'))
 
 interface FinishResult {
   percent: number
@@ -36,12 +63,13 @@ interface FinishResult {
 }
 const result = ref<FinishResult | null>(null)
 
-const current = computed(() => props.questions[step.value] ?? null)
+const currentItem = computed(() => round.value[step.value] ?? null)
+const current = computed(() => currentItem.value?.q ?? null)
 const currentGrade = computed(() => (current.value ? grades[current.value.id] ?? null : null))
 const progressPct = computed(() => {
-  if (!props.questions.length) return 0
+  if (!round.value.length) return 0
   if (result.value) return 100
-  return Math.round(((step.value + (currentGrade.value ? 1 : 0)) / props.questions.length) * 100)
+  return Math.round(((step.value + (currentGrade.value ? 1 : 0)) / round.value.length) * 100)
 })
 
 const hasAnswer = computed(() => {
@@ -57,15 +85,32 @@ const hasAnswer = computed(() => {
   return true
 })
 
+/** The answer as the server knows it (shown letters turned back into the stored ones). */
+function storedAnswer(item: RoundItem, val: unknown): unknown {
+  const map = item.toOriginal
+  if (!map) return val
+  if (typeof val === 'string') return map[val.toUpperCase()] ?? val
+  if (Array.isArray(val)) return val.map(v => map[String(v).toUpperCase()] ?? v)
+  return val
+}
+
+/** The mark as the learner sees it (the right letters as shown on screen). */
+function shownGrade(item: RoundItem, grade: LmsQuestionGrade): LmsQuestionGrade {
+  const map = item.toShown
+  if (!map || !Array.isArray(grade.expected)) return grade
+  return { ...grade, expected: (grade.expected as string[]).map(k => map[String(k).toUpperCase()] ?? k) }
+}
+
 async function checkCurrent() {
-  if (!current.value || checking.value || currentGrade.value) return
+  const item = currentItem.value
+  if (!item || checking.value || currentGrade.value) return
   checking.value = true
   try {
     const res = await $fetch<{ grade: LmsQuestionGrade }>('/api/grammar/check', {
       method: 'POST',
-      body: { questionId: current.value.id, answer: answers[current.value.id] }
+      body: { questionId: item.q.id, answer: storedAnswer(item, answers[item.q.id]) }
     })
-    grades[current.value.id] = res.grade
+    grades[item.q.id] = shownGrade(item, res.grade)
     playLiveSound(res.grade.isCorrect ? 'correct' : 'wrong', muted.value)
   } catch (e) {
     toast.add({ title: t('grammar.checkError'), description: errorMessage(e), color: 'error' })
@@ -75,14 +120,15 @@ async function checkCurrent() {
 }
 
 async function nextOrFinish() {
-  if (step.value + 1 < props.questions.length) {
+  if (finishing.value) return
+  if (step.value + 1 < round.value.length) {
     step.value++
     return
   }
   finishing.value = true
   try {
     const payloadAnswers: Record<string, unknown> = {}
-    for (const q of props.questions) payloadAnswers[q.id] = answers[q.id] ?? null
+    for (const item of round.value) payloadAnswers[item.q.id] = storedAnswer(item, answers[item.q.id] ?? null)
     const res = await $fetch<FinishResult>(`/api/grammar/${encodeURIComponent(props.slug)}/finish`, {
       method: 'POST',
       body: { gameId: props.gameId, answers: payloadAnswers }
@@ -98,10 +144,46 @@ async function nextOrFinish() {
 }
 
 function replay() {
+  round.value = buildRound()
   step.value = 0
   result.value = null
   for (const k of Object.keys(answers)) Reflect.deleteProperty(answers, k)
   for (const k of Object.keys(grades)) Reflect.deleteProperty(grades, k)
+}
+
+/** Leaving half way loses the answers: ask first. */
+function requestExit() {
+  const started = step.value > 0 || Object.keys(answers).length > 0
+  if (!result.value && started && !window.confirm(t('grammar.exitConfirm'))) return
+  emit('exit')
+}
+
+/** Enter checks, then goes on; 1–9 picks a choice. */
+function onKey(e: KeyboardEvent) {
+  if (result.value || !current.value || e.ctrlKey || e.metaKey || e.altKey) return
+  const el = e.target as HTMLElement | null
+  const tag = el?.tagName ?? ''
+  const typing = tag === 'TEXTAREA' || tag === 'SELECT' || !!el?.isContentEditable
+  if (e.key === 'Enter') {
+    // A focused button gets its own click; a textarea needs Enter for itself.
+    if (typing || tag === 'BUTTON' || tag === 'A' || e.shiftKey) return
+    e.preventDefault()
+    if (currentGrade.value) void nextOrFinish()
+    else if (hasAnswer.value) void checkCurrent()
+    return
+  }
+  if (typing || tag === 'INPUT' || currentGrade.value || !/^[1-9]$/.test(e.key)) return
+  const q = current.value
+  const opt = q.config?.options?.[Number(e.key) - 1]
+  if (!opt) return
+  if (q.type === 'SINGLE_CHOICE') {
+    answers[q.id] = opt.key
+  } else if (q.type === 'MCQ') {
+    const picked = new Set(Array.isArray(answers[q.id]) ? answers[q.id] as string[] : [])
+    if (picked.has(opt.key)) picked.delete(opt.key)
+    else picked.add(opt.key)
+    answers[q.id] = [...picked]
+  }
 }
 </script>
 
@@ -115,7 +197,7 @@ function replay() {
         variant="ghost"
         size="sm"
         :aria-label="t('common.back')"
-        @click="emit('exit')"
+        @click="requestExit()"
       />
       <div class="flex-1 h-3 rounded-full bg-elevated overflow-hidden">
         <div
@@ -124,13 +206,14 @@ function replay() {
         />
       </div>
       <span class="text-xs font-mono font-bold text-muted shrink-0">
-        {{ Math.min(step + 1, questions.length) }} / {{ questions.length }}
+        {{ Math.min(step + 1, round.length) }} / {{ round.length }}
       </span>
       <UButton
         :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
         color="neutral"
         variant="ghost"
         size="xs"
+        :aria-label="muted ? t('grammar.unmute') : t('grammar.mute')"
         @click="muted = !muted"
       />
     </div>
@@ -294,7 +377,7 @@ function replay() {
         />
         <UButton
           v-else
-          :label="step + 1 < questions.length ? t('grammar.next') : t('grammar.finish')"
+          :label="step + 1 < round.length ? t('grammar.next') : t('grammar.finish')"
           icon="i-lucide-arrow-right"
           trailing
           :color="currentGrade.isCorrect ? 'success' : 'error'"

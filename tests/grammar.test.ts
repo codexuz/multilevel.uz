@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { grammarGameIcon, grammarSlug, grammarStars } from '../shared/utils/grammar'
+import { errorWordIndex, grammarGameIcon, grammarShuffle, grammarSlug, grammarStars, relabelChoices, sameWords, sentenceTiles } from '../shared/utils/grammar'
 
 describe('shared/utils/grammar (Grammar Island helpers)', () => {
   it('computes 0–3 stars from per-game best scores and completion', () => {
@@ -24,5 +24,44 @@ describe('shared/utils/grammar (Grammar Island helpers)', () => {
     assert.equal(grammarGameIcon('ERROR_SPOT'), 'i-lucide-search-x')
     assert.equal(grammarGameIcon('ORDER'), 'i-lucide-arrow-up-down')
     assert.equal(grammarGameIcon(null), 'i-lucide-puzzle')
+  })
+
+  it('relabels shuffled choices A, B, C… and maps letters both ways', () => {
+    const opts = [{ key: 'A', text: 'go' }, { key: 'B', text: 'goes' }, { key: 'C', text: 'going' }]
+    const r = relabelChoices(opts, () => 0) // Fisher–Yates with 0 → B, C, A
+    assert.deepEqual(r.options.map(o => o.key), ['A', 'B', 'C'])
+    assert.deepEqual(r.options.map(o => o.text), ['goes', 'going', 'go'])
+    for (const o of r.options) {
+      // A shown letter leads back to the stored option with the same text.
+      assert.equal(opts.find(x => x.key === r.toOriginal[o.key])!.text, o.text)
+      assert.equal(r.toShown[r.toOriginal[o.key]!], o.key)
+    }
+  })
+
+  it('shuffles without losing or duplicating items', () => {
+    const items = [1, 2, 3, 4, 5, 6]
+    assert.deepEqual([...grammarShuffle(items)].sort(), items)
+    assert.deepEqual(items, [1, 2, 3, 4, 5, 6]) // input untouched
+  })
+
+  it('finds the wrong word only when it appears exactly once', () => {
+    assert.equal(errorWordIndex(['She', 'have', 'lived', 'here.'], 'have'), 1)
+    assert.equal(errorWordIndex(['He', 'go', 'to', 'school,'], 'School'), 3)
+    assert.equal(errorWordIndex(['It', 'is', 'what', 'it', 'is.'], 'is'), -1) // twice: ambiguous
+    assert.equal(errorWordIndex(['I', 'am', 'here'], 'was'), -1)
+    assert.equal(errorWordIndex(['I', 'am'], '  '), -1)
+  })
+
+  it('makes sentence tiles without the giveaway full stop', () => {
+    assert.deepEqual(sentenceTiles(' She has lived here since 2019. '), ['She', 'has', 'lived', 'here', 'since', '2019'])
+    assert.deepEqual(sentenceTiles('Have you ever been to Samarkand?'), ['Have', 'you', 'ever', 'been', 'to', 'Samarkand'])
+    assert.deepEqual(sentenceTiles('Mr. Smith, come in!'), ['Mr.', 'Smith,', 'come', 'in'])
+  })
+
+  it('accepts alternative orders only when they use the same words', () => {
+    assert.equal(sameWords('I usually get up at 7.', 'At 7 I usually get up'), true)
+    assert.equal(sameWords('I usually get up at 7.', 'I get up at 7.'), false)
+    assert.equal(sameWords('I go', 'I go go'), false)
+    assert.equal(sameWords('', ''), false)
   })
 })
