@@ -6,6 +6,9 @@ const props = defineProps<{
   exerciseId: string
   question: LmsQuestionDto | null
   initialType?: LmsQuestionType
+  allowedTypes?: LmsQuestionType[]
+  createUrl?: string
+  updateUrl?: string
 }>()
 
 const emit = defineEmits<{ saved: [], close: [] }>()
@@ -451,9 +454,9 @@ async function save() {
     }
 
     if (props.question) {
-      await $fetch(`/api/course-questions/${props.question.id}`, { method: 'PATCH', body: payload })
+      await $fetch(props.updateUrl ?? `/api/course-questions/${props.question.id}`, { method: 'PATCH', body: payload })
     } else {
-      await $fetch(`/api/course-exercises/${props.exerciseId}/questions`, { method: 'POST', body: payload })
+      await $fetch(props.createUrl ?? `/api/course-exercises/${props.exerciseId}/questions`, { method: 'POST', body: payload })
     }
     toast.add({ title: props.question ? t('qe.updated') : t('qe.added'), color: 'success' })
     emit('saved')
@@ -463,6 +466,13 @@ async function save() {
     saving.value = false
   }
 }
+
+const selectableTypeItems = computed(() => {
+  const list = props.allowedTypes?.length
+    ? LMS_QUESTION_OPTIONS.filter(o => props.allowedTypes!.includes(o.type))
+    : LMS_QUESTION_OPTIONS
+  return list.map(o => ({ label: t(`lmsq.${o.type}.label`), value: o.type }))
+})
 </script>
 
 <template>
@@ -478,7 +488,7 @@ async function save() {
       >
         <USelect
           :model-value="type"
-          :items="LMS_QUESTION_OPTIONS.map(o => ({ label: t(`lmsq.${o.type}.label`), value: o.type }))"
+          :items="selectableTypeItems"
           class="w-full"
           @update:model-value="switchType($event as LmsQuestionType)"
         />

@@ -1405,3 +1405,88 @@ export const supportFeedback = pgTable('support_feedback', {
   index('support_feedback_user_idx').on(t.userId, t.createdAt),
   index('support_feedback_status_idx').on(t.status, t.createdAt)
 ])
+
+// ---------- Grammar Island: public CEFR grammar topics, interactive games, progress, and worksheets ----------
+export const grammarTopics = pgTable('grammar_topics', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  slug: text('slug').notNull().unique(),
+  /** A1 | A2 | B1 | B2 | C1 */
+  level: text('level').notNull().default('A1'),
+  title: text('title').notNull(),
+  summary: text('summary'),
+  /** Sanitized HTML rule explanation (tables, lists, highlighted examples). */
+  explanation: text('explanation'),
+  /** Sanitized HTML common mistakes list. */
+  mistakes: text('mistakes'),
+  position: integer('position').notNull().default(100),
+  /** DRAFT | PENDING | PUBLISHED | REJECTED */
+  status: text('status').notNull().default('DRAFT'),
+  authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+  reviewedById: uuid('reviewed_by_id').references(() => users.id, { onDelete: 'set null' }),
+  reviewNote: text('review_note'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('grammar_topics_level_status_idx').on(t.level, t.status, t.position),
+  index('grammar_topics_author_idx').on(t.authorId, t.updatedAt)
+])
+
+export const grammarGames = pgTable('grammar_games', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  topicId: uuid('topic_id').notNull().references(() => grammarTopics.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  position: integer('position').notNull().default(1),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('grammar_games_topic_idx').on(t.topicId, t.position)
+])
+
+export const grammarQuestions = pgTable('grammar_questions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  gameId: uuid('game_id').notNull().references(() => grammarGames.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull().default(1),
+  type: text('type').notNull(),
+  prompt: text('prompt').notNull().default(''),
+  context: text('context'),
+  audioRef: text('audio_ref'),
+  imageRef: text('image_ref'),
+  config: jsonb('config').notNull().default({}),
+  acceptedAnswers: jsonb('accepted_answers').notNull().default([]),
+  explanation: text('explanation'),
+  points: integer('points').notNull().default(1),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('grammar_questions_game_idx').on(t.gameId, t.position)
+])
+
+export const grammarProgress = pgTable('grammar_progress', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  topicId: uuid('topic_id').notNull().references(() => grammarTopics.id, { onDelete: 'cascade' }),
+  /** Map of gameId (or 'practice') -> best percentage 0..100. */
+  best: jsonb('best').$type<Record<string, number>>().notNull().default({}),
+  stars: integer('stars').notNull().default(0),
+  plays: integer('plays').notNull().default(0),
+  lastAt: timestamp('last_at', { withTimezone: true }).defaultNow().notNull()
+}, t => [
+  primaryKey({ columns: [t.userId, t.topicId] }),
+  index('grammar_progress_user_idx').on(t.userId, t.lastAt)
+])
+
+export const grammarPlays = pgTable('grammar_plays', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  topicId: uuid('topic_id').notNull().references(() => grammarTopics.id, { onDelete: 'cascade' }),
+  gameId: uuid('game_id').references(() => grammarGames.id, { onDelete: 'set null' }),
+  percent: integer('percent').notNull().default(0),
+  correct: integer('correct').notNull().default(0),
+  total: integer('total').notNull().default(0),
+  createdAt: created()
+}, t => [
+  index('grammar_plays_user_idx').on(t.userId, t.createdAt),
+  index('grammar_plays_topic_idx').on(t.topicId, t.createdAt)
+])
+
