@@ -22,7 +22,12 @@ interface RoomPreview {
   mode: VocabLiveConfig['mode']
   phase: string
   playerCount: number
+  maxPlayers: number
+  locked: boolean
+  lateJoin: boolean
+  classMode: { groupName: string } | null
 }
+type LiveTeam = { id: string, name: string, emoji: string, color: string }
 
 interface PlayerState {
   role?: 'player'
@@ -30,9 +35,18 @@ interface PlayerState {
   pin?: string
   deckTitle?: string
   config?: VocabLiveConfig
-  phase: 'LOBBY' | 'QUESTION' | 'REVEAL' | 'RELAY_RACING' | 'FINISHED'
+  phase: 'LOBBY' | 'COUNTDOWN' | 'QUESTION' | 'REVEAL' | 'LEADERBOARD' | 'RELAY_RACING' | 'FINISHED'
   playerCount?: number
   serverNow?: number
+  groupName?: string | null
+  locked?: boolean
+  phaseEndsAt?: number
+  phaseDurationMs?: number
+  paused?: boolean
+  pausedRemainingMs?: number
+  double?: boolean
+  teamChoices?: Array<LiveTeam & { count: number }>
+  leaderboard?: Array<{ id: string, name: string, score: number, rank: number, rankDelta: number }>
   me?: {
     id: string
     name: string
@@ -43,6 +57,8 @@ interface PlayerState {
     wrong: number
     xpAwarded: number
     rank: number
+    rankDelta?: number
+    accuracy?: number
   }
   team?: { id: string, name: string, emoji: string, color: string } | null
   teammates?: Array<{ id: string, name: string }>
@@ -68,7 +84,7 @@ interface PlayerState {
   } | null
   relay?: {
     score: number
-    target: number
+    target: number | null
     streak: number
     mistakes: number
     roundId: number
@@ -101,22 +117,46 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let tickInterval: ReturnType<typeof setInterval> | null = null
 let lastRelayEventAt = 0
 
+function forgetSession() {
+  if (!import.meta.client) return
+  try { localStorage.removeItem(storageKey.value) } catch {}
+}
+
 watch(me, (u) => {
   if (u?.name && !nickname.value) nickname.value = u.name
 }, { immediate: true })
 
 const remainingMs = computed(() => {
-  if (!state.value || state.value.phase !== 'QUESTION' || !state.value.questionEndsAt) return 0
-  return Math.max(0, state.value.questionEndsAt - (nowMs.value + clockOffset.value))
+  const s = state.value
+  if (!s) return 0
+  if (s.paused) return s.pausedRemainingMs ?? 0
+  if (!s.phaseEndsAt) return 0
+  return Math.max(0, s.phaseEndsAt - (nowMs.value + clockOffset.value))
 })
 
 const remainingSec = computed(() => Math.ceil(remainingMs.value / 1000))
 
 const timerPct = computed(() => {
-  if (!state.value || state.value.phase !== 'QUESTION' || !state.value.config) return 0
-  const total = Math.max(1000, state.value.config.timePerQuestion * 1000)
-  return Math.max(0, Math.min(100, (remainingMs.value / total) * 100))
+  const total = state.value?.phaseDurationMs ?? 0
+  return total ? Math.max(0, Math.min(100, (remainingMs.value / total) * 100)) : 0
 })
+const clockText = (ms: number) => {
+  const sec = Math.ceil(ms / 1000)
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
+const choosing = ref<string | null>(null)
+async function chooseTeam(teamId: string) {
+  if (!session.value) return
+  choosing.value = teamId
+  try {
+    await $fetch(`/api/vocab/live/${encodeURIComponent(pin.value)}/team`, { method: 'POST', body: { playerId: session.value.playerId, token: session.value.token, teamId } })
+  } catch (e) {
+    toast.add({ title: t('vocabLive.error'), description: errorMessage(e), color: 'error' })
+  } finally {
+    choosing.value = null
+  }
+}
+const loginTo = computed(() => `/login?redirect=${encodeURIComponent(`/play/${pin.value}`)}`)
 
 const myTeamRank = computed(() => {
   if (!state.value?.team || !state.value.teams?.length) return null
@@ -143,7 +183,7 @@ function handleIncomingState(next: PlayerState) {
   state.value = next
 
   if (next.kicked) {
-    if (import.meta.client) sessionStorage.removeItem(storageKey.value)
+    if (import.meta.client) forgetSession()
     es?.close()
     es = null
     return
@@ -192,7 +232,7 @@ function connectStream(sess: { playerId: string, token: string, name: string }) 
       await $fetch(`/api/vocab/live/${encodeURIComponent(pin.value)}`)
       if (!openedOnce) {
         // Stale or revoked player token for an active room — return to the Join form.
-        if (import.meta.client) sessionStorage.removeItem(storageKey.value)
+        if (import.meta.client) forgetSession()
         session.value = null
         state.value = null
         return
@@ -202,7 +242,7 @@ function connectStream(sess: { playerId: string, token: string, name: string }) 
       }, 2000)
     } catch {
       // Room ended or session invalidated — clear saved session so user sees clean error
-      if (import.meta.client) sessionStorage.removeItem(storageKey.value)
+      if (import.meta.client) forgetSession()
       session.value = null
       roomError.value = t('vocabLive.roomNotFound')
     }
@@ -210,8 +250,8 @@ function connectStream(sess: { playerId: string, token: string, name: string }) 
 }
 
 async function joinRoom() {
-  const cleanName = nickname.value.trim()
-  if (!cleanName) return
+  const cleanName = preview.value?.classMode ? (me.value?.name ?? '') : nickname.value.trim()
+  if (!cleanName && !preview.value?.classMode) return
   joining.value = true
   try {
     const res = await $fetch<{ pin: string, playerId: string, token: string, name: string }>(`/api/vocab/live/${encodeURIComponent(pin.value)}/join`, {
@@ -219,7 +259,9 @@ async function joinRoom() {
       body: { name: cleanName }
     })
     session.value = { playerId: res.playerId, token: res.token, name: res.name }
-    if (import.meta.client) sessionStorage.setItem(storageKey.value, JSON.stringify(session.value))
+    if (import.meta.client) {
+      try { localStorage.setItem(storageKey.value, JSON.stringify({ ...session.value, savedAt: Date.now() })) } catch {}
+    }
     connectStream(session.value)
   } catch (e) {
     toast.add({ title: t('vocabLive.error'), description: errorMessage(e), color: 'error' })
@@ -284,10 +326,12 @@ onMounted(async () => {
 
   // Restore saved player session on refresh
   try {
-    const raw = sessionStorage.getItem(storageKey.value)
+    // A seat kept in this browser (a refresh, a closed tab, a lost connection): take it back.
+    const raw = localStorage.getItem(storageKey.value)
     if (raw) {
-      const saved = JSON.parse(raw) as { playerId?: string, token?: string, name?: string }
-      if (saved.playerId && saved.token && saved.name) {
+      const saved = JSON.parse(raw) as { playerId?: string, token?: string, name?: string, savedAt?: number }
+      if (saved.savedAt && Date.now() - saved.savedAt > 4 * 3600_000) forgetSession()
+      else if (saved.playerId && saved.token && saved.name) {
         session.value = { playerId: saved.playerId, token: saved.token, name: saved.name }
         connectStream(session.value)
       }
@@ -363,7 +407,57 @@ onBeforeUnmount(() => {
           </p>
         </div>
 
-        <UCard class="shadow-sm">
+        <UAlert
+          v-if="preview?.locked"
+          icon="i-lucide-lock"
+          color="warning"
+          variant="subtle"
+          :title="t('vocabLive.lockedJoin')"
+        />
+        <UAlert
+          v-else-if="preview && preview.phase !== 'LOBBY' && !preview.lateJoin"
+          icon="i-lucide-clock"
+          color="warning"
+          variant="subtle"
+          :title="t('vocabLive.startedJoin')"
+        />
+        <!-- Class mode: the group's students join with their own account -->
+        <UCard
+          v-if="preview?.classMode"
+          class="shadow-sm"
+        >
+          <div class="flex flex-col items-center gap-3 text-center">
+            <UIcon
+              name="i-lucide-users"
+              class="size-8 text-primary"
+            />
+            <p class="text-sm text-muted">
+              {{ t('vocabLive.classJoinText', { group: preview.classMode.groupName }) }}
+            </p>
+            <UButton
+              v-if="me"
+              :label="t('vocabLive.joinAs', { name: me.name || '…' })"
+              icon="i-lucide-play"
+              size="xl"
+              block
+              :loading="joining"
+              data-testid="live-join-submit"
+              @click="joinRoom"
+            />
+            <UButton
+              v-else
+              :to="loginTo"
+              :label="t('vocabLive.signInToJoin')"
+              icon="i-lucide-log-in"
+              size="xl"
+              block
+            />
+          </div>
+        </UCard>
+        <UCard
+          v-else
+          class="shadow-sm"
+        >
           <form
             class="flex flex-col gap-4"
             @submit.prevent="joinRoom"
@@ -468,6 +562,15 @@ onBeforeUnmount(() => {
           />
         </div>
       </header>
+      <div
+        v-if="state.paused && state.phase !== 'LOBBY' && state.phase !== 'FINISHED'"
+        class="bg-warning/15 text-amber-800 dark:text-amber-200 text-center text-sm font-extrabold py-2 flex items-center justify-center gap-2"
+      >
+        <UIcon
+          name="i-lucide-pause"
+          class="size-4"
+        />{{ t('vocabLive.pausedPlayer') }}
+      </div>
 
       <!-- PLAYER LOBBY -->
       <main
@@ -490,6 +593,32 @@ onBeforeUnmount(() => {
           </p>
         </div>
 
+        <!-- Students choose their team -->
+        <div
+          v-if="state.teamChoices?.length"
+          class="w-full flex flex-col gap-2"
+          data-testid="live-team-choices"
+        >
+          <p class="text-sm font-extrabold text-highlighted">
+            {{ state.team ? t('vocabLive.changeTeam') : t('vocabLive.pickTeam') }}
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              v-for="tm in state.teamChoices"
+              :key="tm.id"
+              type="button"
+              class="rounded-2xl border-2 p-3 flex flex-col items-center gap-1 cursor-pointer transition active:scale-[0.98]"
+              :class="state.team?.id === tm.id ? 'bg-primary/10' : 'bg-default hover:bg-elevated'"
+              :style="{ borderColor: tm.color }"
+              :disabled="!!choosing"
+              @click="chooseTeam(tm.id)"
+            >
+              <span class="text-2xl">{{ tm.emoji }}</span>
+              <span class="font-extrabold text-highlighted text-sm">{{ tm.name }}</span>
+              <span class="text-xs text-muted">{{ t('vocabLive.inTeam', { n: tm.count }) }}</span>
+            </button>
+          </div>
+        </div>
         <!-- Team assignment card in TEAM_BATTLE / RELAY -->
         <div
           v-if="state.team"
@@ -518,6 +647,63 @@ onBeforeUnmount(() => {
         </div>
       </main>
 
+      <!-- COUNTDOWN -->
+      <main
+        v-else-if="state.phase === 'COUNTDOWN'"
+        class="flex-1 flex flex-col items-center justify-center gap-3 p-5 text-center"
+      >
+        <p class="text-sm font-extrabold text-muted">
+          {{ t('vocabLive.questionOf', { n: (state.questionIndex ?? 0) + 1, total: state.totalQuestions ?? 0 }) }}
+        </p>
+        <span
+          v-if="state.double"
+          class="text-xl font-black text-amber-500"
+        >{{ t('vocabLive.doublePoints') }}</span>
+        <span class="text-8xl font-black text-primary tabular-nums">{{ remainingSec || 1 }}</span>
+        <p class="font-bold text-muted">
+          {{ t('vocabLive.getReady') }}
+        </p>
+      </main>
+
+      <!-- LEADERBOARD between questions -->
+      <main
+        v-else-if="state.phase === 'LEADERBOARD'"
+        class="flex-1 max-w-md w-full mx-auto p-5 flex flex-col gap-4"
+      >
+        <div
+          v-if="state.me"
+          class="rounded-2xl bg-primary text-inverted p-5 text-center flex flex-col gap-1 shadow-md"
+        >
+          <p class="text-sm font-bold opacity-90">
+            {{ t('vocabLive.yourPlace') }}
+          </p>
+          <p class="text-4xl font-black">
+            #{{ state.me.rank }}
+          </p>
+          <p
+            v-if="(state.me.rankDelta ?? 0) > 0"
+            class="text-sm font-extrabold"
+          >
+            {{ t('vocabLive.movedUp', { n: state.me.rankDelta }) }}
+          </p>
+          <p class="font-mono font-black">
+            {{ state.me.score }} {{ t('vocabLive.pts') }}
+          </p>
+        </div>
+        <ol class="flex flex-col gap-1.5">
+          <li
+            v-for="p in state.leaderboard"
+            :key="p.id"
+            class="rounded-xl border px-3 py-2 flex items-center gap-2"
+            :class="p.id === state.me?.id ? 'border-primary bg-primary/5' : 'border-default'"
+          >
+            <span class="font-mono font-black text-muted w-7">#{{ p.rank }}</span>
+            <span class="font-bold text-highlighted flex-1 truncate">{{ p.name }}</span>
+            <span class="font-mono font-black text-primary">{{ p.score }}</span>
+          </li>
+        </ol>
+      </main>
+
       <!-- PLAYER QUESTION / REVEAL (CLASSIC & TEAM_BATTLE) -->
       <main
         v-else-if="(state.phase === 'QUESTION' || state.phase === 'REVEAL') && state.question"
@@ -525,7 +711,10 @@ onBeforeUnmount(() => {
       >
         <!-- Progress & timer -->
         <div class="flex items-center justify-between text-xs font-bold text-muted">
-          <span>{{ (state.questionIndex ?? 0) + 1 }} / {{ state.totalQuestions }}</span>
+          <span>{{ (state.questionIndex ?? 0) + 1 }} / {{ state.totalQuestions }}<span
+            v-if="state.double"
+            class="ms-2 text-amber-500"
+          >{{ t('vocabLive.doublePoints') }}</span></span>
           <span
             v-if="state.phase === 'QUESTION'"
             class="font-mono text-base font-black"
@@ -633,7 +822,7 @@ onBeforeUnmount(() => {
             v-for="(opt, idx) in state.question.options"
             :key="idx"
             type="button"
-            :disabled="submitting"
+            :disabled="submitting || !!state.paused"
             class="rounded-2xl p-5 text-start flex items-center gap-3.5 shadow-sm transition cursor-pointer min-h-20"
             :class="[KAHOOT_TILES[idx % 4]!.bg, KAHOOT_TILES[idx % 4]!.hover]"
             data-testid="live-answer-tile"
@@ -671,7 +860,7 @@ onBeforeUnmount(() => {
                 class="text-amber-500"
               >🔥{{ state.relay.streak }}</span>
               <span class="font-mono text-highlighted">
-                {{ state.relay.score }} / {{ state.relay.target }}
+                {{ state.relay.score }}<template v-if="state.relay.target"> / {{ state.relay.target }}</template><template v-else-if="state.phaseEndsAt || state.paused"> · ⏱ {{ clockText(remainingMs) }}</template>
               </span>
             </div>
           </div>
@@ -679,7 +868,7 @@ onBeforeUnmount(() => {
             <div
               class="h-full rounded-full transition-all duration-300"
               :style="{
-                width: `${Math.max(3, Math.min(100, (state.relay.score / Math.max(1, state.relay.target)) * 100))}%`,
+                width: `${Math.max(3, Math.min(100, (state.relay.score / Math.max(1, state.relay.target ?? Math.max(10, state.relay.score))) * 100))}%`,
                 backgroundColor: state.team.color
               }"
             />
@@ -745,7 +934,7 @@ onBeforeUnmount(() => {
               v-for="(opt, idx) in state.relay.options"
               :key="`${state.relay.roundId}:${idx}`"
               type="button"
-              :disabled="submitting"
+              :disabled="submitting || !!state.paused"
               class="rounded-2xl border-2 border-default bg-default hover:border-primary hover:bg-primary/5 active:scale-[0.98] p-4 text-center text-lg font-extrabold text-highlighted transition cursor-pointer shadow-xs"
               data-testid="live-relay-option"
               @click="submitRelay(opt)"

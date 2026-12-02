@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import type { VocabLiveMode, VocabLivePrompt } from '#shared/utils/vocab-live'
+import { DEFAULT_VOCAB_LIVE_CONFIG, LIVE_LIMITS, normalizeLiveConfig, type VocabLiveConfig, type VocabLiveMode } from '#shared/utils/vocab-live'
 
+/**
+ * Opens a live game for a deck: the mode, the questions, the pacing (going on by itself, the
+ * countdown, the leaderboard, a time limit), the teams, the scoring, and who may join (anyone with
+ * the PIN, or one group's students in class mode). The last settings are remembered.
+ */
 const props = defineProps<{
   deckId: string
   deckTitle: string
@@ -10,26 +15,10 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { default: false })
 const { t, locale } = useI18n()
 const toast = useToast()
+const STORE = 'vocab-live-settings'
 
-const form = reactive<{
-  mode: VocabLiveMode
-  promptType: VocabLivePrompt
-  locale: 'uz' | 'ru' | 'en'
-  questionCount: number
-  timePerQuestion: number
-  teamSize: number
-  relayTarget: number
-  relayResetOnWrong: boolean
-}>({
-  mode: 'CLASSIC',
-  promptType: 'EN_TO_LOCAL',
-  locale: locale.value === 'ru' ? 'ru' : locale.value === 'en' ? 'en' : 'uz',
-  questionCount: 12,
-  timePerQuestion: 15,
-  teamSize: 3,
-  relayTarget: 10,
-  relayResetOnWrong: false
-})
+const uiLocale = () => (locale.value === 'ru' ? 'ru' : locale.value === 'en' ? 'en' : 'uz') as VocabLiveConfig['locale']
+const form = reactive<VocabLiveConfig>({ ...DEFAULT_VOCAB_LIVE_CONFIG, locale: uiLocale() })
 
 interface HistoryRow {
   id: string
@@ -45,49 +34,31 @@ interface HistoryRow {
 }
 
 const history = ref<HistoryRow[]>([])
-const loadingHistory = ref(false)
 const launching = ref(false)
+const { data: classesData, execute: loadClasses } = useLazyFetch<{ classes: Array<{ id: string, name: string, archived: boolean }> }>('/api/classes', { default: () => ({ classes: [] }), immediate: false })
 
 watch(open, async (isOpen) => {
   if (!isOpen) return
-  form.questionCount = Math.min(Math.max(4, props.cardCount), Math.max(4, Math.min(12, props.cardCount)))
-  form.locale = locale.value === 'ru' ? 'ru' : locale.value === 'en' ? 'en' : 'uz'
+  // The last settings this teacher used, made to fit this deck.
+  let saved: Partial<VocabLiveConfig> = {}
+  try { saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') } catch {}
+  Object.assign(form, normalizeLiveConfig({ ...DEFAULT_VOCAB_LIVE_CONFIG, locale: uiLocale(), ...saved, groupId: null }, props.cardCount))
+  form.questionCount = Math.min(form.questionCount, Math.max(4, props.cardCount))
+  void loadClasses()
   if (!props.deckId) return
-  loadingHistory.value = true
   try {
     const res = await $fetch<{ games: HistoryRow[] }>('/api/vocab/live/history', { query: { deckId: props.deckId } })
     history.value = res.games.filter(g => g.status === 'FINISHED').slice(0, 5)
   } catch {
     history.value = []
-  } finally {
-    loadingHistory.value = false
   }
 })
 
 const modeCards = computed(() => [
-  {
-    value: 'CLASSIC' as const,
-    icon: 'i-lucide-zap',
-    title: t('vocabLive.modeClassic'),
-    desc: t('vocabLive.modeClassicDesc'),
-    accent: 'text-amber-500 bg-amber-500/10'
-  },
-  {
-    value: 'TEAM_BATTLE' as const,
-    icon: 'i-lucide-shield',
-    title: t('vocabLive.modeTeamBattle'),
-    desc: t('vocabLive.modeTeamBattleDesc'),
-    accent: 'text-blue-500 bg-blue-500/10'
-  },
-  {
-    value: 'RELAY' as const,
-    icon: 'i-lucide-users',
-    title: t('vocabLive.modeRelay'),
-    desc: t('vocabLive.modeRelayDesc'),
-    accent: 'text-emerald-500 bg-emerald-500/10'
-  }
+  { value: 'CLASSIC' as const, icon: 'i-lucide-zap', title: t('vocabLive.modeClassic'), desc: t('vocabLive.modeClassicDesc'), accent: 'text-amber-500 bg-amber-500/10' },
+  { value: 'TEAM_BATTLE' as const, icon: 'i-lucide-shield', title: t('vocabLive.modeTeamBattle'), desc: t('vocabLive.modeTeamBattleDesc'), accent: 'text-blue-500 bg-blue-500/10' },
+  { value: 'RELAY' as const, icon: 'i-lucide-users', title: t('vocabLive.modeRelay'), desc: t('vocabLive.modeRelayDesc'), accent: 'text-emerald-500 bg-emerald-500/10' }
 ])
-
 const promptItems = computed(() => [
   { label: t('vocabLive.promptEnToLocal'), value: 'EN_TO_LOCAL' },
   { label: t('vocabLive.promptLocalToEn'), value: 'LOCAL_TO_EN' },
@@ -95,31 +66,44 @@ const promptItems = computed(() => [
   { label: t('vocabLive.promptAudioToWord'), value: 'AUDIO_TO_WORD' },
   { label: t('vocabLive.promptMixed'), value: 'MIXED' }
 ])
-
 const langItems = [
   { label: 'O‘zbekcha', value: 'uz' },
   { label: 'Русский', value: 'ru' },
   { label: 'English', value: 'en' }
 ]
-
-const timeItems = [10, 15, 20, 30].map(s => ({ label: `${s}s`, value: s }))
-const teamSizeItems = [2, 3, 4, 5].map(n => ({ label: String(n), value: n }))
-const relayTargetItems = [8, 10, 12, 15].map(n => ({ label: String(n), value: n }))
+const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabLive.secondsN', { n: s }) : t('vocabLive.off'), value: s })))
+const teamSetupItems = computed(() => [
+  { value: 'BY_SIZE', label: t('vocabLive.teamsBySize'), description: t('vocabLive.teamsBySizeHelp') },
+  { value: 'BY_COUNT', label: t('vocabLive.teamsByCount'), description: t('vocabLive.teamsByCountHelp') },
+  { value: 'MANUAL', label: t('vocabLive.teamsManual'), description: t('vocabLive.teamsManualHelp') },
+  { value: 'CHOOSE', label: t('vocabLive.teamsChoose'), description: t('vocabLive.teamsChooseHelp') }
+])
+const scoringItems = computed(() => [
+  { value: 'STANDARD', label: t('vocabLive.scoringStandard'), description: t('vocabLive.scoringStandardHelp') },
+  { value: 'DOUBLE_FINAL', label: t('vocabLive.scoringDouble'), description: t('vocabLive.scoringDoubleHelp') },
+  { value: 'ACCURACY', label: t('vocabLive.scoringAccuracy'), description: t('vocabLive.scoringAccuracyHelp') }
+])
+const relayGoalItems = computed(() => [
+  { value: 'TARGET', label: t('vocabLive.relayGoalTarget') },
+  { value: 'TIME', label: t('vocabLive.relayGoalTime') }
+])
+const groupItems = computed(() => [
+  { label: t('vocabLive.anyoneWithPin'), value: null },
+  ...classesData.value.classes.filter(c => !c.archived).map(c => ({ label: c.name, value: c.id }))
+])
+const timeChips = [10, 20, 30, 60]
 
 const maxQuestions = computed(() => Math.max(4, props.cardCount))
 const canLaunch = computed(() => props.cardCount >= 4 && !launching.value)
+const isTeams = computed(() => form.mode !== 'CLASSIC')
 
 async function launch() {
   if (!canLaunch.value) return
   launching.value = true
   try {
-    const res = await $fetch<{ pin: string }>('/api/vocab/live', {
-      method: 'POST',
-      body: {
-        deckId: props.deckId,
-        ...form
-      }
-    })
+    const config = normalizeLiveConfig(form, props.cardCount)
+    try { localStorage.setItem(STORE, JSON.stringify({ ...config, groupId: null })) } catch {}
+    const res = await $fetch<{ pin: string }>('/api/vocab/live', { method: 'POST', body: { deckId: props.deckId, ...config } })
     open.value = false
     await navigateTo(`/teacher/vocabulary/live/${res.pin}`)
   } catch (e) {
@@ -143,10 +127,13 @@ function winnerLabel(g: HistoryRow): string {
     v-model:open="open"
     :title="t('vocabLive.launchTitle')"
     :description="deckTitle"
-    :ui="{ content: 'sm:max-w-2xl' }"
+    :ui="{ content: 'sm:max-w-3xl' }"
   >
     <template #body>
-      <div class="flex flex-col gap-5">
+      <div
+        class="flex flex-col gap-5"
+        data-testid="live-setup"
+      >
         <UAlert
           v-if="cardCount < 4"
           color="warning"
@@ -155,120 +142,304 @@ function winnerLabel(g: HistoryRow): string {
           :title="t('vocabLive.minCardsAlert')"
         />
 
-        <!-- Mode picker -->
-        <div class="flex flex-col gap-2">
-          <p class="text-sm font-bold text-highlighted">
-            {{ t('vocabLive.chooseMode') }}
-          </p>
-          <div class="grid sm:grid-cols-3 gap-2.5">
-            <button
-              v-for="m in modeCards"
-              :key="m.value"
-              type="button"
-              class="rounded-xl border-2 p-3 text-start transition cursor-pointer flex flex-col gap-2"
-              :class="form.mode === m.value
-                ? 'border-primary bg-primary/5 shadow-sm'
-                : 'border-default hover:border-accented bg-default'"
-              @click="form.mode = m.value"
-            >
-              <span
-                class="grid place-items-center size-9 rounded-lg"
-                :class="m.accent"
-              >
-                <UIcon
-                  :name="m.icon"
-                  class="size-5"
-                />
-              </span>
-              <p class="font-extrabold text-sm text-highlighted">
-                {{ m.title }}
-              </p>
-              <p class="text-xs text-muted leading-relaxed">
-                {{ m.desc }}
-              </p>
-            </button>
-          </div>
-        </div>
-
-        <!-- Prompt & language -->
-        <div class="grid sm:grid-cols-2 gap-3">
-          <UFormField :label="t('vocabLive.promptType')">
-            <USelect
-              v-model="form.promptType"
-              :items="promptItems"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField :label="t('vocabLive.gameLang')">
-            <USelect
-              v-model="form.locale"
-              :items="langItems"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <!-- Mode-specific controls -->
-        <div
-          v-if="form.mode !== 'RELAY'"
-          class="grid sm:grid-cols-3 gap-3"
-        >
-          <UFormField :label="t('vocabLive.questionCount')">
-            <UInput
-              v-model.number="form.questionCount"
-              type="number"
-              :min="4"
-              :max="maxQuestions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField :label="t('vocabLive.timePerQuestion')">
-            <USelect
-              v-model="form.timePerQuestion"
-              :items="timeItems"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            v-if="form.mode === 'TEAM_BATTLE'"
-            :label="t('vocabLive.teamSize')"
+        <!-- Mode -->
+        <div class="grid sm:grid-cols-3 gap-2.5">
+          <button
+            v-for="m in modeCards"
+            :key="m.value"
+            type="button"
+            class="rounded-xl border-2 p-3 text-start transition cursor-pointer flex flex-col gap-2"
+            :class="form.mode === m.value ? 'border-primary bg-primary/5 shadow-sm' : 'border-default hover:border-accented bg-default'"
+            :data-testid="`live-mode-${m.value}`"
+            @click="form.mode = m.value"
           >
-            <USelect
-              v-model="form.teamSize"
-              :items="teamSizeItems"
-              class="w-full"
-            />
-          </UFormField>
+            <span
+              class="grid place-items-center size-9 rounded-lg"
+              :class="m.accent"
+            >
+              <UIcon
+                :name="m.icon"
+                class="size-5"
+              />
+            </span>
+            <p class="font-extrabold text-sm text-highlighted">
+              {{ m.title }}
+            </p>
+            <p class="text-xs text-muted leading-relaxed">
+              {{ m.desc }}
+            </p>
+          </button>
         </div>
 
-        <div
-          v-else
-          class="flex flex-col gap-3 rounded-xl bg-elevated/60 p-3.5 border border-default"
-        >
+        <!-- Questions -->
+        <section class="flex flex-col gap-3">
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secQuestions') }}
+          </h3>
           <div class="grid sm:grid-cols-2 gap-3">
-            <UFormField :label="t('vocabLive.teamSize')">
+            <UFormField :label="t('vocabLive.promptType')">
               <USelect
-                v-model="form.teamSize"
-                :items="teamSizeItems"
+                v-model="form.promptType"
+                :items="promptItems"
                 class="w-full"
               />
             </UFormField>
-            <UFormField :label="t('vocabLive.relayTarget')">
+            <UFormField :label="t('vocabLive.gameLang')">
               <USelect
-                v-model="form.relayTarget"
-                :items="relayTargetItems"
+                v-model="form.locale"
+                :items="langItems"
                 class="w-full"
+              />
+            </UFormField>
+          </div>
+          <div
+            v-if="form.mode !== 'RELAY'"
+            class="grid sm:grid-cols-2 gap-3"
+          >
+            <UFormField
+              :label="t('vocabLive.questionCount')"
+              :help="t('vocabLive.questionCountHelp', { n: cardCount })"
+            >
+              <UInputNumber
+                v-model="form.questionCount"
+                :min="LIVE_LIMITS.questionCount[0]"
+                :max="maxQuestions"
+                class="w-full"
+                data-testid="live-question-count"
+              />
+            </UFormField>
+            <UFormField :label="t('vocabLive.timePerQuestion')">
+              <div class="flex flex-col gap-1.5">
+                <UInputNumber
+                  v-model="form.timePerQuestion"
+                  :min="LIVE_LIMITS.timePerQuestion[0]"
+                  :max="LIVE_LIMITS.timePerQuestion[1]"
+                  :step="5"
+                  class="w-full"
+                  data-testid="live-time"
+                />
+                <div class="flex gap-1">
+                  <UButton
+                    v-for="s in timeChips"
+                    :key="s"
+                    :label="`${s}s`"
+                    size="xs"
+                    :color="form.timePerQuestion === s ? 'primary' : 'neutral'"
+                    :variant="form.timePerQuestion === s ? 'soft' : 'ghost'"
+                    @click="form.timePerQuestion = s"
+                  />
+                </div>
+              </div>
+            </UFormField>
+          </div>
+        </section>
+
+        <!-- Pacing -->
+        <section
+          v-if="form.mode !== 'RELAY'"
+          class="flex flex-col gap-3"
+        >
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secPacing') }}
+          </h3>
+          <div class="rounded-xl ring ring-default p-3 flex flex-col gap-3">
+            <USwitch
+              v-model="form.autoAdvance"
+              :label="t('vocabLive.autoAdvance')"
+              :description="t('vocabLive.autoAdvanceHelp')"
+              data-testid="live-auto"
+            />
+            <div class="grid sm:grid-cols-3 gap-3">
+              <UFormField
+                :label="t('vocabLive.revealSeconds')"
+                :help="form.autoAdvance ? undefined : t('vocabLive.revealSecondsOff')"
+              >
+                <UInputNumber
+                  v-model="form.revealSeconds"
+                  :min="LIVE_LIMITS.revealSeconds[0]"
+                  :max="LIVE_LIMITS.revealSeconds[1]"
+                  :disabled="!form.autoAdvance"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField :label="t('vocabLive.countdown')">
+                <USelect
+                  v-model="form.countdownSeconds"
+                  :items="countdownItems"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                :label="t('vocabLive.gameMinutes')"
+                :help="t('vocabLive.gameMinutesHelp')"
+              >
+                <UInputNumber
+                  v-model="form.gameMinutes"
+                  :min="0"
+                  :max="LIVE_LIMITS.gameMinutes[1]"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <USwitch
+              v-model="form.showLeaderboard"
+              :label="t('vocabLive.showLeaderboard')"
+              :description="t('vocabLive.showLeaderboardHelp')"
+            />
+          </div>
+        </section>
+
+        <!-- Relay goal -->
+        <section
+          v-else
+          class="flex flex-col gap-3"
+        >
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secRace') }}
+          </h3>
+          <div class="rounded-xl ring ring-default p-3 flex flex-col gap-3">
+            <div class="grid sm:grid-cols-2 gap-3">
+              <UFormField :label="t('vocabLive.relayGoal')">
+                <USelect
+                  v-model="form.relayGoal"
+                  :items="relayGoalItems"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-if="form.relayGoal === 'TARGET'"
+                :label="t('vocabLive.relayTarget')"
+              >
+                <UInputNumber
+                  v-model="form.relayTarget"
+                  :min="LIVE_LIMITS.relayTarget[0]"
+                  :max="LIVE_LIMITS.relayTarget[1]"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-else
+                :label="t('vocabLive.relayMinutes')"
+              >
+                <UInputNumber
+                  v-model="form.relayMinutes"
+                  :min="LIVE_LIMITS.relayMinutes[0]"
+                  :max="LIVE_LIMITS.relayMinutes[1]"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <USwitch
+              v-model="form.relayResetOnWrong"
+              :label="t('vocabLive.relayResetOnWrong')"
+              :description="t('vocabLive.relayResetOnWrongHint')"
+            />
+          </div>
+        </section>
+
+        <!-- Teams -->
+        <section
+          v-if="isTeams"
+          class="flex flex-col gap-3"
+        >
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secTeams') }}
+          </h3>
+          <URadioGroup
+            v-model="form.teamSetup"
+            :items="teamSetupItems"
+            variant="card"
+            orientation="horizontal"
+            :ui="{ fieldset: 'grid sm:grid-cols-2 gap-2' }"
+            data-testid="live-team-setup"
+          />
+          <div class="grid sm:grid-cols-2 gap-3">
+            <UFormField
+              v-if="form.teamSetup === 'BY_SIZE'"
+              :label="t('vocabLive.teamSize')"
+            >
+              <UInputNumber
+                v-model="form.teamSize"
+                :min="LIVE_LIMITS.teamSize[0]"
+                :max="LIVE_LIMITS.teamSize[1]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-else
+              :label="t('vocabLive.teamCount')"
+            >
+              <UInputNumber
+                v-model="form.teamCount"
+                :min="LIVE_LIMITS.teamCount[0]"
+                :max="LIVE_LIMITS.teamCount[1]"
+                class="w-full"
+                data-testid="live-team-count"
+              />
+            </UFormField>
+          </div>
+        </section>
+
+        <!-- Scoring -->
+        <section
+          v-if="form.mode !== 'RELAY'"
+          class="flex flex-col gap-3"
+        >
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secScoring') }}
+          </h3>
+          <URadioGroup
+            v-model="form.scoring"
+            :items="scoringItems"
+            variant="card"
+            orientation="horizontal"
+            :ui="{ fieldset: 'grid sm:grid-cols-3 gap-2' }"
+          />
+          <USwitch
+            v-model="form.safeStreak"
+            :label="t('vocabLive.safeStreak')"
+            :description="t('vocabLive.safeStreakHelp')"
+          />
+        </section>
+
+        <!-- Who plays -->
+        <section class="flex flex-col gap-3">
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
+            {{ t('vocabLive.secRoom') }}
+          </h3>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <UFormField
+              :label="t('vocabLive.whoPlays')"
+              :help="form.groupId ? t('vocabLive.classModeHelp') : t('vocabLive.anyoneHelp')"
+            >
+              <USelect
+                v-model="form.groupId"
+                :items="groupItems"
+                class="w-full"
+                data-testid="live-group"
+              />
+            </UFormField>
+            <UFormField
+              :label="t('vocabLive.maxPlayers')"
+              :help="t('vocabLive.maxPlayersHelp')"
+            >
+              <UInputNumber
+                v-model="form.maxPlayers"
+                :min="LIVE_LIMITS.maxPlayers[0]"
+                :max="LIVE_LIMITS.maxPlayers[1]"
+                class="w-full"
+                data-testid="live-max-players"
               />
             </UFormField>
           </div>
           <USwitch
-            v-model="form.relayResetOnWrong"
-            :label="t('vocabLive.relayResetOnWrong')"
-            :description="t('vocabLive.relayResetOnWrongHint')"
+            v-model="form.allowLateJoin"
+            :label="t('vocabLive.allowLateJoin')"
+            :description="t('vocabLive.allowLateJoinHelp')"
           />
-        </div>
+        </section>
 
-        <!-- Recent live game history -->
+        <!-- Recent games -->
         <div
           v-if="history.length"
           class="flex flex-col gap-2 pt-2 border-t border-default"
@@ -289,13 +460,21 @@ function winnerLabel(g: HistoryRow): string {
                   variant="soft"
                   size="xs"
                 />
-                <span class="font-semibold text-highlighted truncate">
-                  🏆 {{ winnerLabel(g) }}
-                </span>
+                <span class="font-semibold text-highlighted truncate">🏆 {{ winnerLabel(g) }}</span>
               </div>
-              <div class="flex items-center gap-3 text-muted shrink-0">
+              <div class="flex items-center gap-2 text-muted shrink-0">
                 <span>{{ g.playerCount }} {{ t('vocabLive.playersShort') }}</span>
                 <span>{{ new Date(g.createdAt).toLocaleDateString() }}</span>
+                <UButton
+                  :to="`/api/vocab/live/games/${g.id}/results.csv`"
+                  external
+                  download
+                  icon="i-lucide-download"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :aria-label="t('vocabLive.downloadCsv')"
+                />
               </div>
             </div>
           </div>

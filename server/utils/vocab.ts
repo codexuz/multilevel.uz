@@ -341,7 +341,7 @@ export async function recordAnswers(
   userId: string,
   deck: Deck,
   answers: { cardId: string, correct: boolean }[],
-  opts: { durationSeconds?: number | null } = {}
+  opts: { durationSeconds?: number | null, xp?: boolean } = {}
 ) {
   const db = useDb()
   const ids = [...new Set(answers.map(a => a.cardId))]
@@ -370,7 +370,8 @@ export async function recordAnswers(
         set: { box, dueAt, lastAt: now, correct: sql`${vocabProgress.correct} + ${ok ? 1 : 0}`, wrong: sql`${vocabProgress.wrong} + ${ok ? 0 : 1}` }
       })
   }
-  const xpGained = await awardXpQuietly(userId, 'deck', right * XP.card)
+  // A live game gives its own XP: its answers only move the cards on.
+  const xpGained = opts.xp === false ? 0 : await awardXpQuietly(userId, 'deck', right * XP.card)
   const durationSeconds = typeof opts.durationSeconds === 'number' && Number.isFinite(opts.durationSeconds)
     ? Math.max(1, Math.min(7200, Math.round(opts.durationSeconds)))
     : null

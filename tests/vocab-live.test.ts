@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import {
   assignBalancedTeams,
   buildLiveQuestion,
+  DEFAULT_VOCAB_LIVE_CONFIG,
   distributeRelayOptions,
+  isDoubleQuestion,
+  normalizeLiveConfig,
   scoreKahootAnswer,
+  scoreLiveAnswer,
+  teamsForSize,
   summarizeHardestWords,
   type LiveCardSource
 } from '../shared/utils/vocab-live'
@@ -83,5 +88,47 @@ describe('shared/utils/vocab-live (Kahoot & Quizlet Live engine)', () => {
     assert.equal(ranked[0]?.term, 'hard')
     assert.equal(ranked[0]?.accuracy, 10)
     assert.equal(ranked[2]?.term, 'easy')
+  })
+
+  it('keeps settings in range and questions within the deck', () => {
+    const c = normalizeLiveConfig({ timePerQuestion: 999, questionCount: 500, teamCount: 1, maxPlayers: 5000, countdownSeconds: -3, mode: 'NOPE' as never, scoring: 'ACCURACY', groupId: 'not-a-uuid' }, 20)
+    assert.equal(c.timePerQuestion, 120)
+    assert.equal(c.questionCount, 20)
+    assert.equal(c.teamCount, 2)
+    assert.equal(c.maxPlayers, 200)
+    assert.equal(c.countdownSeconds, 0)
+    assert.equal(c.mode, 'CLASSIC')
+    assert.equal(c.scoring, 'ACCURACY')
+    assert.equal(c.groupId, null)
+    // Unset values come from the base (the game's current settings), not the defaults.
+    const kept = normalizeLiveConfig({ autoAdvance: true }, 20, { ...DEFAULT_VOCAB_LIVE_CONFIG, timePerQuestion: 45 })
+    assert.equal(kept.timePerQuestion, 45)
+    assert.equal(kept.autoAdvance, true)
+  })
+
+  it('scores by the chosen rule: double for the last quarter, flat for accuracy', () => {
+    assert.equal(isDoubleQuestion('STANDARD', 11, 12), false)
+    assert.equal(isDoubleQuestion('DOUBLE_FINAL', 8, 12), false)
+    assert.equal(isDoubleQuestion('DOUBLE_FINAL', 9, 12), true)
+    assert.equal(isDoubleQuestion('DOUBLE_FINAL', 3, 4), true)
+    const fast = { correct: true, elapsedMs: 0, timeLimitMs: 20000, streak: 1 }
+    assert.equal(scoreLiveAnswer({ ...fast, scoring: 'STANDARD', double: false }), 1000)
+    assert.equal(scoreLiveAnswer({ ...fast, scoring: 'STANDARD', double: true }), 2000)
+    assert.equal(scoreLiveAnswer({ ...fast, elapsedMs: 19000, scoring: 'ACCURACY', double: false }), 1000)
+    assert.equal(scoreLiveAnswer({ ...fast, correct: false, scoring: 'ACCURACY', double: true }), 0)
+  })
+
+  it('needs as many teams as the players and team size ask (2 to 10)', () => {
+    assert.equal(teamsForSize(1, 3), 2)
+    assert.equal(teamsForSize(7, 3), 3)
+    assert.equal(teamsForSize(100, 2), 10)
+  })
+
+  it('gives the right relay card to a connected teammate when there is one', () => {
+    for (let trial = 0; trial < 20; trial++) {
+      const dist = distributeRelayOptions('ubiquitous', ['a', 'b', 'c', 'd', 'e', 'f', 'g'], ['p1', 'p2', 'p3'], 3, Math.random, ['p3'])
+      assert.ok(dist.p3!.includes('ubiquitous'))
+      assert.ok(!dist.p1!.includes('ubiquitous') && !dist.p2!.includes('ubiquitous'))
+    }
   })
 })

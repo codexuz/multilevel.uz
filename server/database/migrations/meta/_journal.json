@@ -344,6 +344,13 @@
       "when": 1796188277505,
       "tag": "0048_vocab_live_games",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796192067347,
+      "tag": "0049_live_games_pro",
+      "breakpoints": true
     }
   ]
 }
