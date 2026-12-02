@@ -69,7 +69,7 @@ function startMixedPractice() {
   playing.value = {
     gameId: null,
     title: t('grammar.mixedPractice'),
-    questions: shuffled.slice(0, 10)
+    questions: shuffled.slice(0, GRAMMAR_PRACTICE_SIZE)
   }
   if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
 }

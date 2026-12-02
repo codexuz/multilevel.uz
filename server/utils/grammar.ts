@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { zodTextFormat } from 'openai/helpers/zod'
 import { grammarGames, grammarPlays, grammarProgress, grammarQuestions, grammarTopics, users } from '../database/schema'
 import { AI_MODEL, aiEnabled, openaiClient } from './ai-writing'
-import { GRAMMAR_LEVELS, GRAMMAR_QUESTION_TYPES, grammarSlug, grammarStars, type GrammarLevel } from '../../shared/utils/grammar'
+import { GRAMMAR_LEVELS, GRAMMAR_PRACTICE_SIZE, GRAMMAR_QUESTION_TYPES, errorWordIndex, grammarShuffle, grammarSlug, grammarStars, sameWords, sentenceTiles, type GrammarLevel } from '../../shared/utils/grammar'
 import { tokenizeErrorSentence, type LmsQuestionGrade, type LmsQuestionType } from '../../shared/utils/lms'
 
 /**
@@ -164,6 +164,12 @@ export async function finishGrammarRound(slug: string, body: { gameId?: string |
   if (body.gameId && !game) throw createError({ statusCode: 404, message: 'Game not found' })
   const pool = game ? game.questions : games.flatMap(g => g.questions).filter(q => q.id in answers)
   if (!pool.length) throw createError({ statusCode: 400, message: 'Answer the questions first' })
+  if (!game) {
+    const all = games.reduce((n, g) => n + g.questions.length, 0)
+    if (pool.length < Math.min(GRAMMAR_PRACTICE_SIZE, all)) {
+      throw createError({ statusCode: 400, message: 'Play the whole practice round first' })
+    }
+  }
   const grades: Record<string, LmsQuestionGrade> = {}
   let earned = 0
   let max = 0
@@ -546,6 +552,7 @@ const AiTopic = z.object({
   build: z.array(z.object({
     sentence: z.string().describe('A correct sentence of 5-10 words using the structure'),
     distractors: z.array(z.string()).describe('0-2 wrong extra words'),
+    alternatives: z.array(z.string()).describe('Other correct orders of exactly the same words (e.g. a time phrase at the start), or an empty list'),
     why: z.string()
   })).describe('5-6 items'),
   errors: z.array(z.object({
@@ -605,54 +612,49 @@ export async function draftGrammarTopic(user: { id: string, role: string }, body
     throw createError({ statusCode: 502, message: 'The AI did not write the draft. Try again in a minute.' })
   }
 
-  const topic = await createGrammarTopic(user, {
-    title,
-    level: body.level,
-    summary: ai.summary,
-    explanation: ai.explanationHtml,
-    mistakes: ai.mistakesHtml
-  })
-  const db = useDb()
-  const game = async (gTitle: string, position: number, questions: Array<Partial<typeof grammarQuestions.$inferInsert> & { type: string }>) => {
-    const qs = questions.filter(Boolean)
-    if (!qs.length) return
-    const [g] = await db.insert(grammarGames).values({ topicId: topic.id, title: gTitle, position }).returning()
-    await db.insert(grammarQuestions).values(qs.map((q, i) => ({ ...q, gameId: g!.id, position: i + 1 })))
-  }
-  const keys = 'ABCDEFGH'
-  await game('Choose the right form', 1, ai.choose
+  type NewQuestion = Partial<typeof grammarQuestions.$inferInsert> & { type: string }
+  const keys = 'ABCDEF'
+  const choose: NewQuestion[] = ai.choose
+    .map(c => ({ ...c, options: c.options.slice(0, keys.length) }))
     .filter(c => c.options.length >= 2 && c.answer >= 0 && c.answer < c.options.length)
-    .map(c => ({
-      type: 'SINGLE_CHOICE',
-      prompt: c.sentence,
-      config: { options: c.options.slice(0, 6).map((o, i) => ({ key: keys[i]!, text: o })) },
-      acceptedAnswers: [keys[c.answer]!],
-      explanation: noTags(c.why)
-    })))
-  await game('Build the sentence', 2, ai.build
-    .filter(b => b.sentence.trim().split(/\s+/).length >= 3)
-    .map(b => ({
-      type: 'SENTENCE_BUILD',
-      prompt: 'Put the words in the right order.',
-      config: { words: b.sentence.trim().split(/\s+/), distractors: b.distractors.slice(0, 2) },
-      acceptedAnswers: [b.sentence.trim()],
-      explanation: noTags(b.why)
-    })))
-  await game('Error hunt', 3, ai.errors.map((e) => {
-    const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '')
-    const idx = tokenizeErrorSentence(e.sentence).findIndex(tok => norm(tok) === norm(e.wrongWord))
+    .map((c) => {
+      // The AI tends to put the right form first: shuffle, then letter them A, B, C…
+      const opts = grammarShuffle(c.options.map((text, i) => ({ text, right: i === c.answer })))
+      return {
+        type: 'SINGLE_CHOICE',
+        prompt: c.sentence,
+        config: { options: opts.map((o, i) => ({ key: keys[i]!, text: o.text })) },
+        acceptedAnswers: [keys[opts.findIndex(o => o.right)]!],
+        explanation: noTags(c.why)
+      }
+    })
+  const build: NewQuestion[] = ai.build
+    .filter(b => sentenceTiles(b.sentence).length >= 3)
+    .map((b) => {
+      const sentence = b.sentence.trim()
+      const others = b.alternatives.map(a => a.trim()).filter(a => a && a !== sentence && sameWords(a, sentence))
+      return {
+        type: 'SENTENCE_BUILD',
+        prompt: 'Put the words in the right order.',
+        config: { words: sentenceTiles(sentence), distractors: b.distractors.slice(0, 2) },
+        acceptedAnswers: [sentence, ...new Set(others)].slice(0, 6),
+        explanation: noTags(b.why)
+      }
+    })
+  const errors: NewQuestion[] = ai.errors.flatMap((e) => {
+    const idx = errorWordIndex(tokenizeErrorSentence(e.sentence), e.wrongWord)
     return idx < 0
-      ? null
-      : {
+      ? []
+      : [{
           type: 'ERROR_SPOT',
           prompt: 'Find the mistake and correct it.',
           context: e.sentence,
           config: { errorIndex: idx, requireCorrection: true },
           acceptedAnswers: [e.correction],
           explanation: noTags(e.why)
-        }
-  }).filter((q): q is NonNullable<typeof q> => !!q))
-  await game('Fill the gap', 4, ai.gaps
+        }]
+  })
+  const gaps: NewQuestion[] = ai.gaps
     .filter(g => g.answers.length)
     .map(g => ({
       type: 'SHORT_ANSWER',
@@ -660,21 +662,55 @@ export async function draftGrammarTopic(user: { id: string, role: string }, body
       config: { wordLimit: 4, placeholder: '' },
       acceptedAnswers: g.answers,
       explanation: noTags(g.why)
-    })))
+    }))
   const groups = ai.sort.groups.slice(0, 3)
   const items = ai.sort.items.filter(it => groups.includes(it.group)).slice(0, 12)
-  if (groups.length >= 2 && items.length >= 4) {
-    await game('Sort it out', 5, [{
-      type: 'CATEGORIZE',
-      prompt: ai.sort.prompt || 'Put each one in the right group.',
-      config: {
-        categories: groups.map((g, i) => ({ id: `c${i + 1}`, label: g })),
-        sortItems: items.map((it, i) => ({ id: `i${i + 1}`, text: it.text, category: `c${groups.indexOf(it.group) + 1}` }))
-      },
-      acceptedAnswers: []
-    }])
-  }
-  return { id: topic.id }
+  const sort: NewQuestion[] = groups.length >= 2 && items.length >= 4
+    ? [{
+        type: 'CATEGORIZE',
+        prompt: ai.sort.prompt || 'Put each one in the right group.',
+        config: {
+          categories: groups.map((g, i) => ({ id: `c${i + 1}`, label: g })),
+          sortItems: items.map((it, i) => ({ id: `i${i + 1}`, text: it.text, category: `c${groups.indexOf(it.group) + 1}` }))
+        },
+        acceptedAnswers: []
+      }]
+    : []
+
+  // The topic and all its games in one go: a failure leaves no half-made draft behind.
+  const values = grammarTopicValues({
+    title,
+    level: body.level,
+    summary: ai.summary,
+    explanation: ai.explanationHtml,
+    mistakes: ai.mistakesHtml
+  }, false)
+  const slug = await uniqueSlug(values.title!, values.level!)
+  const topicId = await useDb().transaction(async (tx) => {
+    const [topic] = await tx.insert(grammarTopics).values({
+      ...values,
+      title: values.title!,
+      level: values.level!,
+      slug,
+      authorId: user.id,
+      status: 'DRAFT'
+    }).returning({ id: grammarTopics.id })
+    const sets: Array<[string, NewQuestion[]]> = [
+      ['Choose the right form', choose],
+      ['Build the sentence', build],
+      ['Error hunt', errors],
+      ['Fill the gap', gaps],
+      ['Sort it out', sort]
+    ]
+    let position = 0
+    for (const [gTitle, qs] of sets) {
+      if (!qs.length) continue
+      const [g] = await tx.insert(grammarGames).values({ topicId: topic!.id, title: gTitle, position: ++position }).returning()
+      await tx.insert(grammarQuestions).values(qs.map((q, i) => ({ ...q, type: q.type as LmsQuestionType, gameId: g!.id, position: i + 1 })))
+    }
+    return topic!.id
+  })
+  return { id: topicId }
 }
 
 /** The topics a teacher can set as homework: the published ones. */

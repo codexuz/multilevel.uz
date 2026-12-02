@@ -57,6 +57,63 @@ export function grammarStars(best: Record<string, number>, gameIds: string[]): n
   return 0
 }
 
+/** How many questions the mixed practice round draws (the server asks for at least this many, or all). */
+export const GRAMMAR_PRACTICE_SIZE = 10
+
+/** Fisher–Yates with an injectable random source (tests pass a fixed one). */
+export function grammarShuffle<T>(items: readonly T[], rand: () => number = Math.random): T[] {
+  const arr = [...items]
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j]!, arr[i]!]
+  }
+  return arr
+}
+
+const CHOICE_KEYS = 'ABCDEFGHIJKL'
+
+/**
+ * Choice options shuffled and lettered again A, B, C… in their new order, so a replay is not the
+ * same as the last play. `toOriginal` turns a shown letter back into the stored one (for marking),
+ * `toShown` a stored letter into the one on screen (for showing the right answer).
+ */
+export function relabelChoices<O extends { key: string }>(options: readonly O[], rand: () => number = Math.random) {
+  const mixed = grammarShuffle(options, rand)
+  const toOriginal: Record<string, string> = {}
+  const toShown: Record<string, string> = {}
+  const shown = mixed.map((o, i) => {
+    const key = CHOICE_KEYS[i] ?? o.key
+    toOriginal[key] = o.key.toUpperCase()
+    toShown[o.key.toUpperCase()] = key
+    return { ...o, key }
+  })
+  return { options: shown, toOriginal, toShown }
+}
+
+const wordKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '')
+
+/**
+ * Where the wrong word is in an error-hunt sentence: its token index, or -1 when it is missing or
+ * appears more than once (then we cannot tell which one the learner should pick).
+ */
+export function errorWordIndex(tokens: readonly string[], wrongWord: string): number {
+  const target = wordKey(wrongWord)
+  if (!target) return -1
+  const hits = tokens.map((t, i) => (wordKey(t) === target ? i : -1)).filter(i => i >= 0)
+  return hits.length === 1 ? hits[0]! : -1
+}
+
+/** The words of a sentence as tiles: split on spaces, the full stop / ? / ! at the end left off. */
+export function sentenceTiles(sentence: string): string[] {
+  return sentence.trim().replace(/[.!?]+$/, '').split(/\s+/).filter(Boolean)
+}
+
+/** Whether two sentences use exactly the same words (any order, punctuation and case ignored). */
+export function sameWords(a: string, b: string): boolean {
+  const bag = (s: string) => s.split(/\s+/).map(wordKey).filter(Boolean).sort().join(' ')
+  return bag(a) !== '' && bag(a) === bag(b)
+}
+
 /** A URL-safe slug from a title and level ("present-perfect-b1"). */
 export function grammarSlug(title: string, level: string): string {
   const base = title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036F]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
