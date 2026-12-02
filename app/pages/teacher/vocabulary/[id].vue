@@ -110,6 +110,7 @@ const deckTabItems = computed(() => [
   { label: t('vocab.statsTab'), value: 'stats', icon: 'i-lucide-bar-chart-3' }
 ])
 const say = (text: string) => speakWord(text)
+const liveOpen = ref(false)
 </script>
 
 <template>
@@ -121,6 +122,14 @@ const say = (text: string) => speakWord(text)
     wide
   >
     <template #actions>
+      <UButton
+        :label="t('vocabLive.liveGame')"
+        icon="i-lucide-radio"
+        color="primary"
+        :disabled="deck.cards.length < 4"
+        data-testid="open-live-modal"
+        @click="liveOpen = true"
+      />
       <UButton
         :label="t('vocab.deleteDeck')"
         icon="i-lucide-trash-2"
@@ -376,6 +385,12 @@ const say = (text: string) => speakWord(text)
       :deck-id="deck.id"
       :defaults="{ topic: deck.topic, category: deck.category, level: deck.level }"
       @done="refresh()"
+    />
+    <VocabLiveHostModal
+      v-model:open="liveOpen"
+      :deck-id="deck.id"
+      :deck-title="deck.title"
+      :card-count="deck.cards.length"
     />
   </AppPage>
 </template>

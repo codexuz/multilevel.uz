@@ -85,6 +85,16 @@ async function remove(word: SavedWord) {
     :title="t('words.myWords')"
     icon="i-lucide-book-open-text"
   >
+    <template #actions>
+      <UButton
+        :label="t('vocabLive.joinLiveShort')"
+        icon="i-lucide-gamepad-2"
+        color="primary"
+        variant="soft"
+        to="/play"
+      />
+    </template>
+
     <div class="flex flex-col gap-4 max-w-3xl w-full pb-16 lg:pb-0">
       <UTabs
         v-model="area"

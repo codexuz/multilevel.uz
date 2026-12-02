@@ -1,6 +1,6 @@
 // Anyone can look around: the home page, the catalogue and each test's page, the course catalogue
 // and a course's page, and the other open pages. Everything else needs sign-in.
-const isPublic = (path: string) => path === '/' || path === '/login' || path === '/support' || path === '/earn' || path === '/teach' || path === '/courses' || /^\/courses\/(?!manage(\/|$))[^/]+\/?$/.test(path) || path === '/live' || path.startsWith('/join/') || path.startsWith('/share/') || path === '/tests' || path === '/packs' || /^\/packs\/[^/]+\/?$/.test(path) || /^\/tests\/[^/]+\/?$/.test(path) || /^\/(listening|reading|writing)(\/[^/]+)?\/?$/.test(path) || path === '/seat' || path.startsWith('/report/')
+const isPublic = (path: string) => path === '/' || path === '/login' || path === '/support' || path === '/earn' || path === '/teach' || path === '/courses' || /^\/courses\/(?!manage(\/|$))[^/]+\/?$/.test(path) || path === '/live' || path === '/play' || path.startsWith('/play/') || path.startsWith('/join/') || path.startsWith('/share/') || path === '/tests' || path === '/packs' || /^\/packs\/[^/]+\/?$/.test(path) || /^\/tests\/[^/]+\/?$/.test(path) || /^\/(listening|reading|writing)(\/[^/]+)?\/?$/.test(path) || path === '/seat' || path.startsWith('/report/')
 
 // Pages with a frame of their own (sitting a test, learning a course, onboarding) keep it.
 const OWN_LAYOUTS = new Set(['exam', 'onboarding', 'public', 'course', 'game'])
@@ -31,7 +31,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Students choose their exam first: onboarding comes before anything else, and brings them back.
   const needsOnboarding = area === 'student' && (!user.onboarded || !user.exam)
-  const letThrough = to.path === '/onboarding' || to.path === '/account/merge' || to.path.startsWith('/join/') || to.path.startsWith('/billing/') || to.path.startsWith('/share/')
+  const letThrough = to.path === '/onboarding' || to.path === '/account/merge' || to.path === '/play' || to.path.startsWith('/play/') || to.path.startsWith('/join/') || to.path.startsWith('/billing/') || to.path.startsWith('/share/')
   if (needsOnboarding && !letThrough) return navigateTo(`/onboarding${to.path === '/' || to.fullPath === home ? '' : `?next=${encodeURIComponent(to.fullPath)}`}`)
   if (!needsOnboarding && to.path === '/onboarding') return navigateTo(home)
 

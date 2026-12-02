@@ -1,0 +1,85 @@
+/**
+ * Synthesized Web Audio sound effects & shared visual constants for Live Vocabulary Games.
+ * Zero external audio assets needed — crisp classroom tones that work offline and on projectors.
+ */
+
+export type LiveSoundKind = 'join' | 'tick' | 'correct' | 'wrong' | 'reveal' | 'podium'
+
+export interface KahootTileStyle {
+  shape: string
+  bg: string
+  hover: string
+  ring: string
+  bar: string
+}
+
+/** 4 classic Kahoot-style answer tile styles (high contrast, distinct shape for color-blind accessibility). */
+export const KAHOOT_TILES: readonly KahootTileStyle[] = [
+  { shape: '▲', bg: 'bg-rose-600 text-white', hover: 'hover:bg-rose-500 active:scale-[0.98]', ring: 'ring-rose-400', bar: 'bg-rose-500' },
+  { shape: '◆', bg: 'bg-blue-600 text-white', hover: 'hover:bg-blue-500 active:scale-[0.98]', ring: 'ring-blue-400', bar: 'bg-blue-500' },
+  { shape: '●', bg: 'bg-amber-500 text-white', hover: 'hover:bg-amber-400 active:scale-[0.98]', ring: 'ring-amber-300', bar: 'bg-amber-500' },
+  { shape: '■', bg: 'bg-emerald-600 text-white', hover: 'hover:bg-emerald-500 active:scale-[0.98]', ring: 'ring-emerald-400', bar: 'bg-emerald-500' }
+] as const
+
+let audioCtx: AudioContext | null = null
+
+function getAudioContext(): AudioContext | null {
+  if (!import.meta.client) return null
+  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctor) return null
+  if (!audioCtx) audioCtx = new Ctor()
+  if (audioCtx.state === 'suspended') {
+    void audioCtx.resume().catch(() => {})
+  }
+  return audioCtx
+}
+
+function tone(ctx: AudioContext, freq: number, start: number, duration: number, type: OscillatorType = 'sine', gain = 0.12) {
+  const osc = ctx.createOscillator()
+  const g = ctx.createGain()
+  osc.type = type
+  osc.frequency.setValueAtTime(freq, start)
+  g.gain.setValueAtTime(0.0001, start)
+  g.gain.exponentialRampToValueAtTime(gain, start + 0.015)
+  g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+  osc.connect(g)
+  g.connect(ctx.destination)
+  osc.start(start)
+  osc.stop(start + duration + 0.02)
+}
+
+export function playLiveSound(kind: LiveSoundKind, muted = false) {
+  if (muted || !import.meta.client) return
+  try {
+    const ctx = getAudioContext()
+    if (!ctx) return
+    const now = ctx.currentTime
+
+    if (kind === 'join') {
+      tone(ctx, 523.25, now, 0.09, 'triangle', 0.1)
+      tone(ctx, 659.25, now + 0.07, 0.12, 'triangle', 0.1)
+    } else if (kind === 'tick') {
+      tone(ctx, 880, now, 0.045, 'square', 0.05)
+    } else if (kind === 'correct') {
+      tone(ctx, 587.33, now, 0.1, 'triangle', 0.14)
+      tone(ctx, 880, now + 0.08, 0.18, 'triangle', 0.14)
+    } else if (kind === 'wrong') {
+      tone(ctx, 240, now, 0.14, 'sawtooth', 0.09)
+      tone(ctx, 185, now + 0.11, 0.22, 'sawtooth', 0.09)
+    } else if (kind === 'reveal') {
+      tone(ctx, 440, now, 0.09, 'sine', 0.1)
+      tone(ctx, 554.37, now + 0.08, 0.09, 'sine', 0.1)
+      tone(ctx, 659.25, now + 0.16, 0.18, 'sine', 0.12)
+    } else if (kind === 'podium') {
+      const notes = [523.25, 659.25, 783.99, 1046.5]
+      notes.forEach((n, i) => tone(ctx, n, now + i * 0.11, i === 3 ? 0.42 : 0.14, 'triangle', 0.14))
+    }
+  } catch {
+    // Audio playback can fail silently if user hasn't interacted with the page yet.
+  }
+}
+
+export function formatLivePin(pin: string): string {
+  const clean = pin.replace(/\D/g, '')
+  return clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean
+}

@@ -61,6 +61,13 @@ async function create() {
   }
 }
 const levelItems = VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
+
+const liveOpen = ref(false)
+const liveDeck = ref<TeacherDeck | null>(null)
+function openLive(d: TeacherDeck) {
+  liveDeck.value = d
+  liveOpen.value = true
+}
 </script>
 
 <template>
@@ -115,14 +122,16 @@ const levelItems = VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
               {{ tg.topic }}
             </p>
             <div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
-              <NuxtLink
+              <div
                 v-for="d in tg.decks"
                 :key="d.id"
-                :to="`/teacher/vocabulary/${d.id}`"
-                class="tile p-4 flex flex-col gap-3 text-start hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-primary"
+                class="tile p-4 flex flex-col gap-3 text-start hover:bg-elevated/50 transition"
                 data-testid="deck-card"
               >
-                <div class="flex items-start gap-3">
+                <NuxtLink
+                  :to="`/teacher/vocabulary/${d.id}`"
+                  class="flex items-start gap-3 focus-visible:outline-2 focus-visible:outline-primary rounded-lg"
+                >
                   <span class="grid place-items-center size-11 rounded-lg bg-primary/10 text-primary shrink-0">
                     <UIcon
                       name="i-lucide-layers"
@@ -143,23 +152,35 @@ const levelItems = VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
                     color="neutral"
                     variant="subtle"
                   />
-                </div>
-                <div class="flex flex-wrap gap-1 min-h-6">
-                  <UBadge
-                    v-for="c in d.classes"
-                    :key="c.id"
-                    :label="c.name"
-                    icon="i-lucide-users"
+                </NuxtLink>
+                <div class="flex items-center justify-between gap-2 min-h-6">
+                  <div class="flex flex-wrap gap-1 min-w-0">
+                    <UBadge
+                      v-for="c in d.classes"
+                      :key="c.id"
+                      :label="c.name"
+                      icon="i-lucide-users"
+                      color="primary"
+                      variant="soft"
+                      size="sm"
+                    />
+                    <span
+                      v-if="!d.classes.length"
+                      class="text-xs text-dimmed"
+                    >{{ t('vocab.notSet') }}</span>
+                  </div>
+                  <UButton
+                    v-if="d.cards >= 4"
+                    :label="t('vocabLive.liveShort')"
+                    icon="i-lucide-radio"
                     color="primary"
                     variant="soft"
-                    size="sm"
+                    size="xs"
+                    class="shrink-0"
+                    @click="openLive(d)"
                   />
-                  <span
-                    v-if="!d.classes.length"
-                    class="text-xs text-dimmed"
-                  >{{ t('vocab.notSet') }}</span>
                 </div>
-              </NuxtLink>
+              </div>
             </div>
           </div>
         </section>
@@ -250,5 +271,13 @@ const levelItems = VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
         </div>
       </template>
     </UModal>
+
+    <VocabLiveHostModal
+      v-if="liveDeck"
+      v-model:open="liveOpen"
+      :deck-id="liveDeck.id"
+      :deck-title="liveDeck.title"
+      :card-count="liveDeck.cards"
+    />
   </AppPage>
 </template>
