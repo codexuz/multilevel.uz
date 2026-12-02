@@ -2,6 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { IELTSSubQuestion } from '~/types/ielts'
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 const props = defineProps<QuestionProps>()
 const emit = defineEmits<QuestionEmits>()
@@ -18,6 +19,20 @@ const columns = computed<TableColumn<IELTSSubQuestion>[]>(() => [
   ...labels.value.map(l => ({ id: `opt_${l}`, header: l, meta: { class: { th: 'text-center', td: 'text-center px-1' } } }))
 ])
 
+// Listening: each letter for one question (faded where another has it; choosing it moves it),
+// unless the task says letters may repeat. Reading: as always.
+const unique = computed(() => props.question.skill === 'LISTENING'
+  && !choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: labels.value.length, questionCount: (props.question.questions ?? []).length }))
+const ownerOf = (label: string) => (unique.value ? (props.question.questions ?? []).find(s => props.answers[s.questionNumber ?? 0] === label)?.questionNumber : undefined)
+const takenElsewhere = (n: number, label: string) => {
+  const owner = ownerOf(label)
+  return owner != null && owner !== n
+}
+function choose(n: number, label: string) {
+  const owner = ownerOf(label)
+  if (owner != null && owner !== n) emit('answer', owner, '')
+  emit('answer', n, label)
+}
 function cellColor(sub: IELTSSubQuestion, label: string) {
   const selected = props.answers[sub.questionNumber ?? 0] === label
   if (props.showResults) {
@@ -56,8 +71,9 @@ function cellColor(sub: IELTSSubQuestion, label: string) {
             size="sm"
             square
             class="rounded-full disabled:opacity-100"
+            :class="takenElsewhere(row.original.questionNumber ?? 0, l) ? 'opacity-25' : ''"
             :aria-label="`Question ${row.original.questionNumber}: ${l}`"
-            @click="emit('answer', row.original.questionNumber ?? 0, l)"
+            @click="choose(row.original.questionNumber ?? 0, l)"
           />
         </template>
       </UTable>

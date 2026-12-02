@@ -10,13 +10,7 @@ const entries = computed<[string, string][]>(() => {
   if (props.mode === 'headings' && q.headingOptions) {
     return Object.entries(q.headingOptions).sort(([a], [b]) => romanToInt(a) - romanToInt(b))
   }
-  if (q.options?.length) return [...q.options].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map(o => [o.optionKey, o.optionText])
-  // Listening matching information drawn as a box of letters: its letters as the grid had them.
-  if (q.type === 'MATCHING_INFORMATION') {
-    if (q.headingOptions) return Object.entries(q.headingOptions).sort(([a], [b]) => a.localeCompare(b)) as [string, string][]
-    return ['A', 'B', 'C', 'D', 'E', 'F'].map(k => [k, ''] as [string, string])
-  }
-  return []
+  return [...(q.options ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map(o => [o.optionKey, o.optionText])
 })
 
 /** Each sentence beginning cut at its gap ("___" or "{n}"), when it has one: the ending's choice goes there. */

@@ -191,6 +191,9 @@
 .ix-grid td.is-choice.is-correct { background: color-mix(in srgb, var(--ix-answered) 22%, transparent); }
 .ix-grid td.is-choice.is-wrong { background: color-mix(in srgb, var(--ix-brand) 18%, transparent); }
 .ix-grid input { width: 13px; height: 13px; accent-color: var(--ix-accent); }
+/* Listening plan/map: a letter another question has is faded (choosing it moves it here). */
+.ix-grid td.is-choice.is-taken input { opacity: .25; }
+.ix-grid td.is-choice.is-taken { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--ix-text) 6%, transparent) 4px 8px); }
 .ix-list { margin: 0; padding-left: 1.4em; list-style: disc; }
 .ix-list li { margin: 0 0 10px; line-height: 2.1; }
 .ix-image { max-width: 100%; height: auto; }

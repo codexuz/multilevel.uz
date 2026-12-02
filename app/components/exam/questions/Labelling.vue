@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 const props = defineProps<QuestionProps & { mode: 'diagram' | 'map' }>()
 const emit = defineEmits<QuestionEmits>()
@@ -23,6 +24,18 @@ const labels = computed(() => (props.question.questions ?? []).map((sub, idx) =>
 
 const remainingText = computed(() => html.value.replace(/<img[^>]*>/gi, '').replace(/<p>\s*<\/p>/gi, '').trim())
 const options = computed(() => [...(props.question.options ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)))
+
+// Listening's plan/map: a place chosen for one question is not offered for the others (unless
+// the task says letters may repeat).
+const unique = computed(() => props.mode === 'map' && props.question.skill === 'LISTENING'
+  && !choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: options.value.length, questionCount: (props.question.questions ?? []).length }))
+const keysFor = (n: number) => {
+  const all = options.value.map(o => o.optionKey)
+  if (!unique.value) return all
+  const mine = (props.answers[n] ?? '').toUpperCase()
+  const taken = new Set((props.question.questions ?? []).filter(s => s.questionNumber !== n).map(s => (props.answers[s.questionNumber ?? 0] ?? '').toUpperCase()).filter(Boolean))
+  return all.filter(k => k.toUpperCase() === mine || !taken.has(k.toUpperCase()))
+}
 
 const imgWidth = ref<number | null>(null)
 const imgPanel = ref<HTMLElement>()
@@ -107,7 +120,7 @@ function onPointerUp() {
             <span class="font-medium flex-1">{{ sub.questionText }}</span>
             <ExamQuestionsKeySelect
               :n="sub.questionNumber ?? 0"
-              :keys="options.map(o => o.optionKey)"
+              :keys="keysFor(sub.questionNumber ?? 0)"
               :model-value="answers[sub.questionNumber ?? 0]"
               :correct="sub.correctAnswer"
               :disabled="disabled"

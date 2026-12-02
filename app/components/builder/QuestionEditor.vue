@@ -111,7 +111,7 @@ function changeType(t: IELTSQuestionType) {
 }
 
 // Tasks whose choices are moved into gaps: a choice leaves the list once used, unless it may repeat.
-const CHOICE_TYPES: IELTSQuestionType[] = ['MATCHING_FEATURES', 'MATCHING_INFORMATION', 'MATCHING_HEADINGS', 'MATCHING_SENTENCE_ENDINGS', 'SUMMARY_COMPLETION_DRAG_DROP']
+const CHOICE_TYPES: IELTSQuestionType[] = ['MATCHING_FEATURES', 'MATCHING_INFORMATION', 'MATCHING_HEADINGS', 'MATCHING_SENTENCE_ENDINGS', 'SUMMARY_COMPLETION_DRAG_DROP', 'PLAN_MAP_LABELLING']
 const autoReuse = computed(() => choicesReusable({
   type: state.type,
   skill: props.skill,
