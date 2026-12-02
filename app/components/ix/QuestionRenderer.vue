@@ -18,6 +18,9 @@ const inlineText = computed(() => {
   <IxQuestionsNoteCompletion v-if="question.type === 'NOTE_COMPLETION' || (inlineText && ['SUMMARY_COMPLETION', 'SENTENCE_COMPLETION', 'FLOW_CHART_COMPLETION'].includes(question.type ?? ''))" v-bind="$props" @answer="onAnswer" />
   <IxQuestionsTrueFalse v-else-if="question.type === 'TRUE_FALSE_NOT_GIVEN'" v-bind="$props" variant="tfng" @answer="onAnswer" />
   <IxQuestionsTrueFalse v-else-if="question.type === 'YES_NO_NOT_GIVEN'" v-bind="$props" variant="ynng" @answer="onAnswer" />
+  <!-- Listening matching (information or features) is a box of letters moved into gaps; Reading's
+       matching information stays a grid. -->
+  <IxQuestionsMatchingSelect v-else-if="question.type === 'MATCHING_INFORMATION' && question.skill === 'LISTENING'" v-bind="$props" mode="features" @answer="onAnswer" />
   <IxQuestionsMatchingInformation v-else-if="question.type === 'MATCHING_INFORMATION'" v-bind="$props" @answer="onAnswer" />
   <IxQuestionsMatchingSelect v-else-if="question.type === 'MATCHING_HEADINGS'" v-bind="$props" mode="headings" @answer="onAnswer" />
   <IxQuestionsMatchingSelect v-else-if="question.type === 'MATCHING_FEATURES'" v-bind="$props" mode="features" @answer="onAnswer" />

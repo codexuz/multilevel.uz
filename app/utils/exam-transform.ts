@@ -28,7 +28,7 @@ export function splitAlternatives(value?: string | null): string[] {
 export const joinAlternatives = (answers?: string[] | null) => (answers ?? []).join(' / ')
 
 /** An API group as the question components draw it. Keys are only there when the API sent them. */
-export function toRenderQuestion(group: QuestionGroup): IELTSQuestion {
+export function toRenderQuestion(group: QuestionGroup, skill?: 'LISTENING' | 'READING' | null): IELTSQuestion {
   const items = [...(group.items ?? [])].sort((a, b) => a.number - b.number)
   const keys = new Set(items.flatMap(i => i.acceptedAnswers ?? []).map(k => k.trim().toLowerCase()))
   const options = (group.content?.options ?? []).map((o, i) => ({
@@ -46,6 +46,8 @@ export function toRenderQuestion(group: QuestionGroup): IELTSQuestion {
     questionText: single ? (items[0]?.prompt ?? group.context ?? '') : `${image}${group.context ?? ''}`,
     context: group.content?.lead ?? undefined,
     headingOptions: headings,
+    reuse: typeof group.content?.reuse === 'boolean' ? group.content.reuse : null,
+    skill: skill ?? null,
     tableData: group.content?.table,
     explanation: group.explanation ?? undefined,
     options,
@@ -74,6 +76,7 @@ export function fromEditorQuestion(q: IELTSQuestion) {
   if (q.headingOptions && Object.keys(q.headingOptions).length) content.headings = Object.entries(q.headingOptions).map(([key, text]) => ({ key, text }))
   if (q.tableData?.headers?.length) content.table = q.tableData
   if (q.context) content.lead = q.context
+  if (typeof q.reuse === 'boolean') content.reuse = q.reuse
   const items = single
     ? [{
         ...(q.questions?.[0]?.id ? { id: q.questions[0].id } : {}),
@@ -120,7 +123,7 @@ export interface PartDataWithItems extends PartData {
 
 function baseTransform(part: Part, verb: 'Read the text' | 'Listen'): PartDataWithItems {
   const groups = [...(part.groups ?? [])].sort((a, b) => a.position - b.position)
-  const questions = groups.map(toRenderQuestion)
+  const questions = groups.map(g => toRenderQuestion(g, part.skill))
   const itemIds: Record<number, string> = {}
   for (const g of groups) for (const item of g.items) itemIds[item.number] = item.id
   const nums = Object.keys(itemIds).map(Number).sort((a, b) => a - b)

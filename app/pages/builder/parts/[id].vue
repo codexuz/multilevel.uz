@@ -149,7 +149,7 @@ async function transcribe(overwrite = false) {
 
 const preview = ref(false)
 const previewAnswers = ref<Record<number, string>>({})
-const renderGroups = computed(() => groups.value.map(toRenderQuestion))
+const renderGroups = computed(() => groups.value.map(g => toRenderQuestion(g, part.value?.skill)))
 const saveLabel = computed(() => ({ idle: '', dirty: 'Unsaved changes', saving: 'Saving…', saved: 'Saved', error: 'Not saved' })[autosave.state.value])
 </script>
 
@@ -504,6 +504,7 @@ const saveLabel = computed(() => ({ idle: '', dirty: 'Unsaved changes', saving: 
       v-if="part"
       v-model:open="editorOpen"
       :part-id="part.id"
+      :skill="part.skill"
       :group="editing"
       :next-number="nextNumber"
       @saved="onSaved"

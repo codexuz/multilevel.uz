@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 /**
  * Matching headings, features and sentence endings as the computer-delivered IELTS has them: the
@@ -14,7 +15,13 @@ const entries = computed<[string, string][]>(() => {
   if (props.mode === 'headings' && q.headingOptions) {
     return Object.entries(q.headingOptions).sort(([a], [b]) => romanToInt(a) - romanToInt(b))
   }
-  return [...(q.options ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map(o => [o.optionKey, o.optionText])
+  if (q.options?.length) return [...q.options].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)).map(o => [o.optionKey, o.optionText])
+  // Listening matching information drawn as a box of letters: its letters as the grid had them.
+  if (q.type === 'MATCHING_INFORMATION') {
+    if (q.headingOptions) return Object.entries(q.headingOptions).sort(([a], [b]) => a.localeCompare(b)) as [string, string][]
+    return ['A', 'B', 'C', 'D', 'E', 'F'].map(k => [k, ''] as [string, string])
+  }
+  return []
 })
 const textFor = (key?: string) => {
   const found = entries.value.find(e => e[0] === key)
@@ -30,8 +37,11 @@ const dnd = useTokenDrop({
   answers: () => props.answers,
   disabled: () => props.disabled,
   emit: (n, v) => emit('answer', n, v),
-  // A feature (a person, a date) may answer several questions.
-  reuse: props.mode === 'features'
+  // Listening: a choice leaves the list once placed, unless the task lets it answer several
+  // questions (choicesReusable). Reading as always: a feature (a person, a date) may repeat.
+  reuse: () => (props.question.skill === 'LISTENING'
+    ? choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: entries.value.length, questionCount: subs.value.length })
+    : props.mode === 'features')
 })
 
 // Heading gaps whose paragraph the passage marks (insertHeadingSlots) are put there.
@@ -86,7 +96,7 @@ const gapOn = (n: number) => ({
     </p>
     <div
       class="ix-tokens"
-      :class="{ 'is-over': dnd.over.value === 'list' }"
+      :class="{ 'is-over': dnd.over.value === 'list', 'is-listening': question.skill === 'LISTENING' }"
       @dragover.prevent="dnd.over.value = 'list'"
       @dragleave="dnd.over.value = null"
       @drop.prevent="dnd.dropOnList($event)"

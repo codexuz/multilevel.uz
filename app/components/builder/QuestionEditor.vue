@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { choicesReusable } from '#shared/utils/choice-reuse'
 import { libraryAPI } from '~/services/ielts'
 import type { IELTSQuestion, IELTSQuestionOption, IELTSQuestionType, IELTSSubQuestion, Part, QuestionGroup } from '~/types/ielts'
 import OptionsEditor from './question-editors/OptionsEditor.vue'
@@ -12,6 +13,8 @@ const props = defineProps<{
   group?: QuestionGroup | null
   /** Suggested question number for new groups. */
   nextNumber?: number
+  /** The part's skill: matching works differently in Reading and Listening. */
+  skill?: 'LISTENING' | 'READING' | null
 }>()
 const emit = defineEmits<{ saved: [part: Part] }>()
 const question = computed<IELTSQuestion | null>(() => (props.group ? toEditorQuestion(props.group) : null))
@@ -31,6 +34,8 @@ interface EditorState {
   tableRows: string[][]
   subs: IELTSSubQuestion[]
   options: IELTSQuestionOption[]
+  /** Matching and drag-and-drop: may one choice answer several questions (AUTO: from the instruction). */
+  reuse: 'AUTO' | 'YES' | 'NO'
 }
 
 const state = reactive<EditorState>(blank())
@@ -48,7 +53,8 @@ function blank(): EditorState {
     tableHeaders: [''],
     tableRows: [['']],
     subs: [],
-    options: []
+    options: [],
+    reuse: 'AUTO'
   }
 }
 
@@ -62,6 +68,7 @@ function reset() {
     next.questionNumber = q.questionNumber
     next.points = Number(q.points ?? 1)
     next.headings = Object.entries(q.headingOptions ?? {}).map(([key, text]) => ({ key, text: String(text) }))
+    next.reuse = q.reuse === true ? 'YES' : q.reuse === false ? 'NO' : 'AUTO'
     next.tableHeaders = q.tableData?.headers?.length ? [...q.tableData.headers] : ['']
     next.tableRows = q.tableData?.rows?.length ? q.tableData.rows.map(r => [...r]) : [['']]
     next.subs = (q.questions ?? []).map(sq => ({
@@ -103,6 +110,21 @@ function changeType(t: IELTSQuestionType) {
   editorKey.value++
 }
 
+// Tasks whose choices are moved into gaps: a choice leaves the list once used, unless it may repeat.
+const CHOICE_TYPES: IELTSQuestionType[] = ['MATCHING_FEATURES', 'MATCHING_INFORMATION', 'MATCHING_HEADINGS', 'MATCHING_SENTENCE_ENDINGS', 'SUMMARY_COMPLETION_DRAG_DROP']
+const autoReuse = computed(() => choicesReusable({
+  type: state.type,
+  skill: props.skill,
+  instruction: state.instruction,
+  optionCount: state.type === 'MATCHING_HEADINGS' || (state.type === 'MATCHING_INFORMATION' && !state.options.length) ? state.headings.length : state.options.length,
+  questionCount: state.subs.length
+}))
+const reuseItems = computed(() => [
+  { label: `Automatic — ${autoReuse.value ? 'may repeat' : 'once each'}`, value: 'AUTO' },
+  { label: 'Each choice once (it leaves the list)', value: 'NO' },
+  { label: 'A choice may be used more than once', value: 'YES' }
+])
+
 const typeItems = QUESTION_TYPES.map(t => ({ label: t.label, value: t.value, icon: t.icon }))
 
 const isEmptyHtml = (html: string) => !html || html === '<p></p>'
@@ -122,7 +144,8 @@ async function save() {
     tableData: t === 'TABLE_COMPLETION' ? { headers: state.tableHeaders, rows: state.tableRows } : undefined,
     // A multiple-choice group keeps its one item's id on questions[0].
     questions: usesSubQuestions(t) ? state.subs.map(sub => ({ ...sub, points: sub.points ?? state.points ?? 1 })) : (question.value?.questions?.slice(0, 1) ?? []),
-    options: usesOptions(t) ? state.options : []
+    options: usesOptions(t) ? state.options : [],
+    reuse: props.skill === 'LISTENING' && CHOICE_TYPES.includes(t) && state.reuse !== 'AUTO' ? state.reuse === 'YES' : null
   }
   saving.value = true
   try {
@@ -225,6 +248,19 @@ async function save() {
           v-model="state.instruction"
           toolbar="basic"
           min-height="min-h-16"
+        />
+      </UFormField>
+
+      <UFormField
+        v-if="skill === 'LISTENING' && CHOICE_TYPES.includes(state.type)"
+        label="Using a choice more than once"
+        help="Automatic: a choice may repeat when the instruction says so (“more than once”) or there are fewer choices than questions; otherwise (“Choose FIVE answers from the box”) a placed choice leaves the list."
+      >
+        <USelect
+          v-model="state.reuse"
+          :items="reuseItems"
+          class="w-full sm:w-96"
+          data-testid="choice-reuse"
         />
       </UFormField>
 

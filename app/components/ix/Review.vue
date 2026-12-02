@@ -24,6 +24,8 @@ provideWordSaver({ mode: 'card' })
 provide(PRACTICE_TRANSLATOR_ENABLED, computed(() => true))
 const section = computed(() => props.view.review?.sections?.[0] ?? null)
 const skill = computed(() => section.value?.skill ?? props.view.skill)
+/** Matching works differently in Reading and Listening (whether a choice may be used again). */
+const reviewSkill = computed(() => (skill.value === 'LISTENING' ? 'LISTENING' as const : 'READING' as const))
 const candidate = computed(() => me.value?.name || accountHandle(me.value) || '')
 
 const current = ref(Math.max(0, Number(route.query.part) || 0))
@@ -52,7 +54,7 @@ const highlighted = computed(() => {
   return showKey.value ? highlightPassage(part.value.passage, items.value) : { html: part.value.passage, found: new Set<number>() }
 })
 // The heading gaps go above their paragraphs, as in the test.
-const passage = computed(() => (highlighted.value ? insertHeadingSlots(highlighted.value.html, groups.value.map(toRenderQuestion)) : ''))
+const passage = computed(() => (highlighted.value ? insertHeadingSlots(highlighted.value.html, groups.value.map(g => toRenderQuestion(g, reviewSkill.value))) : ''))
 const rubric = computed(() => {
   if (!items.value.length) return undefined
   const first = items.value[0]!.number
@@ -207,6 +209,7 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
                     v-for="g in groups"
                     :key="g.id"
                     :group="g"
+                    :skill="reviewSkill"
                     :answers="answers"
                     :show-key="showKey"
                     :evidence-shown="highlighted?.found"
@@ -226,6 +229,7 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
                   v-for="g in groups"
                   :key="g.id"
                   :group="g"
+                  :skill="reviewSkill"
                   :answers="answers"
                   :show-key="showKey"
                 />

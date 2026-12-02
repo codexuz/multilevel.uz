@@ -165,6 +165,8 @@
 .ix-token:hover { background: var(--ix-option-hover); }
 .ix-token.is-picked { background: var(--ix-option-selected); border-color: var(--ix-accent); }
 .ix-token.is-used { visibility: hidden; }
+/* Listening: a used choice leaves the box, so the list gets shorter (a phone shows what is left). */
+.ix-tokens.is-listening .ix-token.is-used { display: none; }
 .ix-drop { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-width: 11.1em; min-height: 24px; margin: 0 4px; padding: 0 8px; font-weight: 700; line-height: 22px; text-align: center; border: 1px dashed var(--ix-accent); border-radius: 2px; background: var(--ix-bg); cursor: pointer; }
 .ix-drop.is-block { display: flex; width: min(34em, 100%); margin: 4px 0; }
 .ix-heading-slot { margin: 6px 0 2px; }

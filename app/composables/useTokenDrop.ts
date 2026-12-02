@@ -12,16 +12,17 @@ export function useTokenDrop(opts: {
   disabled: () => boolean | undefined
   emit: (n: number, value: string) => void
   /** A choice may go into more than one gap ("You may use any letter more than once"). */
-  reuse?: boolean
+  reuse?: boolean | (() => boolean)
 }) {
+  const reuse = () => (typeof opts.reuse === 'function' ? opts.reuse() : !!opts.reuse)
   const picked = ref<string | null>(null)
   const over = ref<number | 'list' | null>(null)
 
-  const used = (key: string) => !opts.reuse && opts.nums().some(n => opts.answers()[n] === key)
+  const used = (key: string) => !reuse() && opts.nums().some(n => opts.answers()[n] === key)
 
   function place(n: number, key: string, from?: number) {
     if (opts.disabled()) return
-    if (!opts.reuse) {
+    if (!reuse()) {
       for (const num of opts.nums()) if (num !== n && opts.answers()[num] === key) opts.emit(num, '')
     } else if (from != null && from !== n) opts.emit(from, '')
     opts.emit(n, key)

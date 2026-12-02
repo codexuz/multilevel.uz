@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IELTSSubQuestion } from '~/types/ielts'
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 const props = defineProps<QuestionProps>()
 const emit = defineEmits<QuestionEmits>()
@@ -8,7 +9,11 @@ const emit = defineEmits<QuestionEmits>()
 const subs = computed(() => props.question.questions ?? [])
 const bank = computed(() => props.question.options ?? [])
 const ownNums = computed(() => new Set(subs.value.map(s => s.questionNumber ?? 0)))
-const placed = computed(() => new Set(subs.value.map(s => props.answers[s.questionNumber ?? 0]).filter(Boolean)))
+// A placed word is used up (greyed out in Reading, gone from the box in Listening), unless in
+// Listening the task lets a word fill more than one gap.
+const listening = computed(() => props.question.skill === 'LISTENING')
+const reusable = computed(() => listening.value && choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: bank.value.length, questionCount: subs.value.length }))
+const placed = computed(() => new Set(reusable.value ? [] : subs.value.map(s => props.answers[s.questionNumber ?? 0]).filter(Boolean)))
 const textFor = (key: string) => bank.value.find(o => o.optionKey === key)?.optionText ?? key
 
 // The summary's text with its gaps ("___" or "{n}") where they stand, else each question's sentence.
@@ -21,7 +26,7 @@ const overGap = ref<number | null>(null)
 
 function place(n: number, key: string) {
   if (props.disabled) return
-  for (const num of ownNums.value) {
+  for (const num of reusable.value ? [] : ownNums.value) {
     if (num !== n && props.answers[num] === key) emit('answer', num, '')
   }
   emit('answer', n, key)
@@ -100,7 +105,7 @@ function gapColor(sub: IELTSSubQuestion) {
       :ui="{ body: 'grid grid-cols-2 md:grid-cols-3 gap-2 p-3 sm:p-4' }"
     >
       <UButton
-        v-for="item in bank"
+        v-for="item in (listening ? bank.filter(o => !placed.has(o.optionKey)) : bank)"
         :key="item.optionKey"
         :label="`${item.optionKey}. ${item.optionText}`"
         :color="picked === item.optionKey ? 'primary' : 'neutral'"

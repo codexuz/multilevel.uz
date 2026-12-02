@@ -32,6 +32,13 @@ const inlineText = computed(() => {
     variant="ynng"
     @answer="onAnswer"
   />
+  <!-- Listening matching information: letters chosen once each, like matching features. -->
+  <ExamQuestionsMatchingSelect
+    v-else-if="question.type === 'MATCHING_INFORMATION' && question.skill === 'LISTENING'"
+    v-bind="$props"
+    mode="features"
+    @answer="onAnswer"
+  />
   <ExamQuestionsMatchingInformation
     v-else-if="question.type === 'MATCHING_INFORMATION'"
     v-bind="$props"
