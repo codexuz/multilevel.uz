@@ -13,9 +13,10 @@ const props = defineProps<{
   showKey: boolean
   /** Questions whose evidence is already marked in the passage beside the list. */
   evidenceShown?: Set<number>
+  skill?: 'LISTENING' | 'READING' | null
 }>()
 
-const question = computed(() => toRenderQuestion(props.group))
+const question = computed(() => toRenderQuestion(props.group, props.skill))
 const items = computed(() => sortedItems(props.group))
 
 const explanationOf = (item: QuestionItem) => item.explanation || (items.value.length === 1 ? props.group.explanation : null)

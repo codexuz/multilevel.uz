@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 const props = defineProps<QuestionProps & { mode: 'diagram' | 'map' }>()
 const emit = defineEmits<QuestionEmits>()
@@ -21,6 +22,9 @@ const gapSentences = computed(() => {
 const remainingText = computed(() => html.value.replace(/<img[^>]*>/gi, '').replace(/<p>\s*<\/p>/gi, '').trim())
 const options = computed(() => [...(props.question.options ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)))
 
+// Listening's plan/map: each place answers one question, unless the task says letters may repeat.
+const unique = computed(() => props.mode === 'map' && props.question.skill === 'LISTENING'
+  && !choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: options.value.length, questionCount: (props.question.questions ?? []).length }))
 const rows = computed(() => (props.question.questions ?? []).map(s => ({ n: s.questionNumber ?? 0, text: s.questionText ?? '', correct: s.correctAnswer ?? '' })))
 // Each label's sentence split at its gap ("___" or "{n}"); one without a gap has its box after it.
 const labels = computed(() => (props.question.questions ?? []).map((sub, idx) => ({ sub, text: gapSentences.value[idx] ?? sub.questionText ?? '', gaps: promptGaps(gapSentences.value[idx] ?? sub.questionText ?? '', sub.questionNumber ?? 0) })))
@@ -122,6 +126,7 @@ function nudge(delta: number) {
             :disabled="disabled"
             :show-results="showResults"
             case-insensitive
+            :unique="unique"
             @answer="(n, v) => emit('answer', n, v)"
           />
         </template>

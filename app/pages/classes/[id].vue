@@ -390,10 +390,13 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
       </template>
 
       <!-- Vocabulary: each student's progress in the class's decks -->
-      <VocabClassTable
+      <div
         v-if="tab === 'vocabulary'"
-        :group-id="data.id"
-      />
+        class="flex flex-col gap-6"
+      >
+        <VocabClassTable :group-id="data.id" />
+        <VocabLiveClassGames :group-id="data.id" />
+      </div>
 
       <!-- Students -->
       <template v-if="tab === 'students'">

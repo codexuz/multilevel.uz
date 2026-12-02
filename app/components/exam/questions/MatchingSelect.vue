@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 const props = defineProps<QuestionProps & { mode: 'headings' | 'features' | 'endings' }>()
 const emit = defineEmits<QuestionEmits>()
@@ -14,6 +15,22 @@ const entries = computed<[string, string][]>(() => {
 
 /** Each sentence beginning cut at its gap ("___" or "{n}"), when it has one: the ending's choice goes there. */
 const cuts = computed(() => new Map((props.question.questions ?? []).map(s => [s.questionNumber ?? 0, splitAtGap(s.questionText ?? '')])))
+
+const subs = computed(() => props.question.questions ?? [])
+// Listening: unless a choice may answer several questions, one already chosen is not offered again.
+// Reading as before: every letter offered to every question.
+const reusable = computed(() => props.question.skill !== 'LISTENING' || choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: entries.value.length, questionCount: subs.value.length }))
+const takenBy = computed(() => {
+  const m = new Map<string, number>()
+  if (reusable.value) return m
+  for (const s of subs.value) {
+    const v = props.answers[s.questionNumber ?? 0]
+    if (v) m.set(v, s.questionNumber ?? 0)
+  }
+  return m
+})
+/** The choices a question's dropdown offers: its own, and those no other question has taken. */
+const keysFor = (n: number) => entries.value.map(e => e[0]).filter(k => !takenBy.value.has(k) || takenBy.value.get(k) === n)
 
 const listTitle = computed(() => ({ headings: 'List of headings', features: '', endings: 'Sentence endings' })[props.mode])
 </script>
@@ -37,6 +54,7 @@ const listTitle = computed(() => ({ headings: 'List of headings', features: '', 
       <p
         v-for="[key, text] in entries"
         :key="key"
+        :class="takenBy.has(key) ? 'opacity-40 line-through' : ''"
       >
         <strong>{{ key }}</strong>&nbsp;&nbsp;{{ text }}
       </p>
@@ -56,7 +74,7 @@ const listTitle = computed(() => ({ headings: 'List of headings', features: '', 
           {{ cuts.get(sub.questionNumber ?? 0)!.before }}
           <ExamQuestionsKeySelect
             :n="sub.questionNumber ?? 0"
-            :keys="entries.map(e => e[0])"
+            :keys="keysFor(sub.questionNumber ?? 0)"
             :model-value="answers[sub.questionNumber ?? 0]"
             :correct="sub.correctAnswer"
             :disabled="disabled"
@@ -72,7 +90,7 @@ const listTitle = computed(() => ({ headings: 'List of headings', features: '', 
           </p>
           <ExamQuestionsKeySelect
             :n="sub.questionNumber ?? 0"
-            :keys="entries.map(e => e[0])"
+            :keys="keysFor(sub.questionNumber ?? 0)"
             :model-value="answers[sub.questionNumber ?? 0]"
             :correct="sub.correctAnswer"
             :disabled="disabled"

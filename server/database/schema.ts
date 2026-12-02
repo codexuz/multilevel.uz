@@ -1284,12 +1284,18 @@ export const vocabLiveGames = pgTable('vocab_live_games', {
   config: jsonb('config').notNull().default({}),
   playerCount: integer('player_count').notNull().default(0),
   summary: jsonb('summary'),
+  /** Class mode: the group whose students play, and where the results are saved. */
+  groupId: uuid('group_id').references(() => classGroups.id, { onDelete: 'set null' }),
+  /** The running game, saved as it goes, so a server restart picks it up where it was. */
+  state: jsonb('state'),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   createdAt: created()
 }, t => [
   index('vocab_live_games_deck_idx').on(t.deckId, t.createdAt),
-  index('vocab_live_games_host_idx').on(t.hostId, t.createdAt)
+  index('vocab_live_games_host_idx').on(t.hostId, t.createdAt),
+  index('vocab_live_games_group_idx').on(t.groupId, t.createdAt),
+  index('vocab_live_games_pin_idx').on(t.pin, t.status)
 ])
 
 // ---------- course speaking studio (REMOVED from the app) ----------

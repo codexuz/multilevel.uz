@@ -165,6 +165,8 @@
 .ix-token:hover { background: var(--ix-option-hover); }
 .ix-token.is-picked { background: var(--ix-option-selected); border-color: var(--ix-accent); }
 .ix-token.is-used { visibility: hidden; }
+/* Listening: a used choice leaves the box, so the list gets shorter (a phone shows what is left). */
+.ix-tokens.is-listening .ix-token.is-used { display: none; }
 .ix-drop { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-width: 11.1em; min-height: 24px; margin: 0 4px; padding: 0 8px; font-weight: 700; line-height: 22px; text-align: center; border: 1px dashed var(--ix-accent); border-radius: 2px; background: var(--ix-bg); cursor: pointer; }
 .ix-drop.is-block { display: flex; width: min(34em, 100%); margin: 4px 0; }
 .ix-heading-slot { margin: 6px 0 2px; }
@@ -189,6 +191,9 @@
 .ix-grid td.is-choice.is-correct { background: color-mix(in srgb, var(--ix-answered) 22%, transparent); }
 .ix-grid td.is-choice.is-wrong { background: color-mix(in srgb, var(--ix-brand) 18%, transparent); }
 .ix-grid input { width: 13px; height: 13px; accent-color: var(--ix-accent); }
+/* Listening plan/map: a letter another question has is faded (choosing it moves it here). */
+.ix-grid td.is-choice.is-taken input { opacity: .25; }
+.ix-grid td.is-choice.is-taken { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--ix-text) 6%, transparent) 4px 8px); }
 .ix-list { margin: 0; padding-left: 1.4em; list-style: disc; }
 .ix-list li { margin: 0 0 10px; line-height: 2.1; }
 .ix-image { max-width: 100%; height: auto; }

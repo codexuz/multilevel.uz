@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IELTSSubQuestion } from '~/types/ielts'
 import type { QuestionEmits, QuestionProps } from '~/types/question-props'
+import { choicesReusable } from '#shared/utils/choice-reuse'
 
 /** A summary with gaps and a box of words to move into them (drag, or click and click). */
 const props = defineProps<QuestionProps>()
@@ -19,7 +20,9 @@ const dnd = useTokenDrop({
   nums: () => subs.value.map(s => s.questionNumber ?? 0),
   answers: () => props.answers,
   disabled: () => props.disabled,
-  emit: (n, v) => emit('answer', n, v)
+  emit: (n, v) => emit('answer', n, v),
+  // Listening only: a word may fill several gaps when the task says so; otherwise (and in Reading) once.
+  reuse: () => props.question.skill === 'LISTENING' && choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: bank.value.length, questionCount: subs.value.length })
 })
 
 const review = useReviewMarks()
@@ -70,6 +73,7 @@ function state(sub: IELTSSubQuestion) {
 
     <div
       class="ix-tokens is-inline"
+      :class="{ 'is-listening': question.skill === 'LISTENING' }"
       style="margin-top: 20px"
       @dragover.prevent="dnd.over.value = 'list'"
       @dragleave="dnd.over.value = null"

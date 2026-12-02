@@ -50,6 +50,8 @@ export interface QuestionItem {
 
 export interface GroupContent {
   options?: { key: string, text: string }[]
+  /** Matching / drag-and-drop: one choice may answer several questions (unset: from the instruction). */
+  reuse?: boolean
   headings?: { key: string, text: string }[]
   table?: { headers: string[], rows: string[][] }
   image?: string
@@ -501,6 +503,10 @@ export interface IELTSQuestion {
   instruction?: string
   context?: string
   headingOptions?: Record<string, string>
+  /** May one choice answer more than one question? Unset: decided from the task (choicesReusable). */
+  reuse?: boolean | null
+  /** The part's skill (matching works differently in Reading and Listening). */
+  skill?: 'LISTENING' | 'READING' | null
   tableData?: { headers: string[], rows: string[][] }
   points?: number
   explanation?: string

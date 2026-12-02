@@ -1,4 +1,2 @@
-export default defineEventHandler((event) => {
-  const pin = getRouterParam(event, 'pin') ?? ''
-  return getVocabLiveInfo(pin)
-})
+// A game's preview by PIN, before joining.
+export default defineEventHandler(event => getVocabLiveInfo(getRouterParam(event, 'pin') ?? ''))
