@@ -1270,6 +1270,28 @@ export const vocabAttempts = pgTable('vocab_attempts', {
   index('vocab_attempts_user_idx').on(t.userId, t.createdAt)
 ])
 
+/** A live classroom vocabulary game session (Kahoot Classic, Team Battle, or Quizlet Live Relay). */
+export const vocabLiveGames = pgTable('vocab_live_games', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  pin: text('pin').notNull(),
+  deckId: uuid('deck_id').notNull().references(() => vocabDecks.id, { onDelete: 'cascade' }),
+  hostId: uuid('host_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** CLASSIC | TEAM_BATTLE | RELAY */
+  mode: text('mode').notNull().default('CLASSIC'),
+  promptType: text('prompt_type').notNull().default('EN_TO_LOCAL'),
+  /** LOBBY | PLAYING | FINISHED */
+  status: text('status').notNull().default('LOBBY'),
+  config: jsonb('config').notNull().default({}),
+  playerCount: integer('player_count').notNull().default(0),
+  summary: jsonb('summary'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdAt: created()
+}, t => [
+  index('vocab_live_games_deck_idx').on(t.deckId, t.createdAt),
+  index('vocab_live_games_host_idx').on(t.hostId, t.createdAt)
+])
+
 // ---------- course speaking studio (REMOVED from the app) ----------
 // Its tables stay so the prompts, recordings, ratings and comments already made are not lost; nothing
 // reads or writes them now. Drop them in a migration once that data is no longer wanted.
