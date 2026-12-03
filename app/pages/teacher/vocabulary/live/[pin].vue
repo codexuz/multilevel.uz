@@ -325,6 +325,23 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+const music = createGameMusicPlayer({ volume: 0.4 })
+const desiredMusic = computed<{ track: GameMusicTrack | null, volume: number }>(() => {
+  const s = state.value
+  if (!s || s.paused) return { track: null, volume: 0.4 }
+  if (s.phase === 'LOBBY') return { track: 'lobby', volume: 0.36 }
+  if (s.phase === 'COUNTDOWN' || s.phase === 'LEADERBOARD') return { track: 'intro', volume: 0.38 }
+  if (s.phase === 'QUESTION') {
+    const isAudioPrompt = s.question?.promptKind === 'AUDIO_TO_WORD'
+    return { track: 'question', volume: isAudioPrompt ? 0.1 : 0.38 }
+  }
+  if (s.phase === 'RELAY_RACING') return { track: 'question', volume: 0.35 }
+  return { track: null, volume: 0.4 }
+})
+watch([desiredMusic, muted], ([m, isMuted]) => {
+  music.sync(m.track, isMuted, { volume: m.volume })
+}, { immediate: true })
+
 onMounted(() => {
   connectStream()
   document.addEventListener('fullscreenchange', onFullscreenChange)
@@ -343,6 +360,7 @@ onMounted(() => {
   }, 150)
 })
 onBeforeUnmount(() => {
+  music.stop()
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (tickInterval) clearInterval(tickInterval)
   es?.close()
