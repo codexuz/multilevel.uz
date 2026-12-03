@@ -1,9 +1,16 @@
 /**
- * Synthesized Web Audio sound effects & shared visual constants for Live Vocabulary Games.
- * Zero external audio assets needed — crisp classroom tones that work offline and on projectors.
+ * Synthesized Web Audio sound effects, background music controller, and shared visual constants
+ * for Live Classroom Vocabulary Games.
  */
 
 export type LiveSoundKind = 'join' | 'tick' | 'correct' | 'wrong' | 'reveal' | 'podium'
+export type GameMusicTrack = 'lobby' | 'intro' | 'question'
+
+export const GAME_MUSIC_URLS: Record<GameMusicTrack, string> = {
+  lobby: '/lobby_sound.mp3',
+  intro: '/contest_sound.mp3',
+  question: '/question.ogg'
+}
 
 export interface KahootTileStyle {
   shape: string
@@ -77,6 +84,113 @@ export function playLiveSound(kind: LiveSoundKind, muted = false) {
   } catch {
     // Audio playback can fail silently if user hasn't interacted with the page yet.
   }
+}
+
+/**
+ * Looping background music player for games (intro/lobby music + waiting-for-answers music).
+ * Handles browser autoplay restrictions gracefully by unlocking on the first user gesture.
+ */
+export function createGameMusicPlayer(defaultOpts: { volume?: number } = {}) {
+  const baseVolume = defaultOpts.volume ?? 0.35
+  const elements: Partial<Record<GameMusicTrack, HTMLAudioElement>> = {}
+  let activeTrack: GameMusicTrack | null = null
+  let desiredTrack: GameMusicTrack | null = null
+  let desiredMuted = false
+  let desiredVolume = baseVolume
+  let unlockAttached = false
+
+  function getEl(track: GameMusicTrack): HTMLAudioElement | null {
+    if (!import.meta.client) return null
+    let el = elements[track]
+    if (!el) {
+      el = new Audio(GAME_MUSIC_URLS[track])
+      el.loop = true
+      el.preload = 'auto'
+      elements[track] = el
+    }
+    return el
+  }
+
+  function detachUnlock() {
+    if (!unlockAttached || !import.meta.client) return
+    unlockAttached = false
+    window.removeEventListener('pointerdown', onUnlock)
+    window.removeEventListener('keydown', onUnlock)
+  }
+
+  function onUnlock() {
+    detachUnlock()
+    if (desiredTrack && !desiredMuted) {
+      playTrack(desiredTrack, desiredVolume, false)
+    }
+  }
+
+  function attachUnlock() {
+    if (unlockAttached || !import.meta.client) return
+    unlockAttached = true
+    window.addEventListener('pointerdown', onUnlock, { passive: true })
+    window.addEventListener('keydown', onUnlock, { passive: true })
+  }
+
+  const ALL_TRACKS: readonly GameMusicTrack[] = ['lobby', 'intro', 'question']
+
+  function pauseAll(reset = false) {
+    for (const key of ALL_TRACKS) {
+      const el = elements[key]
+      if (!el) continue
+      el.pause()
+      if (reset) el.currentTime = 0
+    }
+    activeTrack = null
+  }
+
+  function playTrack(track: GameMusicTrack, volume: number, restart: boolean) {
+    const el = getEl(track)
+    if (!el) return
+    for (const key of ALL_TRACKS) {
+      if (key === track) continue
+      const otherEl = elements[key]
+      if (otherEl) {
+        otherEl.pause()
+        otherEl.currentTime = 0
+      }
+    }
+    el.volume = Math.max(0, Math.min(1, volume))
+    const switching = restart || activeTrack !== track
+    if (switching) {
+      el.currentTime = 0
+    }
+    activeTrack = track
+    if (!el.paused && !switching) return
+    const p = el.play()
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        // Autoplay blocked before first gesture — wait for next pointer/key interaction.
+        attachUnlock()
+      })
+    }
+  }
+
+  function sync(track: GameMusicTrack | null, muted: boolean, opts?: { restart?: boolean, volume?: number }) {
+    desiredTrack = track
+    desiredMuted = muted
+    desiredVolume = opts?.volume ?? baseVolume
+    if (!import.meta.client) return
+    if (muted || !track) {
+      detachUnlock()
+      pauseAll(!track)
+      return
+    }
+    playTrack(track, desiredVolume, !!opts?.restart)
+  }
+
+  function stop() {
+    desiredTrack = null
+    detachUnlock()
+    pauseAll(true)
+  }
+
+  return { sync, stop }
 }
 
 export function formatLivePin(pin: string): string {
