@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
 import { classGroups, classMembers, vocabCards, vocabDeckGroups, vocabDecks, vocabLiveGames } from '../database/schema'
 import {
   LIVE_CONFIG_IN_GAME,
@@ -830,7 +830,9 @@ export async function createVocabLiveGame(host: { id: string, role: string }, bo
   const db = useDb()
   const [deck] = await db.select().from(vocabDecks).where(eq(vocabDecks.id, deckId)).limit(1)
   if (!deck) throw createError({ statusCode: 404, message: 'Deck not found' })
-  if (deck.teacherId !== host.id && host.role !== 'admin') throw createError({ statusCode: 403, message: 'You can only host live games for your own decks' })
+  if (deck.visibility !== 'PUBLIC' && deck.teacherId !== host.id && host.role !== 'admin') {
+    throw createError({ statusCode: 403, message: 'You can only host live games for your own or public decks' })
+  }
   const cards = await db.select({
     id: vocabCards.id, term: vocabCards.term, partOfSpeech: vocabCards.partOfSpeech, ipa: vocabCards.ipa,
     definition: vocabCards.definition, translationUz: vocabCards.translationUz, translationRu: vocabCards.translationRu
@@ -848,6 +850,7 @@ export async function createVocabLiveGame(host: { id: string, role: string }, bo
   const [created] = await db.insert(vocabLiveGames).values({
     pin, deckId: deck.id, hostId: host.id, mode: config.mode, promptType: config.promptType, status: 'LOBBY', config, groupId: config.groupId
   }).returning({ id: vocabLiveGames.id })
+  await db.update(vocabDecks).set({ playsCount: sql`${vocabDecks.playsCount} + 1` }).where(eq(vocabDecks.id, deck.id)).catch(() => {})
 
   const room: LiveRoom = {
     gameId: created!.id, pin, deckId: deck.id, deckTitle: deck.title, hostId: host.id, groupName, config, cards,

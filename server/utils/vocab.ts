@@ -3,15 +3,16 @@ import type { H3Event } from 'h3'
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { zodTextFormat } from 'openai/helpers/zod'
-import { classGroups, classMembers, users, vocabAttempts, vocabCards, vocabDeckGroups, vocabDecks, vocabProgress } from '../database/schema'
+import { classGroups, classMembers, grammarGames, grammarPlays, grammarTopics, users, vocabAttempts, vocabCards, vocabDeckGroups, vocabDecks, vocabProgress } from '../database/schema'
 import { AI_MODEL, aiEnabled, openaiClient } from './ai-writing'
+import { normalizeKahootTheme } from '../../shared/utils/kahoot-themes'
 
 /**
  * Vocabulary decks: a teacher's word sets, filed by category ("IELTS", "Everyday English"…) and
  * topic ("Environment"), at a level. A deck is written by hand, made by the AI from a topic, or
  * filled by the AI from a text the teacher pastes (a word list, an article, notes). Decks are set to
  * classes; their students study the cards in games, each card on a Leitner schedule (box 0 new … 5
- * known), and the class page shows each student's progress.
+ * known), and the class page shows each student's progress. Public decks also appear on Discover.
  */
 const VOCAB_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 export const DECK_CATEGORIES = ['IELTS', 'Multilevel', 'General English', 'Academic', 'Business', 'Grammar', 'Phrasal verbs', 'Idioms'] as const
@@ -45,6 +46,12 @@ export function deckValues(body: Record<string, unknown>, partial: boolean) {
   if (body.category !== undefined) out.category = text(body.category, 60) || null
   if (body.topic !== undefined) out.topic = text(body.topic, 80) || null
   if (body.level !== undefined) out.level = VOCAB_LEVELS.includes(body.level as never) ? String(body.level) : null
+  if (body.visibility !== undefined) out.visibility = body.visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE'
+  if (body.theme !== undefined) out.theme = normalizeKahootTheme(body.theme)
+  if (body.coverUrl !== undefined) {
+    const u = text(body.coverUrl, 500)
+    out.coverUrl = u && (/^https?:\/\//i.test(u) || u.startsWith('/')) ? u : null
+  }
   return out
 }
 
@@ -980,4 +987,210 @@ export async function classVocabularyCsv(groupId: string) {
     ]))
   }
   return lines.join('\r\n')
+}
+
+// ---------- Kahoot-style public Discover hub (Vocabulary + Grammar open to all) ----------
+
+export interface DiscoverItem {
+  id: string
+  kind: 'vocab' | 'grammar'
+  slug?: string
+  title: string
+  description: string | null
+  category: string | null
+  topic: string | null
+  level: string | null
+  theme: string
+  coverUrl: string | null
+  author: string | null
+  itemCount: number
+  plays: number
+  updatedAt: Date
+}
+
+/** Public Discover catalog combining PUBLIC vocabulary decks and PUBLISHED Grammar Island topics. */
+export async function discoverCatalog(opts: { q?: string, kind?: string, level?: string, category?: string }) {
+  const db = useDb()
+  const kind = opts.kind === 'vocab' || opts.kind === 'grammar' ? opts.kind : 'all'
+  const q = (opts.q ?? '').trim().toLowerCase()
+  const level = (opts.level ?? '').trim().toUpperCase()
+  const category = (opts.category ?? '').trim().toLowerCase()
+
+  const items: DiscoverItem[] = []
+
+  if (kind === 'all' || kind === 'vocab') {
+    const decks = await db.select({
+      id: vocabDecks.id,
+      title: vocabDecks.title,
+      description: vocabDecks.description,
+      category: vocabDecks.category,
+      topic: vocabDecks.topic,
+      level: vocabDecks.level,
+      theme: vocabDecks.theme,
+      coverUrl: vocabDecks.coverUrl,
+      playsCount: vocabDecks.playsCount,
+      updatedAt: vocabDecks.updatedAt,
+      author: users.name,
+      cards: sql<number>`(select count(*)::int from ${vocabCards} where ${vocabCards.deckId} = ${vocabDecks.id})`
+    }).from(vocabDecks)
+      .leftJoin(users, eq(users.id, vocabDecks.teacherId))
+      .where(eq(vocabDecks.visibility, 'PUBLIC'))
+      .orderBy(desc(vocabDecks.playsCount), desc(vocabDecks.updatedAt))
+      .limit(200)
+
+    for (const d of decks) {
+      if (d.cards < 2) continue
+      items.push({
+        id: d.id,
+        kind: 'vocab',
+        title: d.title,
+        description: d.description,
+        category: d.category,
+        topic: d.topic,
+        level: d.level,
+        theme: d.theme || 'standard',
+        coverUrl: d.coverUrl,
+        author: d.author,
+        itemCount: d.cards,
+        plays: d.playsCount,
+        updatedAt: d.updatedAt
+      })
+    }
+  }
+
+  if (kind === 'all' || kind === 'grammar') {
+    const topics = await db.select({
+      id: grammarTopics.id,
+      slug: grammarTopics.slug,
+      title: grammarTopics.title,
+      summary: grammarTopics.summary,
+      level: grammarTopics.level,
+      updatedAt: grammarTopics.updatedAt,
+      author: users.name,
+      games: sql<number>`(select count(*)::int from ${grammarGames} where ${grammarGames.topicId} = ${grammarTopics.id})`,
+      plays: sql<number>`(select count(*)::int from ${grammarPlays} where ${grammarPlays.topicId} = ${grammarTopics.id})`
+    }).from(grammarTopics)
+      .leftJoin(users, eq(users.id, grammarTopics.authorId))
+      .where(eq(grammarTopics.status, 'PUBLISHED'))
+      .orderBy(asc(grammarTopics.position), desc(grammarTopics.updatedAt))
+      .limit(200)
+
+    for (const tp of topics) {
+      items.push({
+        id: tp.id,
+        kind: 'grammar',
+        slug: tp.slug,
+        title: tp.title,
+        description: tp.summary,
+        category: 'Grammar',
+        topic: tp.level,
+        level: tp.level,
+        theme: tp.level === 'A1' ? 'spring' : tp.level === 'A2' ? 'summer' : tp.level === 'B1' ? 'standard' : tp.level === 'B2' ? 'autumn' : 'midnight',
+        coverUrl: null,
+        author: tp.author,
+        itemCount: tp.games,
+        plays: tp.plays,
+        updatedAt: tp.updatedAt
+      })
+    }
+  }
+
+  const categories = [...new Set([...DECK_CATEGORIES, ...items.map(i => i.category).filter((c): c is string => !!c)])]
+
+  const filtered = items.filter((it) => {
+    if (level && level !== 'ALL' && (it.level ?? '').toUpperCase() !== level) return false
+    if (category && category !== 'all' && (it.category ?? '').toLowerCase() !== category) return false
+    if (q) {
+      const hay = `${it.title} ${it.description ?? ''} ${it.category ?? ''} ${it.topic ?? ''} ${it.author ?? ''}`.toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+
+  filtered.sort((a, b) => b.plays - a.plays || b.updatedAt.getTime() - a.updatedAt.getTime())
+  return { items: filtered, categories, total: filtered.length }
+}
+
+/** Public detail & cards for a PUBLIC deck (or the owner/admin previewing a PRIVATE deck). */
+export async function publicVocabDeckDetail(deckId: string, viewer: { id: string, role: string } | null) {
+  if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 404, message: 'Deck not found' })
+  const db = useDb()
+  const [row] = await db.select({ deck: vocabDecks, author: users.name })
+    .from(vocabDecks)
+    .leftJoin(users, eq(users.id, vocabDecks.teacherId))
+    .where(eq(vocabDecks.id, deckId))
+    .limit(1)
+  if (!row) throw createError({ statusCode: 404, message: 'Deck not found' })
+  const canPreview = !!viewer && (row.deck.teacherId === viewer.id || viewer.role === 'admin')
+  if (row.deck.visibility !== 'PUBLIC' && !canPreview) {
+    throw createError({ statusCode: 404, message: 'Deck not found' })
+  }
+  const cards = await db.select().from(vocabCards)
+    .where(eq(vocabCards.deckId, row.deck.id))
+    .orderBy(asc(vocabCards.position), asc(vocabCards.createdAt))
+  return {
+    id: row.deck.id,
+    title: row.deck.title,
+    description: row.deck.description,
+    category: row.deck.category,
+    topic: row.deck.topic,
+    level: row.deck.level,
+    visibility: row.deck.visibility,
+    theme: row.deck.theme || 'standard',
+    coverUrl: row.deck.coverUrl,
+    playsCount: row.deck.playsCount,
+    updatedAt: row.deck.updatedAt,
+    author: row.author,
+    editable: canPreview,
+    cards
+  }
+}
+
+/** Records a completed solo play on a public deck and awards daily XP if signed in. */
+export async function recordPublicVocabPlay(deckId: string, body: { correct?: number, total?: number }, viewer: { id: string } | null) {
+  if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 404, message: 'Deck not found' })
+  const db = useDb()
+  const [deck] = await db.select({ id: vocabDecks.id, visibility: vocabDecks.visibility }).from(vocabDecks).where(eq(vocabDecks.id, deckId)).limit(1)
+  if (!deck) throw createError({ statusCode: 404, message: 'Deck not found' })
+  await db.update(vocabDecks).set({ playsCount: sql`${vocabDecks.playsCount} + 1` }).where(eq(vocabDecks.id, deck.id))
+  let xp = 0
+  if (viewer) {
+    const correct = Math.max(0, Math.min(100, Math.round(Number(body.correct) || 0)))
+    if (correct > 0) {
+      const day = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10)
+      xp = await awardXpQuietly(viewer.id, 'deck', Math.min(35, Math.max(5, correct * XP.card)), `discover-vocab:${deck.id}:${viewer.id}:${day}`)
+    }
+  }
+  return { ok: true, xp }
+}
+
+/** Clones any PUBLIC vocabulary deck (and all its cards) into the requesting teacher's library. */
+export async function clonePublicVocabDeck(user: { id: string, role: string }, deckId: string) {
+  const src = await publicVocabDeckDetail(deckId, user)
+  const db = useDb()
+  const [created] = await db.insert(vocabDecks).values({
+    teacherId: user.id,
+    title: `${src.title} (Copy)`.slice(0, 120),
+    description: src.description,
+    category: src.category,
+    topic: src.topic,
+    level: src.level,
+    theme: src.theme,
+    coverUrl: src.coverUrl,
+    visibility: 'PRIVATE'
+  }).returning()
+  if (src.cards.length) {
+    await db.insert(vocabCards).values(src.cards.map((c, idx) => ({
+      deckId: created!.id,
+      position: idx + 1,
+      term: c.term,
+      partOfSpeech: c.partOfSpeech,
+      ipa: c.ipa,
+      definition: c.definition,
+      example: c.example,
+      translationUz: c.translationUz,
+      translationRu: c.translationRu
+    })))
+  }
+  return { id: created!.id }
 }
