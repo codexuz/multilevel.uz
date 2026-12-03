@@ -7,6 +7,7 @@ const { t } = useI18n()
 
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/teacher' },
+  { label: t('discover.nav'), icon: 'i-lucide-compass', to: '/discover' },
   { label: t('panel.myClasses'), icon: 'i-lucide-users', to: '/classes' },
   { label: t('nav.online'), icon: 'i-lucide-video', to: '/teacher/classes' },
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/teacher/courses' },

@@ -40,6 +40,7 @@ if (error.value) throw createError({ statusCode: 404, message: t('grammar.notFou
 useSeoMeta({ title: () => topic.value?.title ?? t('grammar.teacherTitle'), robots: 'noindex' })
 
 const editorTab = ref<'rule' | 'games'>('rule')
+const gamesView = ref<'studio' | 'list'>('studio')
 const tabItems = computed(() => [
   { label: t('grammar.tabRule'), value: 'rule', icon: 'i-lucide-book-open' },
   { label: `${t('grammar.tabGames')} (${topic.value?.games.length ?? 0})`, value: 'games', icon: 'i-lucide-gamepad-2' }
@@ -399,152 +400,182 @@ function statusColor(s: GrammarStatus) {
       <!-- GAMES & QUESTIONS TAB -->
       <div
         v-else
-        class="flex flex-col gap-5"
+        class="flex flex-col gap-4"
       >
-        <!-- Quick-add preset games -->
-        <UCard>
-          <div class="flex flex-col gap-3">
-            <p class="text-sm font-bold text-highlighted">
-              {{ t('grammar.addGamePresets') }}
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <UButton
-                v-for="k in GRAMMAR_GAME_KINDS"
-                :key="k.id"
-                :label="k.title"
-                :icon="k.icon"
-                color="primary"
-                variant="soft"
-                size="sm"
-                :loading="addingGame"
-                @click="addGame(k.title, k.type)"
-              />
-            </div>
-            <form
-              class="flex gap-2 pt-2 border-t border-default"
-              @submit.prevent="addGame(customGameTitle)"
-            >
-              <UInput
-                v-model="customGameTitle"
-                :placeholder="t('grammar.customGamePlaceholder')"
-                class="flex-1"
-              />
-              <UButton
-                type="submit"
-                :label="t('grammar.addGame')"
-                icon="i-lucide-plus"
-                color="neutral"
-                variant="outline"
-                :disabled="!customGameTitle.trim()"
-                :loading="addingGame"
-              />
-            </form>
+        <div class="flex justify-end">
+          <div class="inline-flex rounded-lg border border-default p-0.5 bg-elevated/40">
+            <UButton
+              :label="t('studio.tabStudio')"
+              icon="i-lucide-layout-panel-left"
+              size="xs"
+              :color="gamesView === 'studio' ? 'primary' : 'neutral'"
+              :variant="gamesView === 'studio' ? 'solid' : 'ghost'"
+              @click="gamesView = 'studio'"
+            />
+            <UButton
+              :label="t('studio.tabList')"
+              icon="i-lucide-list"
+              size="xs"
+              :color="gamesView === 'list' ? 'primary' : 'neutral'"
+              :variant="gamesView === 'list' ? 'solid' : 'ghost'"
+              @click="gamesView = 'list'"
+            />
           </div>
-        </UCard>
+        </div>
 
-        <UEmpty
-          v-if="!topic.games.length"
-          icon="i-lucide-gamepad-2"
-          :title="t('grammar.noGamesTitle')"
-          :description="t('grammar.noGamesDesc')"
+        <GrammarKahootQuestionStudio
+          v-if="gamesView === 'studio'"
+          :topic-id="topic.id"
+          :games="topic.games"
+          @refresh="refresh()"
         />
 
-        <!-- Game cards -->
-        <UCard
-          v-for="(g, gIdx) in topic.games"
-          :key="g.id"
-        >
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 flex-1 min-w-0">
-                <span class="grid place-items-center size-8 rounded-lg bg-primary/10 text-primary shrink-0">
-                  <UIcon
-                    :name="grammarGameIcon(g.questions[0]?.type)"
-                    class="size-4"
-                  />
-                </span>
-                <UInput
-                  :model-value="g.title"
-                  variant="ghost"
-                  class="font-extrabold flex-1 max-w-sm"
-                  @blur="renameGame(g, ($event.target as HTMLInputElement).value)"
-                />
-                <UBadge
-                  :label="`${g.questions.length} Q`"
-                  color="neutral"
-                  variant="subtle"
-                  size="sm"
-                />
-              </div>
-
-              <div class="flex items-center gap-1.5">
+        <template v-else>
+          <!-- Quick-add preset games -->
+          <UCard>
+            <div class="flex flex-col gap-3">
+              <p class="text-sm font-bold text-highlighted">
+                {{ t('grammar.addGamePresets') }}
+              </p>
+              <div class="flex flex-wrap gap-2">
                 <UButton
-                  :label="t('grammar.addQuestion')"
-                  icon="i-lucide-plus"
+                  v-for="k in GRAMMAR_GAME_KINDS"
+                  :key="k.id"
+                  :label="k.title"
+                  :icon="k.icon"
                   color="primary"
                   variant="soft"
-                  size="xs"
-                  @click="openQuestionEditor(g.id, null, (g.questions[0]?.type as LmsQuestionType) || 'SINGLE_CHOICE')"
-                />
-                <UButton
-                  icon="i-lucide-trash-2"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="t('grammar.deleteGame')"
-                  @click="removeGame(g)"
+                  size="sm"
+                  :loading="addingGame"
+                  @click="addGame(k.title, k.type)"
                 />
               </div>
-            </div>
-          </template>
-
-          <div
-            v-if="g.questions.length"
-            class="divide-y divide-default"
-          >
-            <div
-              v-for="(q, qIdx) in g.questions"
-              :key="q.id"
-              class="py-2.5 flex items-center justify-between gap-3"
-            >
-              <div class="min-w-0 flex items-center gap-2.5">
-                <span class="font-mono text-xs text-muted w-6 shrink-0">{{ gIdx + 1 }}.{{ qIdx + 1 }}</span>
-                <UBadge
-                  :label="t(`lmsq.${q.type}.label`)"
+              <form
+                class="flex gap-2 pt-2 border-t border-default"
+                @submit.prevent="addGame(customGameTitle)"
+              >
+                <UInput
+                  v-model="customGameTitle"
+                  :placeholder="t('grammar.customGamePlaceholder')"
+                  class="flex-1"
+                />
+                <UButton
+                  type="submit"
+                  :label="t('grammar.addGame')"
+                  icon="i-lucide-plus"
                   color="neutral"
                   variant="outline"
-                  size="xs"
-                  class="shrink-0"
+                  :disabled="!customGameTitle.trim()"
+                  :loading="addingGame"
                 />
-                <p class="text-sm text-highlighted truncate">
-                  {{ q.prompt || q.context || '—' }}
-                </p>
+              </form>
+            </div>
+          </UCard>
+
+          <UEmpty
+            v-if="!topic.games.length"
+            icon="i-lucide-gamepad-2"
+            :title="t('grammar.noGamesTitle')"
+            :description="t('grammar.noGamesDesc')"
+          />
+
+          <!-- Game cards -->
+          <UCard
+            v-for="(g, gIdx) in topic.games"
+            :key="g.id"
+          >
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-1 min-w-0">
+                  <span class="grid place-items-center size-8 rounded-lg bg-primary/10 text-primary shrink-0">
+                    <UIcon
+                      :name="grammarGameIcon(g.questions[0]?.type)"
+                      class="size-4"
+                    />
+                  </span>
+                  <UInput
+                    :model-value="g.title"
+                    variant="ghost"
+                    class="font-extrabold flex-1 max-w-sm"
+                    @blur="renameGame(g, ($event.target as HTMLInputElement).value)"
+                  />
+                  <UBadge
+                    :label="`${g.questions.length} Q`"
+                    color="neutral"
+                    variant="subtle"
+                    size="sm"
+                  />
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                  <UButton
+                    :label="t('grammar.addQuestion')"
+                    icon="i-lucide-plus"
+                    color="primary"
+                    variant="soft"
+                    size="xs"
+                    @click="openQuestionEditor(g.id, null, (g.questions[0]?.type as LmsQuestionType) || 'SINGLE_CHOICE')"
+                  />
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    :aria-label="t('grammar.deleteGame')"
+                    @click="removeGame(g)"
+                  />
+                </div>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <UButton
-                  icon="i-lucide-pencil"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  @click="openQuestionEditor(g.id, q)"
-                />
-                <UButton
-                  icon="i-lucide-trash-2"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  @click="removeQuestion(q)"
-                />
+            </template>
+
+            <div
+              v-if="g.questions.length"
+              class="divide-y divide-default"
+            >
+              <div
+                v-for="(q, qIdx) in g.questions"
+                :key="q.id"
+                class="py-2.5 flex items-center justify-between gap-3"
+              >
+                <div class="min-w-0 flex items-center gap-2.5">
+                  <span class="font-mono text-xs text-muted w-6 shrink-0">{{ gIdx + 1 }}.{{ qIdx + 1 }}</span>
+                  <UBadge
+                    :label="t(`lmsq.${q.type}.label`)"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    class="shrink-0"
+                  />
+                  <p class="text-sm text-highlighted truncate">
+                    {{ q.prompt || q.context || '—' }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <UButton
+                    icon="i-lucide-pencil"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    @click="openQuestionEditor(g.id, q)"
+                  />
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    @click="removeQuestion(q)"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-          <p
-            v-else
-            class="text-xs text-muted text-center py-4"
-          >
-            {{ t('grammar.noQuestionsYet') }}
-          </p>
-        </UCard>
+            <p
+              v-else
+              class="text-xs text-muted text-center py-4"
+            >
+              {{ t('grammar.noQuestionsYet') }}
+            </p>
+          </UCard>
+        </template>
       </div>
     </div>
 

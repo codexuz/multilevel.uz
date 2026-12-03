@@ -16,6 +16,10 @@ export interface VocabDeck {
   category: string | null
   topic: string | null
   level: string | null
+  visibility?: 'PRIVATE' | 'PUBLIC' | string
+  theme?: string | null
+  coverUrl?: string | null
+  playsCount?: number
   updatedAt: string
 }
 export const VOCAB_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const

@@ -46,8 +46,8 @@ const grouped = computed(() => {
 
 const newOpen = ref(false)
 const creating = ref(false)
-const form = reactive({ title: '', category: '', topic: '', level: 'B1' })
-watch(newOpen, o => o && Object.assign(form, { title: '', category: category.value === 'all' ? '' : category.value, topic: '', level: 'B1' }))
+const form = reactive({ title: '', category: '', topic: '', level: 'B1', visibility: 'PRIVATE' as 'PRIVATE' | 'PUBLIC' })
+watch(newOpen, o => o && Object.assign(form, { title: '', category: category.value === 'all' ? '' : category.value, topic: '', level: 'B1', visibility: 'PRIVATE' }))
 async function create() {
   if (!form.title.trim()) return
   creating.value = true
@@ -76,6 +76,13 @@ function openLive(d: TeacherDeck) {
     icon="i-lucide-layers"
   >
     <template #actions>
+      <UButton
+        :label="t('discover.nav')"
+        icon="i-lucide-compass"
+        color="neutral"
+        variant="ghost"
+        to="/discover?kind=vocab"
+      />
       <UButton
         :label="t('vocab.newDeck')"
         icon="i-lucide-plus"
@@ -146,12 +153,22 @@ function openLive(d: TeacherDeck) {
                       {{ t('vocab.cardCount', { n: d.cards }, d.cards) }}
                     </p>
                   </div>
-                  <UBadge
-                    v-if="d.level"
-                    :label="d.level"
-                    color="neutral"
-                    variant="subtle"
-                  />
+                  <div class="flex items-center gap-1 shrink-0">
+                    <UBadge
+                      v-if="d.visibility === 'PUBLIC'"
+                      :label="t('studio.public')"
+                      icon="i-lucide-globe"
+                      color="success"
+                      variant="subtle"
+                      size="xs"
+                    />
+                    <UBadge
+                      v-if="d.level"
+                      :label="d.level"
+                      color="neutral"
+                      variant="subtle"
+                    />
+                  </div>
                 </NuxtLink>
                 <div class="flex items-center justify-between gap-2 min-h-6">
                   <div class="flex flex-wrap gap-1 min-w-0">
@@ -246,6 +263,36 @@ function openLive(d: TeacherDeck) {
               :items="levelItems"
               class="w-40"
             />
+          </UFormField>
+          <UFormField :label="t('studio.visibility')">
+            <div class="grid sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="rounded-xl border-2 p-2.5 text-start cursor-pointer transition"
+                :class="form.visibility === 'PRIVATE' ? 'border-primary bg-primary/5' : 'border-default'"
+                @click="form.visibility = 'PRIVATE'"
+              >
+                <p class="font-bold text-xs text-highlighted">
+                  {{ t('studio.private') }}
+                </p>
+                <p class="text-[11px] text-muted">
+                  {{ t('studio.privateDesc') }}
+                </p>
+              </button>
+              <button
+                type="button"
+                class="rounded-xl border-2 p-2.5 text-start cursor-pointer transition"
+                :class="form.visibility === 'PUBLIC' ? 'border-primary bg-primary/5' : 'border-default'"
+                @click="form.visibility = 'PUBLIC'"
+              >
+                <p class="font-bold text-xs text-highlighted">
+                  {{ t('studio.public') }}
+                </p>
+                <p class="text-[11px] text-muted">
+                  {{ t('studio.publicDesc') }}
+                </p>
+              </button>
+            </div>
           </UFormField>
           <button
             type="submit"

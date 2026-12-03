@@ -14,6 +14,7 @@ const menuOpen = ref(false)
 watch(() => route.fullPath, () => (menuOpen.value = false))
 
 const links = computed(() => [
+  { label: t('discover.nav'), to: '/discover' },
   { label: t('nav.tests'), to: '/tests' },
   { label: t('nav.courses'), to: '/courses' },
   { label: t('grammar.nav'), to: '/grammar' },

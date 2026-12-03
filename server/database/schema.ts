@@ -1215,9 +1215,18 @@ export const vocabDecks = pgTable('vocab_decks', {
   topic: text('topic'),
   /** A1..C2 */
   level: text('level'),
+  /** PRIVATE (teacher & assigned classes only) | PUBLIC (open to all on Discover & Live Host) */
+  visibility: text('visibility').notNull().default('PRIVATE'),
+  /** Visual canvas theme id (standard | spring | summer | autumn | winter | midnight) */
+  theme: text('theme').notNull().default('standard'),
+  coverUrl: text('cover_url'),
+  playsCount: integer('plays_count').notNull().default(0),
   createdAt: created(),
   updatedAt: updated()
-}, t => [index('vocab_decks_teacher_idx').on(t.teacherId)])
+}, t => [
+  index('vocab_decks_teacher_idx').on(t.teacherId),
+  index('vocab_decks_visibility_idx').on(t.visibility, t.updatedAt)
+])
 
 /** A card of a deck: the word, what it means, an example, and its Uzbek and Russian. */
 export const vocabCards = pgTable('vocab_cards', {

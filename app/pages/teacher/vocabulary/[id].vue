@@ -99,14 +99,17 @@ async function removeDeck() {
   }
 }
 const router = useRouter()
-const deckTab = ref<'cards' | 'stats'>(route.query.tab === 'stats' ? 'stats' : 'cards')
-watch(deckTab, v => router.replace({ query: { ...route.query, tab: v === 'stats' ? 'stats' : undefined } }))
+const deckTab = ref<'studio' | 'cards' | 'stats'>(
+  route.query.tab === 'stats' ? 'stats' : route.query.tab === 'cards' ? 'cards' : 'studio'
+)
+watch(deckTab, v => router.replace({ query: { ...route.query, tab: v === 'studio' ? undefined : v } }))
 watch(() => route.query.tab, (q) => {
-  const next = q === 'stats' ? 'stats' : 'cards'
+  const next = q === 'stats' ? 'stats' : q === 'cards' ? 'cards' : 'studio'
   if (deckTab.value !== next) deckTab.value = next
 })
 const deckTabItems = computed(() => [
-  { label: `${t('vocab.cardsTab')} (${deck.value?.cards.length ?? 0})`, value: 'cards', icon: 'i-lucide-layers' },
+  { label: t('studio.tabStudio'), value: 'studio', icon: 'i-lucide-layout-panel-left' },
+  { label: `${t('vocab.cardsTab')} (${deck.value?.cards.length ?? 0})`, value: 'cards', icon: 'i-lucide-list' },
   { label: t('vocab.statsTab'), value: 'stats', icon: 'i-lucide-bar-chart-3' }
 ])
 const say = (text: string) => speakWord(text)
@@ -150,8 +153,20 @@ const liveOpen = ref(false)
       />
     </div>
 
+    <VocabKahootDeckStudio
+      v-if="deckTab === 'studio'"
+      :deck="deck"
+      :categories="categories"
+      :class-items="classItems"
+      @refresh="refresh()"
+      @open-ai="openAi($event)"
+      @open-live="liveOpen = true"
+      @open-stats="deckTab = 'stats'"
+      @delete-deck="removeDeck"
+    />
+
     <VocabDeckStats
-      v-if="deckTab === 'stats'"
+      v-else-if="deckTab === 'stats'"
       :deck-id="deck.id"
     />
 
