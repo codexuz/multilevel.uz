@@ -991,7 +991,7 @@ export interface DiscoverItem {
   author: string | null
   itemCount: number
   plays: number
-  /** A grammar topic an admin featured on the Grammar Island. */
+  /** A grammar topic an admin featured: badged and listed first. */
   featured?: boolean
   updatedAt: Date
 }

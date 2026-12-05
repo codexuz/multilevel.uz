@@ -548,7 +548,7 @@ export async function reviewGrammarTopic(admin: { id: string }, topicId: string,
     await db.update(grammarTopics).set({
       status: 'REJECTED',
       reviewedById: admin.id,
-      reviewNote: note ?? 'Taken off the Grammar Island by an admin',
+      reviewNote: note ?? 'Removed from featured by an admin',
       updatedAt: new Date()
     }).where(eq(grammarTopics.id, t.id))
   } else {
@@ -558,8 +558,8 @@ export async function reviewGrammarTopic(admin: { id: string }, topicId: string,
     const ok = body.action === 'APPROVE'
     void notifyTelegram(t.authorId, {
       text: ok
-        ? `✅ Grammar Island: <b>${escapeTelegramHtml(t.title)}</b> (${t.level}) is featured on the island.`
-        : `✏️ Grammar Island: <b>${escapeTelegramHtml(t.title)}</b> needs changes.\n\n${escapeTelegramHtml(note ?? '')}`,
+        ? `✅ Grammar: <b>${escapeTelegramHtml(t.title)}</b> (${t.level}) is featured on Discover.`
+        : `✏️ Grammar: <b>${escapeTelegramHtml(t.title)}</b> needs changes.\n\n${escapeTelegramHtml(note ?? '')}`,
       path: ok ? `/grammar/${t.slug}` : `/teacher/grammar/${t.id}`,
       button: ok ? 'Open' : 'Edit'
     }).catch(() => {})

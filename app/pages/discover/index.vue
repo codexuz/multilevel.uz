@@ -58,6 +58,11 @@ const kindTabs = computed(() => [
   { label: t('discover.kindGrammar'), value: 'grammar', icon: 'i-lucide-compass' }
 ])
 
+const categoryItems = computed(() => [
+  { label: t('discover.allCategories'), value: 'all' },
+  ...data.value.categories.map(c => ({ label: c, value: c }))
+])
+
 const levelItems = computed(() => [
   { label: t('discover.allLevels'), value: 'ALL' },
   ...VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
@@ -242,24 +247,15 @@ function resetFilters() {
           size="sm"
           class="w-36"
         />
-        <div class="flex flex-wrap items-center gap-1.5">
-          <UButton
-            :label="t('discover.allCategories')"
-            size="xs"
-            :color="category === 'all' ? 'primary' : 'neutral'"
-            :variant="category === 'all' ? 'solid' : 'soft'"
-            @click="category = 'all'"
-          />
-          <UButton
-            v-for="cat in data.categories.slice(0, 8)"
-            :key="cat"
-            :label="cat"
-            size="xs"
-            :color="category === cat ? 'primary' : 'neutral'"
-            :variant="category === cat ? 'solid' : 'soft'"
-            @click="category = cat"
-          />
-        </div>
+        <USelect
+          v-model="category"
+          :items="categoryItems"
+          icon="i-lucide-tag"
+          size="sm"
+          class="w-44"
+          :aria-label="t('discover.category')"
+          data-testid="discover-category"
+        />
       </div>
 
       <!-- Public Content Grid -->
@@ -287,8 +283,20 @@ function resetFilters() {
               class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
             >
             <div class="relative z-10 flex items-center justify-between gap-2">
-              <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
-                {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
+              <span class="flex items-center gap-1.5 min-w-0">
+                <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
+                  {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
+                </span>
+                <span
+                  v-if="item.featured"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[11px] font-extrabold shadow-xs"
+                  data-testid="discover-featured"
+                >
+                  <UIcon
+                    name="i-lucide-star"
+                    class="size-3"
+                  />{{ t('discover.featured') }}
+                </span>
               </span>
               <span
                 v-if="item.level"
