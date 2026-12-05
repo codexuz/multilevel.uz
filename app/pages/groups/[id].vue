@@ -14,7 +14,7 @@ const { refresh: refreshMe } = useMe()
 const id = computed(() => String(route.params.id))
 
 interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string, to?: string | null }
-interface WorkPiece { id: string, kind?: 'TEST' | 'TASK' | 'EXERCISE', title?: string | null, course?: string | null, skill: string | null, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, mine?: HandIn | null }
+interface WorkPiece { id: string, kind?: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR', title?: string | null, course?: string | null, skill: string | null, partNumber: number | null, test: { slug: string, title: string } | null, to: string | null, mine?: HandIn | null }
 interface Work { id: string, skill: string | null, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, pieces: WorkPiece[], mine: HandIn | null }
 interface Deck { id: string, title: string, topic: string | null, level: string | null, cards: number, known: number, toPlay: number }
 interface Mate { id: string, name: string, avatarUrl: string | null, weekXp: number, me: boolean }
@@ -54,9 +54,11 @@ const overdue = (w: Work) => !w.mine && !!w.dueAt && new Date(w.dueAt).getTime()
 /** A piece in a word: a test's skill (and part), a task, or a course quiz. */
 const pieceTitle = (p: { kind?: string, skill: string | null, partNumber: number | null }, exam: string) => (p.kind === 'TASK'
   ? t('tasks.kindTask')
-  : p.kind === 'EXERCISE'
-    ? t('tasks.kindQuiz')
-    : p.skill ? `${skillLabel(p.skill)}${p.partNumber ? ` · ${partName(p.skill, p.partNumber, exam)}` : ''}` : '')
+  : p.kind === 'DECK' || p.kind === 'GRAMMAR'
+    ? t(`authoring.kind.${p.kind}`)
+    : p.kind === 'EXERCISE'
+      ? t('tasks.kindQuiz')
+      : p.skill ? `${skillLabel(p.skill)}${p.partNumber ? ` · ${partName(p.skill, p.partNumber, exam)}` : ''}` : '')
 /** A piece's own name: its test, task or quiz. */
 const pieceName = (p: WorkPiece) => (p.kind && p.kind !== 'TEST' ? p.title : p.test?.title) ?? ''
 /** Where a hand-in is seen: a task's or quiz's page, or a test's result. */

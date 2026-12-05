@@ -14,6 +14,6 @@ export default withNuxt(
     }
   }
 ).prepend({
-  // The sample test (data, not code).
-  ignores: ['examples/**']
+  // The sample test (data, not code), and the vendored Claude Code skills and agents.
+  ignores: ['examples/**', '.claude/**']
 })

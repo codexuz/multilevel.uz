@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { GrammarLevel } from '#shared/utils/grammar'
 
-definePageMeta({ guestLayout: true })
-
 const { t } = useI18n()
 const { me, loggedIn } = useMe()
 const route = useRoute()
@@ -134,7 +132,7 @@ function pathOffsetClass(idx: number): string {
           :label="t('grammar.manageTopics')"
           icon="i-lucide-pen-tool"
           color="primary"
-          to="/teacher/grammar"
+          to="/teacher/library?kind=GRAMMAR"
         />
         <UButton
           v-else-if="!loggedIn"
@@ -147,8 +145,8 @@ function pathOffsetClass(idx: number): string {
       </div>
     </section>
 
-    <!-- CEFR Level Island Picker (A1 - C1) -->
-    <div class="grid grid-cols-5 gap-2 sm:gap-3">
+    <!-- CEFR Level Island Picker (A1–C2) -->
+    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
       <button
         v-for="lvl in data.levels"
         :key="lvl.level"
@@ -288,7 +286,7 @@ function pathOffsetClass(idx: number): string {
       icon="i-lucide-compass"
       :title="t('grammar.emptyIslandTitle', { level: activeLevel })"
       :description="t('grammar.emptyIslandDesc')"
-      :actions="isTeacherOrAdmin ? [{ label: t('grammar.createFirstTopic'), icon: 'i-lucide-sparkles', to: '/teacher/grammar' }] : []"
+      :actions="isTeacherOrAdmin ? [{ label: t('grammar.createFirstTopic'), icon: 'i-lucide-sparkles', to: '/teacher/library?new=GRAMMAR' }] : []"
     />
   </div>
 </template>

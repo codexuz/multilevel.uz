@@ -2,8 +2,6 @@
 import type { LmsQuestionDto } from '#shared/utils/lms'
 import type { GrammarLevel } from '#shared/utils/grammar'
 
-definePageMeta({ guestLayout: true })
-
 const { t } = useI18n()
 const route = useRoute()
 const toast = useToast()
@@ -31,6 +29,9 @@ interface GrammarTopicDetail {
   games: TopicGame[]
   progress: { best: Record<string, number>, stars: number, plays: number } | null
   signedIn: boolean
+  theme?: string | null
+  coverUrl?: string | null
+  backgroundUrl?: string | null
 }
 
 const { data: topic, refresh, error } = await useFetch<GrammarTopicDetail>(() => `/api/grammar/${encodeURIComponent(slug.value)}`)
@@ -108,6 +109,8 @@ async function downloadPdf() {
   }
 }
 
+/** The topic's theme (and background picture) frames its games, as in the studio. */
+const canvas = computed(() => canvasBackground(normalizeKahootTheme(topic.value?.theme), topic.value?.backgroundUrl))
 const bestOf = (key: string) => topic.value?.progress?.best?.[key] ?? null
 </script>
 
@@ -117,16 +120,23 @@ const bestOf = (key: string) => topic.value?.progress?.best?.[key] ?? null
     class="mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6"
   >
     <!-- Active Interactive Game Stage -->
-    <GrammarGamePlayer
+    <div
       v-if="playing"
-      :slug="topic.slug"
-      :game-id="playing.gameId"
-      :title="playing.title"
-      :questions="playing.questions"
-      :signed-in="topic.signedIn"
-      @finished="onFinished"
-      @exit="exitGame"
-    />
+      class="rounded-[var(--card-radius)] p-2 sm:p-5"
+      :style="{ background: canvas }"
+    >
+      <div class="rounded-xl bg-default/95 backdrop-blur-sm p-3 sm:p-5 shadow-lg">
+        <GrammarGamePlayer
+          :slug="topic.slug"
+          :game-id="playing.gameId"
+          :title="playing.title"
+          :questions="playing.questions"
+          :signed-in="topic.signedIn"
+          @finished="onFinished"
+          @exit="exitGame"
+        />
+      </div>
+    </div>
 
     <!-- Topic Studio (Rule + Games + PDF Worksheet) -->
     <template v-else>

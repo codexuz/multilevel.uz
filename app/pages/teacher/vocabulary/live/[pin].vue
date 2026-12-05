@@ -383,7 +383,7 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           color="neutral"
           variant="ghost"
           size="sm"
-          :to="state ? `/teacher/vocabulary/${state.deckId}` : '/teacher/vocabulary'"
+          :to="state ? `/teacher/vocabulary/${state.deckId}` : '/teacher/library?kind=DECK'"
           :aria-label="t('vocabLive.backToDeck')"
         />
         <div class="min-w-0">
@@ -547,7 +547,7 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         icon="i-lucide-radio-tower"
         :title="t('vocabLive.roomNotFound')"
         :description="loadError"
-        :actions="[{ label: t('vocabLive.backToDecks'), to: '/teacher/vocabulary', icon: 'i-lucide-arrow-left' }]"
+        :actions="[{ label: t('vocabLive.backToDecks'), to: '/teacher/library?kind=DECK', icon: 'i-lucide-arrow-left' }]"
       />
     </div>
     <div
@@ -1025,7 +1025,10 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           ]"
         >
           <div class="flex items-center gap-3">
-            <span class="grid place-items-center size-10 rounded-xl bg-black/20 text-xl font-black shrink-0">{{ KAHOOT_TILES[idx % 4]!.shape }}</span>
+            <span class="grid place-items-center size-10 rounded-xl bg-black/20 shrink-0"><GameTileShape
+              :index="idx"
+              class="size-5"
+            /></span>
             <span class="text-xl sm:text-2xl font-extrabold leading-snug flex-1">{{ opt }}</span>
             <UIcon
               v-if="state.phase === 'REVEAL' && state.question.correctIndex === idx"

@@ -16,6 +16,7 @@ interface PublicDeck {
   description: string | null
   level: string | null
   theme: string
+  backgroundUrl?: string | null
   author: string | null
   cards: VocabCard[]
 }
@@ -35,7 +36,9 @@ watch(mode, (m) => {
 })
 
 const muted = ref(false)
-const themeObj = computed(() => getKahootTheme(deck.value?.theme))
+const canvas = computed(() => canvasBackground(normalizeKahootTheme(deck.value?.theme), deck.value?.backgroundUrl))
+/** Each card's answer this round, so a deck set as homework counts the cards played here. */
+const answers = ref<{ cardId: string, correct: boolean }[]>([])
 
 const modeMenu = computed<DropdownMenuItem[][]>(() => [[
   { label: t('discover.playSolo'), icon: 'i-lucide-play', onSelect: () => { mode.value = 'classic' } },
@@ -128,6 +131,7 @@ function resetSession() {
   stopTimer()
   finished.value = false
   xpEarned.value = 0
+  answers.value = []
   // Classic
   questions.value = buildClassicQuestions()
   qIndex.value = 0
@@ -153,6 +157,7 @@ function pickOption(idx: number) {
   stopTimer()
   pickedIdx.value = idx
   const ok = idx === currentQ.value.correctIndex
+  answers.value.push({ cardId: currentQ.value.card.id, correct: ok })
   if (ok) {
     correctCount.value++
     streak.value++
@@ -177,6 +182,7 @@ async function nextQuestion() {
 }
 
 async function rateFlashcard(known: boolean) {
+  if (currentFc.value) answers.value.push({ cardId: currentFc.value.id, correct: known })
   if (known) {
     fcKnown.value++
     playLiveSound('correct', muted.value)
@@ -200,7 +206,7 @@ async function completeRound(correct: number, total: number) {
   try {
     const res = await $fetch<{ xp: number }>(`/api/discover/vocab/${id.value}/play`, {
       method: 'POST',
-      body: { correct, total }
+      body: { correct, total, answers: answers.value }
     })
     xpEarned.value = res.xp
   } catch {}
@@ -214,7 +220,7 @@ onBeforeUnmount(() => stopTimer())
   <div
     v-if="deck"
     class="min-h-dvh flex flex-col text-white relative overflow-hidden"
-    :style="{ background: themeObj.canvasStyle }"
+    :style="{ background: canvas }"
   >
     <!-- Top Kahoot chrome: Segmented progress + Mode switcher pill -->
     <header class="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-4 z-10">
@@ -364,6 +370,12 @@ onBeforeUnmount(() => stopTimer())
 
         <!-- Centered white Kahoot prompt banner -->
         <div class="rounded-2xl bg-white/95 text-slate-900 px-6 py-7 sm:py-9 text-center shadow-lg flex flex-col items-center gap-2">
+          <img
+            v-if="currentQ.card.imageUrl"
+            :src="currentQ.card.imageUrl"
+            alt=""
+            class="h-32 sm:h-40 max-w-full rounded-xl object-cover mb-1"
+          >
           <div class="flex items-center gap-2">
             <h1 class="text-2xl sm:text-4xl font-black tracking-tight">
               {{ currentQ.prompt }}
@@ -401,8 +413,11 @@ onBeforeUnmount(() => stopTimer())
             data-testid="solo-answer-tile"
             @click="pickOption(idx)"
           >
-            <span class="grid place-items-center size-9 rounded-lg bg-black/20 text-lg font-black shrink-0">
-              {{ KAHOOT_TILES[idx % 4]!.shape }}
+            <span class="grid place-items-center size-9 rounded-lg bg-black/20 shrink-0">
+              <GameTileShape
+                :index="idx"
+                class="size-5"
+              />
             </span>
             <span class="text-base sm:text-xl font-extrabold leading-snug flex-1">
               {{ opt }}
@@ -478,6 +493,12 @@ onBeforeUnmount(() => stopTimer())
 
             <div class="py-6 flex flex-col items-center gap-2">
               <template v-if="!fcFlipped">
+                <img
+                  v-if="currentFc.imageUrl"
+                  :src="currentFc.imageUrl"
+                  alt=""
+                  class="h-32 sm:h-40 max-w-full rounded-xl object-cover mb-2"
+                >
                 <h2 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
                   {{ currentFc.term }}
                 </h2>

@@ -800,10 +800,13 @@ onBeforeUnmount(() => {
           class="flex-1 flex flex-col items-center justify-center gap-3 py-6 text-center"
         >
           <div
-            class="size-16 rounded-2xl grid place-items-center text-3xl font-black shadow-md animate-pulse"
+            class="size-16 rounded-2xl grid place-items-center shadow-md animate-pulse"
             :class="KAHOOT_TILES[state.myAnswer.optionIndex % 4]!.bg"
           >
-            {{ KAHOOT_TILES[state.myAnswer.optionIndex % 4]!.shape }}
+            <GameTileShape
+              :index="state.myAnswer.optionIndex"
+              class="size-8"
+            />
           </div>
           <p class="font-extrabold text-highlighted text-lg">
             {{ t('vocabLive.answerLocked') }}
@@ -828,8 +831,11 @@ onBeforeUnmount(() => {
             data-testid="live-answer-tile"
             @click="submitKahoot(idx)"
           >
-            <span class="grid place-items-center size-10 rounded-xl bg-black/20 text-xl font-black shrink-0">
-              {{ KAHOOT_TILES[idx % 4]!.shape }}
+            <span class="grid place-items-center size-10 rounded-xl bg-black/20 shrink-0">
+              <GameTileShape
+                :index="idx"
+                class="size-5"
+              />
             </span>
             <span class="text-lg sm:text-xl font-extrabold leading-snug">
               {{ opt }}

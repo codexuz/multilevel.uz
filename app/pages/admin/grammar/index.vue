@@ -112,7 +112,7 @@ function statusColor(s: GrammarStatus) {
         :label="t('grammar.newTopic')"
         icon="i-lucide-plus"
         color="primary"
-        to="/teacher/grammar"
+        to="/teacher/library?kind=GRAMMAR"
       />
     </template>
 

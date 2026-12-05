@@ -77,3 +77,20 @@ export function getKahootTheme(id?: string | null): KahootTheme {
 export function normalizeKahootTheme(id?: unknown): KahootThemeId {
   return KAHOOT_THEME_IDS.includes(id as KahootThemeId) ? (id as KahootThemeId) : 'standard'
 }
+
+/**
+ * The canvas behind a deck's or topic's slides: its picture (dimmed so white cards stay readable) when
+ * it has one, else its theme. Only http(s) and site-relative URLs are used.
+ */
+export function canvasBackground(themeId?: string | null, backgroundUrl?: string | null): string {
+  const url = safeImageUrl(backgroundUrl)
+  return url
+    ? `linear-gradient(rgba(15,23,42,0.42), rgba(15,23,42,0.42)), url("${url.replace(/["\\\n\r]/g, encodeURIComponent)}") center / cover no-repeat`
+    : getKahootTheme(themeId).canvasStyle
+}
+
+/** A picture URL that may be shown: http(s) or a path on this site; anything else is dropped. */
+export function safeImageUrl(url?: unknown): string | null {
+  const u = String(url ?? '').trim().slice(0, 1000)
+  return u && (/^https?:\/\//i.test(u) || (u.startsWith('/') && !u.startsWith('//'))) ? u : null
+}

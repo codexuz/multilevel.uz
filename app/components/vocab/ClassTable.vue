@@ -81,7 +81,7 @@ async function exportCsv() {
         @click="exportCsv"
       />
       <UButton
-        to="/teacher/vocabulary"
+        to="/teacher/library?kind=DECK"
         :label="t('vocab.manageDecks')"
         icon="i-lucide-layers"
         color="neutral"
@@ -99,7 +99,7 @@ async function exportCsv() {
       icon="i-lucide-layers"
       :title="t('vocab.classNoDecks')"
       :description="t('vocab.classNoDecksText')"
-      :actions="[{ label: t('vocab.manageDecks'), to: '/teacher/vocabulary', icon: 'i-lucide-layers' }]"
+      :actions="[{ label: t('vocab.manageDecks'), to: '/teacher/library?kind=DECK', icon: 'i-lucide-layers' }]"
     />
     <UEmpty
       v-else-if="data && !data.students.length"

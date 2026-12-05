@@ -4,6 +4,8 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 // The Teacher panel: a teacher's classes, online classes, courses, tests, results and students.
 provide(PANEL_LAYOUT, 'teacher')
 const { t } = useI18n()
+const route = useRoute()
+const inLibrary = computed(() => /^\/teacher\/(library|vocabulary|grammar)(\/|$)/.test(route.path))
 
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/teacher' },
@@ -11,8 +13,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.myClasses'), icon: 'i-lucide-users', to: '/classes' },
   { label: t('nav.online'), icon: 'i-lucide-video', to: '/teacher/classes' },
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/teacher/courses' },
-  { label: t('vocab.title'), icon: 'i-lucide-layers', to: '/teacher/vocabulary' },
-  { label: t('grammar.nav'), icon: 'i-lucide-compass', to: '/teacher/grammar' },
+  { label: t('authoring.library'), icon: 'i-lucide-library-big', to: '/teacher/library', active: inLibrary.value },
   { label: t('tasks.nav'), icon: 'i-lucide-clipboard-pen-line', to: '/teacher/tasks' },
   {
     label: t('panel.tests'),

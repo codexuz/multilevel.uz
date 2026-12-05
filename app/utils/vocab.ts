@@ -7,6 +7,8 @@ export interface VocabCardInput {
   example?: string | null
   translationUz?: string | null
   translationRu?: string | null
+  /** A picture for the word (the media picker's). */
+  imageUrl?: string | null
 }
 export interface VocabCard extends VocabCardInput { id: string, position: number }
 export interface VocabDeck {
@@ -19,6 +21,7 @@ export interface VocabDeck {
   visibility?: 'PRIVATE' | 'PUBLIC' | string
   theme?: string | null
   coverUrl?: string | null
+  backgroundUrl?: string | null
   playsCount?: number
   updatedAt: string
 }

@@ -70,6 +70,13 @@ const showAnswers = ref(false)
 const cloning = ref(false)
 const downloadingPdf = ref(false)
 const liveOpen = ref(false)
+const assignOpen = ref(false)
+const assignKind = computed(() => (props.item?.kind === 'vocab' ? 'DECK' as const : 'GRAMMAR' as const))
+const assignBlocked = computed(() => {
+  const n = props.item?.itemCount ?? 0
+  if (assignKind.value === 'DECK') return n < MIN_DECK_CARDS ? t('authoring.needCards', { n: MIN_DECK_CARDS }) : null
+  return n < MIN_GRAMMAR_QUESTIONS ? t('authoring.needQuestions', { n: MIN_GRAMMAR_QUESTIONS }) : null
+})
 
 watch([open, () => props.item?.id], async ([isOpen]) => {
   if (!isOpen || !props.item) return
@@ -105,7 +112,7 @@ async function cloneDeck() {
     const res = await $fetch<{ id: string }>(`/api/discover/vocab/${props.item.id}/clone`, { method: 'POST' })
     open.value = false
     toast.add({ title: t('discover.clonedToast'), color: 'success', icon: 'i-lucide-check' })
-    await navigateTo(`/teacher/vocabulary/${res.id}`)
+    await navigateTo(editorPath('DECK', res.id))
   } catch (e) {
     toast.add({ title: t('common.notSaved'), description: errorMessage(e), color: 'error' })
   } finally {
@@ -374,6 +381,17 @@ async function downloadGrammarPdf() {
 
           <!-- Right sticky Kahoot Action Sidebar -->
           <aside class="border-t lg:border-t-0 lg:border-s border-default bg-elevated/30 p-5 flex flex-col gap-5">
+            <!-- Homework: any teacher may set a public deck or topic to their groups -->
+            <UButton
+              v-if="isTeacherOrAdmin"
+              :label="t('authoring.assign.homework')"
+              icon="i-lucide-send"
+              trailing-icon="i-lucide-chevron-right"
+              size="lg"
+              block
+              data-testid="discover-assign"
+              @click="assignOpen = true"
+            />
             <!-- Session actions -->
             <div
               v-if="item.kind === 'vocab'"
@@ -388,7 +406,8 @@ async function downloadGrammarPdf() {
                 :label="t('discover.hostLive')"
                 icon="i-lucide-radio"
                 trailing-icon="i-lucide-chevron-right"
-                color="primary"
+                color="neutral"
+                variant="outline"
                 size="lg"
                 block
                 :disabled="item.itemCount < 4"
@@ -429,7 +448,7 @@ async function downloadGrammarPdf() {
                 variant="ghost"
                 size="md"
                 block
-                :to="`/teacher/vocabulary/${item.id}`"
+                :to="editorPath('DECK', item.id)"
                 @click="open = false"
               />
             </div>
@@ -500,6 +519,15 @@ async function downloadGrammarPdf() {
       </div>
     </template>
   </UModal>
+
+  <AuthoringAssignModal
+    v-if="item && isTeacherOrAdmin"
+    :id="item.id"
+    v-model:open="assignOpen"
+    :kind="assignKind"
+    :title="item.title"
+    :blocked="assignBlocked"
+  />
 
   <!-- Host Live directly from Discover! -->
   <VocabLiveHostModal

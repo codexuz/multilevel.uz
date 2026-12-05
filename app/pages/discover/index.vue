@@ -2,8 +2,6 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { DiscoverCardSummary } from '~/components/discover/DetailDrawer.vue'
 
-definePageMeta({ guestLayout: true })
-
 const { t } = useI18n()
 const { me } = useMe()
 const route = useRoute()
@@ -113,13 +111,13 @@ const createMenu = computed<DropdownMenuItem[][]>(() => [[
     label: t('discover.createVocab'),
     description: t('discover.createVocabDesc'),
     icon: 'i-lucide-layers',
-    to: '/teacher/vocabulary'
+    to: '/teacher/library?new=DECK'
   },
   {
     label: t('discover.createGrammar'),
     description: t('discover.createGrammarDesc'),
-    icon: 'i-lucide-compass',
-    to: '/teacher/grammar'
+    icon: 'i-lucide-puzzle',
+    to: '/teacher/library?new=GRAMMAR'
   },
   {
     label: t('discover.createCourse'),
@@ -343,7 +341,7 @@ function resetFilters() {
       :title="t('discover.emptyTitle')"
       :description="t('discover.emptyDesc')"
       :actions="isTeacherOrAdmin
-        ? [{ label: t('discover.createVocab'), icon: 'i-lucide-plus', to: '/teacher/vocabulary' }, { label: t('discover.createGrammar'), icon: 'i-lucide-sparkles', color: 'neutral', variant: 'outline', to: '/teacher/grammar' }]
+        ? [{ label: t('discover.createVocab'), icon: 'i-lucide-plus', to: '/teacher/library?new=DECK' }, { label: t('discover.createGrammar'), icon: 'i-lucide-puzzle', color: 'neutral', variant: 'outline', to: '/teacher/library?new=GRAMMAR' }]
         : [{ label: t('discover.resetFilters'), onClick: resetFilters }]"
     />
 

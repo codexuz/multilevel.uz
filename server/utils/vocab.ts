@@ -3,16 +3,18 @@ import type { H3Event } from 'h3'
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { zodTextFormat } from 'openai/helpers/zod'
-import { classGroups, classMembers, grammarGames, grammarPlays, grammarTopics, users, vocabAttempts, vocabCards, vocabDeckGroups, vocabDecks, vocabProgress } from '../database/schema'
+import { classGroups, classMembers, grammarGames, grammarPlays, grammarQuestions, grammarTopics, users, vocabAttempts, vocabCards, vocabDecks, vocabProgress } from '../database/schema'
 import { AI_MODEL, aiEnabled, openaiClient } from './ai-writing'
-import { normalizeKahootTheme } from '../../shared/utils/kahoot-themes'
+import { normalizeKahootTheme, safeImageUrl } from '../../shared/utils/kahoot-themes'
+import { DESCRIPTION_MAX, TITLE_MAX, normalizeVisibility } from '../../shared/utils/authoring'
 
 /**
  * Vocabulary decks: a teacher's word sets, filed by category ("IELTS", "Everyday English"…) and
  * topic ("Environment"), at a level. A deck is written by hand, made by the AI from a topic, or
  * filled by the AI from a text the teacher pastes (a word list, an article, notes). Decks are set to
- * classes; their students study the cards in games, each card on a Leitner schedule (box 0 new … 5
- * known), and the class page shows each student's progress. Public decks also appear on Discover.
+ * groups as homework (shared/utils/authoring.ts); students study the cards in games, each card on a
+ * Leitner schedule (box 0 new … 5 known), and the class page shows each student's progress. Public
+ * decks also appear on Discover, for every signed-in user.
  */
 const VOCAB_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 export const DECK_CATEGORIES = ['IELTS', 'Multilevel', 'General English', 'Academic', 'Business', 'Grammar', 'Phrasal verbs', 'Idioms'] as const
@@ -38,20 +40,18 @@ export async function requireDeckTeacher(event: H3Event, deckId: string) {
 export function deckValues(body: Record<string, unknown>, partial: boolean) {
   const out: Partial<typeof vocabDecks.$inferInsert> = {}
   if (body.title !== undefined || !partial) {
-    const title = text(body.title, 120)
+    const title = text(body.title, TITLE_MAX)
     if (!title) throw createError({ statusCode: 400, message: 'Give the deck a title' })
     out.title = title
   }
-  if (body.description !== undefined) out.description = text(body.description, 600) || null
+  if (body.description !== undefined) out.description = text(body.description, DESCRIPTION_MAX) || null
   if (body.category !== undefined) out.category = text(body.category, 60) || null
   if (body.topic !== undefined) out.topic = text(body.topic, 80) || null
   if (body.level !== undefined) out.level = VOCAB_LEVELS.includes(body.level as never) ? String(body.level) : null
-  if (body.visibility !== undefined) out.visibility = body.visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE'
+  if (body.visibility !== undefined) out.visibility = normalizeVisibility(body.visibility)
   if (body.theme !== undefined) out.theme = normalizeKahootTheme(body.theme)
-  if (body.coverUrl !== undefined) {
-    const u = text(body.coverUrl, 500)
-    out.coverUrl = u && (/^https?:\/\//i.test(u) || u.startsWith('/')) ? u : null
-  }
+  if (body.coverUrl !== undefined) out.coverUrl = safeImageUrl(body.coverUrl)
+  if (body.backgroundUrl !== undefined) out.backgroundUrl = safeImageUrl(body.backgroundUrl)
   return out
 }
 
@@ -73,6 +73,7 @@ export function cardValues(body: Record<string, unknown>, partial: boolean) {
   if (body.example !== undefined) out.example = text(body.example, 300) || null
   if (body.translationUz !== undefined) out.translationUz = text(body.translationUz, 120) || null
   if (body.translationRu !== undefined) out.translationRu = text(body.translationRu, 120) || null
+  if (body.imageUrl !== undefined) out.imageUrl = safeImageUrl(body.imageUrl)
   return out
 }
 
@@ -164,56 +165,40 @@ export function extractCards(userId: string, o: { text: string, level: string | 
   ].join('\n'), userId)
 }
 
-// ---------- classes ----------
+// ---------- the teacher's decks ----------
 
-/** Sets the classes a deck is studied in (the teacher's own classes only). */
-export async function setDeckClasses(deck: Deck, teacherId: string, groupIds: string[]) {
-  const db = useDb()
-  const mine = groupIds.length
-    ? (await db.select({ id: classGroups.id }).from(classGroups).where(and(inArray(classGroups.id, groupIds), eq(classGroups.teacherId, teacherId)))).map(g => g.id)
-    : []
-  await db.transaction(async (tx) => {
-    await tx.delete(vocabDeckGroups).where(eq(vocabDeckGroups.deckId, deck.id))
-    if (mine.length) await tx.insert(vocabDeckGroups).values(mine.map(groupId => ({ deckId: deck.id, groupId })))
-  })
-  return mine
-}
-
-/** A teacher's decks with their card counts and classes. */
+/** A teacher's decks with their card counts and the groups they are set to. */
 export async function teacherDecks(teacherId: string) {
   const db = useDb()
   const decks = await db.select().from(vocabDecks).where(eq(vocabDecks.teacherId, teacherId)).orderBy(desc(vocabDecks.updatedAt))
   if (!decks.length) return []
   const ids = decks.map(d => d.id)
-  const [counts, links] = await Promise.all([
+  const [counts, groups] = await Promise.all([
     db.select({ id: vocabCards.deckId, n: count() }).from(vocabCards).where(inArray(vocabCards.deckId, ids)).groupBy(vocabCards.deckId),
-    db.select({ deckId: vocabDeckGroups.deckId, id: classGroups.id, name: classGroups.name }).from(vocabDeckGroups).innerJoin(classGroups, eq(classGroups.id, vocabDeckGroups.groupId)).where(inArray(vocabDeckGroups.deckId, ids))
+    contentGroups('DECK', ids, teacherId)
   ])
   return decks.map(d => ({
     ...d,
     cards: counts.find(c => c.id === d.id)?.n ?? 0,
-    classes: links.filter(l => l.deckId === d.id).map(l => ({ id: l.id, name: l.name }))
+    classes: groups.get(d.id) ?? []
   }))
 }
 
 export async function deckWithCards(deck: Deck) {
-  const db = useDb()
-  const [cards, links] = await Promise.all([
-    db.select().from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position), asc(vocabCards.createdAt)),
-    db.select({ id: vocabDeckGroups.groupId }).from(vocabDeckGroups).where(eq(vocabDeckGroups.deckId, deck.id))
-  ])
-  return { ...deck, cards, classIds: links.map(l => l.id) }
+  const cards = await useDb().select().from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position), asc(vocabCards.createdAt))
+  return { ...deck, cards }
 }
 
 // ---------- students ----------
 
-/** The decks set to my classes, with how far I am in each. */
+/** The decks set as homework to my groups, with how far I am in each. */
 export async function studentDecks(userId: string) {
   const db = useDb()
-  const rows = await db.selectDistinct({ deck: vocabDecks, teacher: users.name }).from(vocabDeckGroups)
-    .innerJoin(classMembers, and(eq(classMembers.groupId, vocabDeckGroups.groupId), eq(classMembers.userId, userId)))
-    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabDeckGroups.deckId))
+  const deckIds = await studentDeckIds(userId)
+  if (!deckIds.length) return []
+  const rows = await db.select({ deck: vocabDecks, teacher: users.name }).from(vocabDecks)
     .innerJoin(users, eq(users.id, vocabDecks.teacherId))
+    .where(inArray(vocabDecks.id, deckIds))
   if (!rows.length) return []
   const ids = rows.map(r => r.deck.id)
   const now = new Date()
@@ -237,19 +222,17 @@ export async function studentDecks(userId: string) {
   }).sort((a, b) => b.toPlay - a.toPlay || a.title.localeCompare(b.title))
 }
 
-/** Whether a student may study a deck (it is set to one of their classes, or they own it). */
-export async function requireStudentDeck(userId: string, deckId: string) {
+/**
+ * A deck this user may study (server/utils/authoring.ts): their own, a public one, or one set to a group
+ * they are in or teach.
+ */
+export async function requireStudentDeck(user: { id: string, role: string }, deckId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 404, message: 'Deck not found' })
-  const db = useDb()
-  const [row] = await db.select({ deck: vocabDecks }).from(vocabDeckGroups)
-    .innerJoin(classMembers, and(eq(classMembers.groupId, vocabDeckGroups.groupId), eq(classMembers.userId, userId)))
-    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabDeckGroups.deckId))
-    .where(eq(vocabDeckGroups.deckId, deckId)).limit(1)
-  if (row) return row.deck
-  const [owned] = await db.select().from(vocabDecks)
-    .where(and(eq(vocabDecks.id, deckId), eq(vocabDecks.teacherId, userId))).limit(1)
-  if (owned) return owned
-  throw createError({ statusCode: 404, message: 'Deck not found' })
+  const [deck] = await useDb().select().from(vocabDecks).where(eq(vocabDecks.id, deckId)).limit(1)
+  if (!deck || !(await mayViewContent(user, 'DECK', { id: deck.id, ownerId: deck.teacherId, visibility: deck.visibility }))) {
+    throw createError({ statusCode: 404, message: 'Deck not found' })
+  }
+  return deck
 }
 
 /** Full deck word list with this student's Leitner mastery status per card, for memorizing before playing. */
@@ -281,6 +264,7 @@ export async function studentDeckDetail(userId: string, deck: Deck) {
       example: c.example,
       translationUz: c.translationUz,
       translationRu: c.translationRu,
+      imageUrl: c.imageUrl,
       box,
       status,
       due,
@@ -305,6 +289,9 @@ export async function studentDeckDetail(userId: string, deck: Deck) {
       category: deck.category,
       topic: deck.topic,
       level: deck.level,
+      theme: deck.theme,
+      coverUrl: deck.coverUrl,
+      backgroundUrl: deck.backgroundUrl,
       teacher: teacher ? nameOf(teacher) : null
     },
     stats,
@@ -397,11 +384,18 @@ export async function recordAnswers(
   return { right, xpGained }
 }
 
+/** The decks set to a group as homework, by title. */
+export async function groupDecks(groupId: string) {
+  const ids = [...new Set((await groupContentIds([groupId])).map(r => r.deckId).filter((id): id is string => !!id))]
+  if (!ids.length) return []
+  return useDb().select().from(vocabDecks).where(inArray(vocabDecks.id, ids)).orderBy(asc(vocabDecks.title))
+}
+
 /** A class's vocabulary: its decks, and for each student their mastery breakdown, attempts, accuracy and week's XP. */
 export async function classVocabulary(groupId: string) {
   const db = useDb()
   const [decks, members] = await Promise.all([
-    db.select({ id: vocabDecks.id, title: vocabDecks.title, level: vocabDecks.level }).from(vocabDeckGroups).innerJoin(vocabDecks, eq(vocabDecks.id, vocabDeckGroups.deckId)).where(eq(vocabDeckGroups.groupId, groupId)).orderBy(asc(vocabDecks.title)),
+    groupDecks(groupId).then(list => list.map(d => ({ id: d.id, title: d.title, level: d.level }))),
     db.select({ id: users.id, name: users.name, email: users.email, telegramUsername: users.telegramUsername, avatarUrl: users.avatarUrl }).from(classMembers).innerJoin(users, eq(users.id, classMembers.userId)).where(eq(classMembers.groupId, groupId))
   ])
   const deckIds = decks.map(d => d.id)
@@ -600,12 +594,7 @@ export async function studentGroupVocabDrilldown(groupId: string, userId: string
     .where(and(eq(classMembers.groupId, groupId), eq(classMembers.userId, userId))).limit(1)
   if (!member) throw createError({ statusCode: 404, message: 'Student not in this group' })
 
-  const groupDecks = await db.select({ deck: vocabDecks }).from(vocabDeckGroups)
-    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabDeckGroups.deckId))
-    .where(eq(vocabDeckGroups.groupId, groupId))
-    .orderBy(asc(vocabDecks.title))
-
-  const decks = groupDecks.map(r => r.deck)
+  const decks = await groupDecks(groupId)
   if (deckId) {
     const picked = decks.find(d => d.id === deckId)
     if (!picked) throw createError({ statusCode: 404, message: 'Deck not assigned to this group' })
@@ -712,10 +701,7 @@ export async function deckAnalytics(deck: Deck, groupId?: string | null) {
   const db = useDb()
   const [cards, assignedClasses] = await Promise.all([
     db.select().from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position), asc(vocabCards.createdAt)),
-    db.select({ id: classGroups.id, name: classGroups.name }).from(vocabDeckGroups)
-      .innerJoin(classGroups, eq(classGroups.id, vocabDeckGroups.groupId))
-      .where(eq(vocabDeckGroups.deckId, deck.id))
-      .orderBy(asc(classGroups.name))
+    contentGroups('DECK', [deck.id], deck.teacherId).then(m => (m.get(deck.id) ?? []).sort((a, b) => a.name.localeCompare(b.name)))
   ])
   const classIds = assignedClasses.map(c => c.id)
   const filterGroupId = groupId && classIds.includes(groupId) ? groupId : null
@@ -989,7 +975,7 @@ export async function classVocabularyCsv(groupId: string) {
   return lines.join('\r\n')
 }
 
-// ---------- Kahoot-style public Discover hub (Vocabulary + Grammar open to all) ----------
+// ---------- Discover: public decks and grammar topics, for every signed-in user ----------
 
 export interface DiscoverItem {
   id: string
@@ -1005,10 +991,12 @@ export interface DiscoverItem {
   author: string | null
   itemCount: number
   plays: number
+  /** A grammar topic an admin featured on the Grammar Island. */
+  featured?: boolean
   updatedAt: Date
 }
 
-/** Public Discover catalog combining PUBLIC vocabulary decks and PUBLISHED Grammar Island topics. */
+/** The Discover catalogue: public vocabulary decks and public grammar topics (featured ones marked). */
 export async function discoverCatalog(opts: { q?: string, kind?: string, level?: string, category?: string }) {
   const db = useDb()
   const kind = opts.kind === 'vocab' || opts.kind === 'grammar' ? opts.kind : 'all'
@@ -1031,7 +1019,7 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
       playsCount: vocabDecks.playsCount,
       updatedAt: vocabDecks.updatedAt,
       author: users.name,
-      cards: sql<number>`(select count(*)::int from ${vocabCards} where ${vocabCards.deckId} = ${vocabDecks.id})`
+      cards: sql<number>`(select count(*)::int from ${vocabCards} where "vocab_cards"."deck_id" = "vocab_decks"."id")`
     }).from(vocabDecks)
       .leftJoin(users, eq(users.id, vocabDecks.teacherId))
       .where(eq(vocabDecks.visibility, 'PUBLIC'))
@@ -1065,17 +1053,22 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
       title: grammarTopics.title,
       summary: grammarTopics.summary,
       level: grammarTopics.level,
+      status: grammarTopics.status,
+      theme: grammarTopics.theme,
+      coverUrl: grammarTopics.coverUrl,
       updatedAt: grammarTopics.updatedAt,
       author: users.name,
-      games: sql<number>`(select count(*)::int from ${grammarGames} where ${grammarGames.topicId} = ${grammarTopics.id})`,
-      plays: sql<number>`(select count(*)::int from ${grammarPlays} where ${grammarPlays.topicId} = ${grammarTopics.id})`
+      games: sql<number>`(select count(*)::int from ${grammarGames} where "grammar_games"."topic_id" = "grammar_topics"."id")`,
+      questions: sql<number>`(select count(*)::int from ${grammarQuestions} q join ${grammarGames} g on g.id = q.game_id where g.topic_id = "grammar_topics"."id")`,
+      plays: sql<number>`(select count(*)::int from ${grammarPlays} where "grammar_plays"."topic_id" = "grammar_topics"."id")`
     }).from(grammarTopics)
       .leftJoin(users, eq(users.id, grammarTopics.authorId))
-      .where(eq(grammarTopics.status, 'PUBLISHED'))
+      .where(eq(grammarTopics.visibility, 'PUBLIC'))
       .orderBy(asc(grammarTopics.position), desc(grammarTopics.updatedAt))
-      .limit(200)
+      .limit(300)
 
     for (const tp of topics) {
+      if (tp.questions < 1) continue
       items.push({
         id: tp.id,
         kind: 'grammar',
@@ -1085,11 +1078,12 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
         category: 'Grammar',
         topic: tp.level,
         level: tp.level,
-        theme: tp.level === 'A1' ? 'spring' : tp.level === 'A2' ? 'summer' : tp.level === 'B1' ? 'standard' : tp.level === 'B2' ? 'autumn' : 'midnight',
-        coverUrl: null,
+        theme: tp.theme || 'standard',
+        coverUrl: tp.coverUrl,
         author: tp.author,
         itemCount: tp.games,
         plays: tp.plays,
+        featured: tp.status === 'PUBLISHED',
         updatedAt: tp.updatedAt
       })
     }
@@ -1107,11 +1101,11 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
     return true
   })
 
-  filtered.sort((a, b) => b.plays - a.plays || b.updatedAt.getTime() - a.updatedAt.getTime())
+  filtered.sort((a, b) => Number(!!b.featured) - Number(!!a.featured) || b.plays - a.plays || b.updatedAt.getTime() - a.updatedAt.getTime())
   return { items: filtered, categories, total: filtered.length }
 }
 
-/** Public detail & cards for a PUBLIC deck (or the owner/admin previewing a PRIVATE deck). */
+/** A deck's page on Discover and its solo games: for whoever may open it (server/utils/authoring.ts). */
 export async function publicVocabDeckDetail(deckId: string, viewer: { id: string, role: string } | null) {
   if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 404, message: 'Deck not found' })
   const db = useDb()
@@ -1122,7 +1116,7 @@ export async function publicVocabDeckDetail(deckId: string, viewer: { id: string
     .limit(1)
   if (!row) throw createError({ statusCode: 404, message: 'Deck not found' })
   const canPreview = !!viewer && (row.deck.teacherId === viewer.id || viewer.role === 'admin')
-  if (row.deck.visibility !== 'PUBLIC' && !canPreview) {
+  if (!(await mayViewContent(viewer, 'DECK', { id: row.deck.id, ownerId: row.deck.teacherId, visibility: row.deck.visibility }))) {
     throw createError({ statusCode: 404, message: 'Deck not found' })
   }
   const cards = await db.select().from(vocabCards)
@@ -1138,6 +1132,7 @@ export async function publicVocabDeckDetail(deckId: string, viewer: { id: string
     visibility: row.deck.visibility,
     theme: row.deck.theme || 'standard',
     coverUrl: row.deck.coverUrl,
+    backgroundUrl: row.deck.backgroundUrl,
     playsCount: row.deck.playsCount,
     updatedAt: row.deck.updatedAt,
     author: row.author,
@@ -1146,15 +1141,21 @@ export async function publicVocabDeckDetail(deckId: string, viewer: { id: string
   }
 }
 
-/** Records a completed solo play on a public deck and awards daily XP if signed in. */
-export async function recordPublicVocabPlay(deckId: string, body: { correct?: number, total?: number }, viewer: { id: string } | null) {
-  if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 404, message: 'Deck not found' })
+/**
+ * A finished solo game of a deck (Discover's classic, flashcards or nano games): counts the play, and
+ * with each card's answer moves the cards on their schedule and logs the round, so a deck set as
+ * homework is done the same whichever game is played. XP once a day per deck.
+ */
+export async function recordPublicVocabPlay(deckId: string, body: { correct?: number, total?: number, answers?: unknown }, viewer: { id: string, role: string }) {
+  const deck = await requireStudentDeck(viewer, deckId)
   const db = useDb()
-  const [deck] = await db.select({ id: vocabDecks.id, visibility: vocabDecks.visibility }).from(vocabDecks).where(eq(vocabDecks.id, deckId)).limit(1)
-  if (!deck) throw createError({ statusCode: 404, message: 'Deck not found' })
   await db.update(vocabDecks).set({ playsCount: sql`${vocabDecks.playsCount} + 1` }).where(eq(vocabDecks.id, deck.id))
+  const answers = Array.isArray(body.answers)
+    ? body.answers.slice(0, 300).map((a: any) => ({ cardId: String(a?.cardId ?? ''), correct: a?.correct === true })).filter(a => /^[0-9a-f-]{36}$/i.test(a.cardId))
+    : []
+  if (answers.length) await recordAnswers(viewer.id, deck, answers, { xp: false })
   let xp = 0
-  if (viewer) {
+  {
     const correct = Math.max(0, Math.min(100, Math.round(Number(body.correct) || 0)))
     if (correct > 0) {
       const day = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10)
@@ -1177,6 +1178,7 @@ export async function clonePublicVocabDeck(user: { id: string, role: string }, d
     level: src.level,
     theme: src.theme,
     coverUrl: src.coverUrl,
+    backgroundUrl: src.backgroundUrl,
     visibility: 'PRIVATE'
   }).returning()
   if (src.cards.length) {
@@ -1189,7 +1191,8 @@ export async function clonePublicVocabDeck(user: { id: string, role: string }, d
       definition: c.definition,
       example: c.example,
       translationUz: c.translationUz,
-      translationRu: c.translationRu
+      translationRu: c.translationRu,
+      imageUrl: c.imageUrl
     })))
   }
   return { id: created!.id }

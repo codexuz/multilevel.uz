@@ -454,18 +454,24 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   id: uuid('id').primaryKey().defaultRandom(),
   assignmentId: uuid('assignment_id').notNull().references(() => assignments.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(1),
-  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz). */
+  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz) | DECK | GRAMMAR. */
   kind: text('kind').notNull().default('TEST'),
   testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }),
   skill: text('skill'),
   partNumber: integer('part_number'),
   taskId: uuid('task_id').references(() => teacherTasks.id, { onDelete: 'cascade' }),
-  exerciseId: uuid('exercise_id').references(() => lessonExercises.id, { onDelete: 'cascade' })
+  exerciseId: uuid('exercise_id').references(() => lessonExercises.id, { onDelete: 'cascade' }),
+  /** DECK: a vocabulary deck (shared/utils/authoring.ts). */
+  deckId: uuid('deck_id').references((): AnyPgColumn => vocabDecks.id, { onDelete: 'cascade' }),
+  /** GRAMMAR: a grammar topic. */
+  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' })
 }, t => [
   index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position),
   index('assignment_pieces_test_idx').on(t.testId),
   index('assignment_pieces_task_idx').on(t.taskId),
-  index('assignment_pieces_exercise_idx').on(t.exerciseId)
+  index('assignment_pieces_exercise_idx').on(t.exerciseId),
+  index('assignment_pieces_deck_idx').on(t.deckId),
+  index('assignment_pieces_grammar_idx').on(t.grammarTopicId)
 ])
 
 /**
@@ -1215,11 +1221,13 @@ export const vocabDecks = pgTable('vocab_decks', {
   topic: text('topic'),
   /** A1..C2 */
   level: text('level'),
-  /** PRIVATE (teacher & assigned classes only) | PUBLIC (open to all on Discover & Live Host) */
+  /** PRIVATE (its teacher and the groups it is set to) | PUBLIC (every signed-in user, on Discover) */
   visibility: text('visibility').notNull().default('PRIVATE'),
   /** Visual canvas theme id (standard | spring | summer | autumn | winter | midnight) */
   theme: text('theme').notNull().default('standard'),
   coverUrl: text('cover_url'),
+  /** A picture behind the play canvas instead of the theme's colours (Unsplash or an upload). */
+  backgroundUrl: text('background_url'),
   playsCount: integer('plays_count').notNull().default(0),
   createdAt: created(),
   updatedAt: updated()
@@ -1240,11 +1248,16 @@ export const vocabCards = pgTable('vocab_cards', {
   example: text('example'),
   translationUz: text('translation_uz'),
   translationRu: text('translation_ru'),
+  /** A picture for the word (Unsplash, an upload or the AI). */
+  imageUrl: text('image_url'),
   createdAt: created(),
   updatedAt: updated()
 }, t => [index('vocab_cards_deck_idx').on(t.deckId, t.position)])
 
-/** A deck set to a class: its students study it. */
+/**
+ * REMOVED: a deck set to a class. Migration 0052 turned each row into a DECK homework piece
+ * (assignment_pieces), which is how decks reach groups now; nothing reads or writes this table.
+ */
 export const vocabDeckGroups = pgTable('vocab_deck_groups', {
   deckId: uuid('deck_id').notNull().references(() => vocabDecks.id, { onDelete: 'cascade' }),
   groupId: uuid('group_id').notNull().references(() => classGroups.id, { onDelete: 'cascade' }),
@@ -1419,7 +1432,7 @@ export const supportFeedback = pgTable('support_feedback', {
 export const grammarTopics = pgTable('grammar_topics', {
   id: uuid('id').primaryKey().defaultRandom(),
   slug: text('slug').notNull().unique(),
-  /** A1 | A2 | B1 | B2 | C1 */
+  /** A1 | A2 | B1 | B2 | C1 | C2 */
   level: text('level').notNull().default('A1'),
   title: text('title').notNull(),
   summary: text('summary'),
@@ -1428,8 +1441,16 @@ export const grammarTopics = pgTable('grammar_topics', {
   /** Sanitized HTML common mistakes list. */
   mistakes: text('mistakes'),
   position: integer('position').notNull().default(100),
-  /** DRAFT | PENDING | PUBLISHED | REJECTED */
+  /**
+   * Grammar Island curation: DRAFT (not suggested) | PENDING (suggested) | PUBLISHED (featured on the
+   * island by an admin) | REJECTED. Who may see the topic is `visibility`, as for decks.
+   */
   status: text('status').notNull().default('DRAFT'),
+  /** PRIVATE (its author and the groups it is set to) | PUBLIC (every signed-in user, on Discover) */
+  visibility: text('visibility').notNull().default('PRIVATE'),
+  theme: text('theme').notNull().default('standard'),
+  coverUrl: text('cover_url'),
+  backgroundUrl: text('background_url'),
   authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
   reviewedById: uuid('reviewed_by_id').references(() => users.id, { onDelete: 'set null' }),
   reviewNote: text('review_note'),
@@ -1439,7 +1460,8 @@ export const grammarTopics = pgTable('grammar_topics', {
   updatedAt: updated()
 }, t => [
   index('grammar_topics_level_status_idx').on(t.level, t.status, t.position),
-  index('grammar_topics_author_idx').on(t.authorId, t.updatedAt)
+  index('grammar_topics_author_idx').on(t.authorId, t.updatedAt),
+  index('grammar_topics_visibility_idx').on(t.visibility, t.updatedAt)
 ])
 
 export const grammarGames = pgTable('grammar_games', {
@@ -1498,4 +1520,3 @@ export const grammarPlays = pgTable('grammar_plays', {
   index('grammar_plays_user_idx').on(t.userId, t.createdAt),
   index('grammar_plays_topic_idx').on(t.topicId, t.createdAt)
 ])
-
