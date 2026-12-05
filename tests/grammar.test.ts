@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { errorWordIndex, grammarGameIcon, grammarShuffle, grammarSlug, grammarStars, relabelChoices, sameWords, sentenceTiles } from '../shared/utils/grammar'
+import { sanitizeRichText } from '../server/utils/sanitize'
 
 describe('shared/utils/grammar (Grammar Island helpers)', () => {
   it('computes 0–3 stars from per-game best scores and completion', () => {
@@ -63,5 +64,16 @@ describe('shared/utils/grammar (Grammar Island helpers)', () => {
     assert.equal(sameWords('I usually get up at 7.', 'I get up at 7.'), false)
     assert.equal(sameWords('I go', 'I go go'), false)
     assert.equal(sameWords('', ''), false)
+  })
+
+  it('preserves grammar form tables in sanitizeRichText while stripping scripts', () => {
+    const raw = '<h3>Form</h3><table><thead><tr><th>Form</th><th>Example</th></tr></thead><tbody><tr><td>Positive</td><td><strong>works</strong><script>alert(1)</script></td></tr></tbody></table>'
+    const clean = sanitizeRichText(raw)
+    assert.ok(clean.includes('<table>'))
+    assert.ok(clean.includes('<thead>'))
+    assert.ok(clean.includes('<tr><th>Form</th><th>Example</th></tr>'))
+    assert.ok(clean.includes('<td>Positive</td>'))
+    assert.ok(!clean.includes('<script>'))
+    assert.ok(!clean.includes('alert(1)'))
   })
 })
