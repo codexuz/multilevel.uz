@@ -2,6 +2,7 @@
 import { renderSVG } from 'uqr'
 import { LIVE_LIMITS, type LiveWordStat, type VocabLiveConfig } from '#shared/utils/vocab-live'
 import type { GrammarLiveView, LiveSource } from '#shared/utils/live-grammar'
+import type { LmsQuestionType } from '#shared/utils/lms'
 
 /**
  * The host's screen for a live vocabulary game (made for a projector): the lobby with the PIN, QR
@@ -95,6 +96,8 @@ interface HostState {
   } | null
   /** A grammar game's question in play. */
   grammar: GrammarLiveView | null
+  /** A grammar game: the topic's questions by exercise type. */
+  grammarTypeCounts: Partial<Record<LmsQuestionType, number>> | null
   distribution: number[] | null
   hardestWords: LiveWordStat[]
 }
@@ -329,6 +332,34 @@ async function sendAction(action: string, extra?: Record<string, unknown>) {
   }
 }
 const setConfig = (config: Partial<VocabLiveConfig>) => sendAction('update_config', { config })
+
+// ---- a grammar game in the lobby: which exercise types it asks (none listed = all) ----
+const topicTypes = computed(() => Object.entries(state.value?.grammarTypeCounts ?? {})
+  .filter(([, n]) => (n ?? 0) > 0).map(([tp]) => tp as LmsQuestionType))
+/** Ticked but not yet sent: the server needs at least one type, so an empty choice waits here. */
+const pendingNoTypes = ref(false)
+const chosenTypes = computed<LmsQuestionType[]>({
+  get: () => {
+    if (pendingNoTypes.value) return []
+    const set = state.value?.config.grammarTypes ?? []
+    return set.length ? topicTypes.value.filter(tp => set.includes(tp)) : topicTypes.value
+  },
+  set: (types) => {
+    pendingNoTypes.value = !types.length
+    if (!types.length) return
+    const counts = state.value?.grammarTypeCounts ?? {}
+    const all = topicTypes.value.every(tp => types.includes(tp))
+    // Every question of the chosen types, as when the game was set up.
+    setConfig({ grammarTypes: all ? [] : types, questionCount: types.reduce((n, tp) => n + (counts[tp] ?? 0), 0) })
+  }
+})
+/** The most questions the lobby may ask: the deck's cards are capped by the server, a grammar game's by its types. */
+const lobbyMaxQuestions = computed(() => {
+  const s = state.value
+  if (!s?.grammarTypeCounts) return LIVE_LIMITS.questionCount[1]
+  return Math.max(1, chosenTypes.value.reduce((n, tp) => n + (s.grammarTypeCounts?.[tp] ?? 0), 0))
+})
+watch(settingsOpen, (o) => { if (!o) pendingNoTypes.value = false })
 async function endGame() {
   if (!await confirm({ title: t('vocabLive.endGameTitle'), description: t('vocabLive.endGameText'), confirmLabel: t('vocabLive.endGame'), color: 'error' })) return
   await sendAction('finish')
@@ -1758,14 +1789,28 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
                 @update:model-value="v => v && setConfig({ timePerQuestion: v })"
               />
             </UFormField>
+            <template v-if="state.phase === 'LOBBY' && state.grammarTypeCounts">
+              <VocabLiveTypePicker
+                v-model="chosenTypes"
+                :counts="state.grammarTypeCounts"
+                compact
+              />
+              <p
+                v-if="pendingNoTypes"
+                class="text-xs text-warning -mt-2"
+                role="status"
+              >
+                {{ t('vocabLive.pickTypesAlert') }}
+              </p>
+            </template>
             <UFormField
               v-if="state.phase === 'LOBBY'"
               :label="t('vocabLive.questionCount')"
             >
               <UInputNumber
-                :model-value="state.config.questionCount"
-                :min="LIVE_LIMITS.questionCount[0]"
-                :max="LIVE_LIMITS.questionCount[1]"
+                :model-value="Math.min(state.config.questionCount, lobbyMaxQuestions)"
+                :min="Math.min(LIVE_LIMITS.questionCount[0], lobbyMaxQuestions)"
+                :max="lobbyMaxQuestions"
                 class="w-full"
                 @update:model-value="v => v && setConfig({ questionCount: v })"
               />
