@@ -3664,13 +3664,7 @@
       "REJECTED": "Not featured"
     },
     "lesson": {
-      "title": "English grammar lessons",
       "subtitle": "Short lessons from A1 to C2. Read the rule, study the examples, then practise with games.",
-      "search": "Search lessons…",
-      "all": "All",
-      "count": "{n} lesson | {n} lessons",
-      "noMatch": "No lessons match “{q}”",
-      "clear": "Clear search",
       "levels": {
         "A1": "Beginner",
         "A2": "Elementary",

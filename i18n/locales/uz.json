@@ -3664,13 +3664,7 @@
       "REJECTED": "Tanlanmadi"
     },
     "lesson": {
-      "title": "Ingliz tili grammatikasi darslari",
       "subtitle": "A1 dan C2 gacha qisqa darslar. Qoidani o‘qing, misollarni ko‘rib chiqing, so‘ng o‘yinlar bilan mashq qiling.",
-      "search": "Darslarni qidirish…",
-      "all": "Hammasi",
-      "count": "{n} ta dars | {n} ta dars",
-      "noMatch": "“{q}” bo‘yicha dars topilmadi",
-      "clear": "Qidiruvni tozalash",
       "levels": {
         "A1": "Boshlang‘ich",
         "A2": "Elementar",

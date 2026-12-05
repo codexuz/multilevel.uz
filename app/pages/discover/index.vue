@@ -82,7 +82,7 @@ const exploreTiles = computed(() => [
   },
   {
     key: 'grammar',
-    label: t('grammar.nav'),
+    label: t('discover.kindGrammar'),
     sub: t('discover.tileGrammar'),
     icon: 'i-lucide-compass',
     bg: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',

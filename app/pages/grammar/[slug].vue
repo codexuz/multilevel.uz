@@ -37,26 +37,30 @@ interface GrammarTopicDetail {
   coverUrl?: string | null
   backgroundUrl?: string | null
 }
-interface IslandTopic { id: string, slug: string, title: string, summary: string | null, coverUrl: string | null, theme: string | null, games: number, stars: number | null }
+interface DiscoverTopic { id: string, kind: string, slug?: string, title: string, description: string | null, coverUrl: string | null, theme: string | null, itemCount: number }
 
 const { data: topic, refresh, error } = await useFetch<GrammarTopicDetail>(() => `/api/grammar/${encodeURIComponent(slug.value)}`)
 if (error.value) throw createError({ statusCode: 404, message: t('grammar.notFound'), fatal: true })
 
-const { data: island } = useLazyFetch<{ levels: { level: GrammarLevel, topics: IslandTopic[] }[] }>('/api/grammar', { server: false })
-const more = computed(() => (island.value?.levels.find(l => l.level === topic.value?.level)?.topics ?? [])
-  .filter(tp => tp.slug !== topic.value?.slug)
+const discoverTo = computed(() => `/discover?kind=grammar&level=${topic.value?.level ?? ''}`)
+const { data: sameLevel } = useLazyFetch<{ items: DiscoverTopic[] }>('/api/discover', {
+  query: computed(() => ({ kind: 'grammar', level: topic.value?.level })),
+  server: false
+})
+const more = computed(() => (sameLevel.value?.items ?? [])
+  .filter(tp => tp.kind === 'grammar' && tp.slug && tp.slug !== topic.value?.slug)
   .slice(0, 4))
 
 useSeoMeta({
-  title: () => topic.value ? `${topic.value.title} (${topic.value.level}) · ${t('grammar.islandTitle')}` : t('grammar.islandTitle'),
+  title: () => topic.value ? `${topic.value.title} (${topic.value.level})` : t('discover.kindGrammar'),
   description: () => topic.value?.summary || t('grammar.lesson.subtitle')
 })
 
 const levelColor = computed(() => GRAMMAR_ISLAND_META[topic.value?.level ?? 'A1'].color)
 const crumbs = computed(() => topic.value
   ? [
-      { label: t('grammar.islandTitle'), to: '/grammar' },
-      { label: `${topic.value.level} · ${t(`grammar.lesson.levels.${topic.value.level}`)}`, to: `/grammar?level=${topic.value.level}` },
+      { label: t('discover.nav'), to: '/discover' },
+      { label: `${t('discover.kindGrammar')} · ${topic.value.level}`, to: discoverTo.value },
       { label: topic.value.title }
     ]
   : [])
@@ -180,8 +184,8 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
 <template>
   <AppPage
     v-if="topic"
-    :title="t('grammar.islandTitle')"
-    :back="`/grammar?level=${topic.level}`"
+    :title="t('discover.nav')"
+    :back="discoverTo"
   >
     <template #actions>
       <UButton
@@ -454,7 +458,7 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
                   {{ tp.title }}
                 </h3>
                 <p class="text-xs text-muted line-clamp-1">
-                  {{ tp.summary || t('grammar.gameCount', { n: tp.games }, tp.games) }}
+                  {{ tp.description || t('grammar.gameCount', { n: tp.itemCount }, tp.itemCount) }}
                 </p>
               </div>
             </NuxtLink>
