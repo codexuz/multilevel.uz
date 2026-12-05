@@ -273,7 +273,7 @@ const levelLabel = computed(() => props.deck.level ?? t('authoring.anyLevel'))
 
     <template #canvas>
       <form
-        class="w-full max-w-3xl flex flex-col gap-4"
+        class="w-full max-w-5xl flex flex-col gap-4"
         @submit.prevent="selected === 'new' ? addCard() : autosave()"
       >
         <div class="rounded-lg bg-white text-slate-900 shadow-lg px-4 py-3 flex items-center gap-2">

@@ -3,12 +3,12 @@
  * for Live Classroom Vocabulary Games.
  */
 
-export type LiveSoundKind = 'join' | 'tick' | 'correct' | 'wrong' | 'reveal' | 'podium'
-export type GameMusicTrack = 'lobby' | 'intro' | 'question'
+export type LiveSoundKind = 'join' | 'tick' | 'correct' | 'wrong' | 'reveal' | 'podium' | 'count' | 'swoosh' | 'drum'
+/** Two loops only: the calm one (lobby, standings) and the tense one (countdown, questions). */
+export type GameMusicTrack = 'lobby' | 'question'
 
 export const GAME_MUSIC_URLS: Record<GameMusicTrack, string> = {
   lobby: '/lobby_sound.mp3',
-  intro: '/contest_sound.mp3',
   question: '/question.ogg'
 }
 
@@ -56,6 +56,39 @@ function tone(ctx: AudioContext, freq: number, start: number, duration: number, 
   osc.stop(start + duration + 0.02)
 }
 
+/** A filtered noise rush, rising: the sound of the standings shuffling. */
+function sweep(ctx: AudioContext, start: number, duration: number) {
+  const len = Math.floor(ctx.sampleRate * duration)
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.Q.value = 1.4
+  filter.frequency.setValueAtTime(400, start)
+  filter.frequency.exponentialRampToValueAtTime(3200, start + duration)
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(0.0001, start)
+  g.gain.exponentialRampToValueAtTime(0.16, start + duration * 0.35)
+  g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+  src.connect(filter)
+  filter.connect(g)
+  g.connect(ctx.destination)
+  src.start(start)
+  src.stop(start + duration + 0.02)
+}
+
+/** Little ticks while a score counts up, spaced so they read as one rolling counter. */
+export function playCountTicks(durationMs: number, muted = false) {
+  if (muted || !import.meta.client) return
+  const steps = Math.max(3, Math.min(18, Math.round(durationMs / 75)))
+  for (let i = 0; i < steps; i++) {
+    setTimeout(() => playLiveSound('count', muted), Math.round((i / steps) * durationMs))
+  }
+}
+
 export function playLiveSound(kind: LiveSoundKind, muted = false) {
   if (muted || !import.meta.client) return
   try {
@@ -81,6 +114,23 @@ export function playLiveSound(kind: LiveSoundKind, muted = false) {
     } else if (kind === 'podium') {
       const notes = [523.25, 659.25, 783.99, 1046.5]
       notes.forEach((n, i) => tone(ctx, n, now + i * 0.11, i === 3 ? 0.42 : 0.14, 'triangle', 0.14))
+    } else if (kind === 'count') {
+      tone(ctx, 1320 + Math.random() * 180, now, 0.035, 'square', 0.025)
+    } else if (kind === 'swoosh') {
+      sweep(ctx, now, 0.38)
+    } else if (kind === 'drum') {
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(150, now)
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.22)
+      g.gain.setValueAtTime(0.0001, now)
+      g.gain.exponentialRampToValueAtTime(0.45, now + 0.01)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32)
+      osc.connect(g)
+      g.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.35)
     }
   } catch {
     // Audio playback can fail silently if user hasn't interacted with the page yet.
@@ -88,7 +138,7 @@ export function playLiveSound(kind: LiveSoundKind, muted = false) {
 }
 
 /**
- * Looping background music player for games (intro/lobby music + waiting-for-answers music).
+ * Looping background music player for games (lobby music + waiting-for-answers music).
  * Handles browser autoplay restrictions gracefully by unlocking on the first user gesture.
  */
 export function createGameMusicPlayer(defaultOpts: { volume?: number } = {}) {
@@ -133,7 +183,7 @@ export function createGameMusicPlayer(defaultOpts: { volume?: number } = {}) {
     window.addEventListener('keydown', onUnlock, { passive: true })
   }
 
-  const ALL_TRACKS: readonly GameMusicTrack[] = ['lobby', 'intro', 'question']
+  const ALL_TRACKS: readonly GameMusicTrack[] = ['lobby', 'question']
 
   function pauseAll(reset = false) {
     for (const key of ALL_TRACKS) {

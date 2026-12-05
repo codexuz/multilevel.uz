@@ -164,6 +164,21 @@ const myTeamRank = computed(() => {
   return idx >= 0 ? idx + 1 : null
 })
 
+// ---- motion: the score counter, the standings shuffle (composables/useStandingsShuffle.ts) ----
+/** My score when the question started: the leaderboard card rolls up from it. */
+const myScoreBefore = ref(0)
+const { stage: boardStage, shown: boardShown } = useStandingsShuffle({
+  rows: () => state.value?.leaderboard ?? [],
+  active: () => state.value?.phase === 'LEADERBOARD',
+  limit: 10,
+  holdMs: 1100,
+  onShuffle: (moved) => {
+    if (moved) playLiveSound('swoosh', muted.value)
+  }
+})
+/** Where I stood before this question (the server says how far I climbed). */
+const myRankBefore = computed(() => (state.value?.me?.rank ?? 0) + Math.max(0, state.value?.me?.rankDelta ?? 0))
+
 const myAccuracy = computed(() => {
   const m = state.value?.me
   if (!m) return 0
@@ -190,9 +205,14 @@ function handleIncomingState(next: PlayerState) {
   }
 
   // Feedback sounds on reveal / relay events / finish
+  if (prev && prev.phase !== 'QUESTION' && next.phase === 'QUESTION') myScoreBefore.value = next.me?.score ?? 0
   if (prev && prev.phase !== 'REVEAL' && next.phase === 'REVEAL') {
-    if (next.myAnswer?.correct === true) playLiveSound('correct', muted.value)
-    else if (next.myAnswer?.correct === false) playLiveSound('wrong', muted.value)
+    if (next.myAnswer?.correct === true) {
+      playLiveSound('correct', muted.value)
+      fireConfetti({ count: 90, origin: { x: 0.5, y: 0.3 }, spread: 100, power: 13 })
+    } else if (next.myAnswer?.correct === false) {
+      playLiveSound('wrong', muted.value)
+    }
   }
   if (next.phase === 'RELAY_RACING' && next.relay?.lastEvent && next.relay.lastEvent.at > lastRelayEventAt) {
     lastRelayEventAt = next.relay.lastEvent.at
@@ -200,6 +220,15 @@ function handleIncomingState(next: PlayerState) {
   }
   if (prev && prev.phase !== 'FINISHED' && next.phase === 'FINISHED') {
     playLiveSound('podium', muted.value)
+    const place = next.config?.mode !== 'CLASSIC' && next.team && next.teams?.length
+      ? next.teams.findIndex(tm => tm.id === next.team!.id) + 1
+      : next.me?.rank ?? 0
+    if (place >= 1 && place <= 3) {
+      fireConfetti({ cannons: true, count: 200 })
+      setTimeout(() => fireConfetti({ count: 100, origin: { x: 0.5, y: 0.35 }, spread: 140 }), 600)
+    } else {
+      fireConfetti({ count: 70, origin: { x: 0.5, y: 0.35 }, spread: 90, power: 12 })
+    }
   }
 }
 
@@ -544,11 +573,16 @@ onBeforeUnmount(() => {
           >🔥{{ state.me?.streak }}</span>
           <UBadge
             v-if="state.config?.mode !== 'RELAY'"
-            :label="`${state.me?.score ?? 0}`"
             color="primary"
             variant="soft"
             class="font-mono font-black"
-          />
+            data-testid="play-score"
+          >
+            <GameCountUp
+              :value="state.me?.score ?? 0"
+              :duration="900"
+            />
+          </UBadge>
           <UButton
             :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
             color="neutral"
@@ -672,36 +706,64 @@ onBeforeUnmount(() => {
       >
         <div
           v-if="state.me"
-          class="rounded-2xl bg-primary text-inverted p-5 text-center flex flex-col gap-1 shadow-md"
+          class="rounded-2xl bg-primary text-inverted p-5 text-center flex flex-col gap-1 shadow-md animate-[game-pop_550ms_ease-out_both]"
+          data-testid="play-place"
         >
           <p class="text-sm font-bold opacity-90">
             {{ t('vocabLive.yourPlace') }}
           </p>
-          <p class="text-4xl font-black">
-            #{{ state.me.rank }}
+          <p class="text-5xl font-black">
+            #<GameCountUp
+              :value="state.me.rank"
+              :from="myRankBefore"
+              :delay="1100"
+              :duration="700"
+            />
           </p>
           <p
             v-if="(state.me.rankDelta ?? 0) > 0"
-            class="text-sm font-extrabold"
+            class="text-sm font-extrabold animate-[game-pop_450ms_ease-out_1800ms_both]"
           >
             {{ t('vocabLive.movedUp', { n: state.me.rankDelta }) }}
           </p>
-          <p class="font-mono font-black">
-            {{ state.me.score }} {{ t('vocabLive.pts') }}
+          <p class="font-mono font-black text-lg">
+            <GameCountUp
+              :value="state.me.score"
+              :from="Math.min(myScoreBefore, state.me.score)"
+              :delay="1100"
+              @start="playCountTicks($event, muted)"
+            /> {{ t('vocabLive.pts') }}
           </p>
         </div>
-        <ol class="flex flex-col gap-1.5">
+        <TransitionGroup
+          tag="ol"
+          name="standings"
+          class="relative flex flex-col gap-1.5"
+        >
           <li
-            v-for="p in state.leaderboard"
-            :key="p.id"
-            class="rounded-xl border px-3 py-2 flex items-center gap-2"
-            :class="p.id === state.me?.id ? 'border-primary bg-primary/5' : 'border-default'"
+            v-for="(r, i) in boardShown"
+            :key="r.row.id"
+            class="rounded-xl border px-3 py-2 flex items-center gap-2 bg-default animate-[game-slide_450ms_cubic-bezier(0.34,1.3,0.5,1)_both]"
+            :class="r.row.id === state.me?.id ? 'border-primary bg-primary/5' : 'border-default'"
+            :style="{ animationDelay: `${i * 70}ms` }"
           >
-            <span class="font-mono font-black text-muted w-7">#{{ p.rank }}</span>
-            <span class="font-bold text-highlighted flex-1 truncate">{{ p.name }}</span>
-            <span class="font-mono font-black text-primary">{{ p.score }}</span>
+            <span class="font-mono font-black text-muted w-7">#{{ boardStage === 'before' ? i + 1 : r.row.rank }}</span>
+            <span class="font-bold text-highlighted flex-1 truncate">{{ r.row.name }}</span>
+            <span
+              v-if="boardStage === 'after' && r.row.rankDelta > 0"
+              class="text-xs font-black text-success flex items-center animate-[game-pop_400ms_ease-out_600ms_both]"
+            ><UIcon
+              name="i-lucide-arrow-up"
+              class="size-3.5"
+            />{{ r.row.rankDelta }}</span>
+            <GameCountUp
+              :value="r.score"
+              :from="r.from"
+              :duration="1000"
+              class="font-mono font-black text-primary"
+            />
           </li>
-        </ol>
+        </TransitionGroup>
       </main>
 
       <!-- PLAYER QUESTION / REVEAL (CLASSIC & TEAM_BATTLE) -->
@@ -739,7 +801,8 @@ onBeforeUnmount(() => {
         <div
           v-if="state.phase === 'REVEAL'"
           class="rounded-2xl p-5 text-center text-white flex flex-col items-center gap-2 shadow-md"
-          :class="state.myAnswer?.correct ? 'bg-emerald-600' : 'bg-rose-600'"
+          :class="state.myAnswer?.correct ? 'bg-emerald-600 animate-[game-pop_550ms_ease-out_both]' : 'bg-rose-600 animate-[game-pop_450ms_ease-out_both,game-shake_400ms_ease-in-out_450ms]'"
+          data-testid="play-reveal"
         >
           <UIcon
             :name="state.myAnswer?.correct ? 'i-lucide-check-circle-2' : 'i-lucide-x-circle'"
@@ -752,7 +815,13 @@ onBeforeUnmount(() => {
             v-if="state.myAnswer?.correct"
             class="text-lg font-mono font-extrabold"
           >
-            +{{ state.myAnswer.points }} pts
+            +<GameCountUp
+              :value="state.myAnswer.points ?? 0"
+              :from="0"
+              :delay="350"
+              :duration="800"
+              @start="playCountTicks($event, muted)"
+            /> {{ t('vocabLive.pts') }}
           </p>
           <p
             v-else-if="state.question.correctText"
@@ -956,11 +1025,11 @@ onBeforeUnmount(() => {
         v-else-if="state.phase === 'FINISHED'"
         class="flex-1 max-w-md w-full mx-auto p-5 flex flex-col items-center justify-center text-center gap-5"
       >
-        <span class="text-6xl">
+        <span class="text-6xl animate-[game-pop_700ms_ease-out_both]">
           {{ (state.config?.mode !== 'CLASSIC' ? myTeamRank : state.me?.rank) === 1 ? '🏆' : '🎉' }}
         </span>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1 animate-[game-rise_500ms_ease-out_250ms_both]">
           <h2 class="text-3xl font-black text-highlighted">
             {{ t('vocabLive.gameFinished') }}
           </h2>
@@ -981,29 +1050,45 @@ onBeforeUnmount(() => {
         <div
           v-if="state.me"
           class="w-full grid grid-cols-3 gap-2.5"
+          data-testid="play-final"
         >
-          <div class="rounded-2xl border border-default bg-elevated/40 p-3">
+          <div class="rounded-2xl border border-default bg-elevated/40 p-3 animate-[game-pop_550ms_ease-out_500ms_both]">
             <p class="text-xs text-muted">
               {{ t('vocabLive.score') }}
             </p>
             <p class="font-mono text-xl font-black text-highlighted">
-              {{ state.me.score }}
+              <GameCountUp
+                :value="state.me.score"
+                :from="0"
+                :delay="700"
+                :duration="1300"
+                @start="playCountTicks($event, muted)"
+              />
             </p>
           </div>
-          <div class="rounded-2xl border border-default bg-elevated/40 p-3">
+          <div class="rounded-2xl border border-default bg-elevated/40 p-3 animate-[game-pop_550ms_ease-out_650ms_both]">
             <p class="text-xs text-muted">
               {{ t('vocabLive.accuracy') }}
             </p>
             <p class="font-mono text-xl font-black text-highlighted">
-              {{ myAccuracy }}%
+              <GameCountUp
+                :value="myAccuracy"
+                :from="0"
+                :delay="850"
+              />%
             </p>
           </div>
-          <div class="rounded-2xl border border-default bg-elevated/40 p-3">
+          <div class="rounded-2xl border border-default bg-elevated/40 p-3 animate-[game-pop_550ms_ease-out_800ms_both]">
             <p class="text-xs text-muted">
               {{ t('vocabLive.bestStreak') }}
             </p>
             <p class="font-mono text-xl font-black text-amber-500">
-              🔥{{ state.me.bestStreak }}
+              🔥<GameCountUp
+                :value="state.me.bestStreak"
+                :from="0"
+                :delay="1000"
+                :duration="600"
+              />
             </p>
           </div>
         </div>
