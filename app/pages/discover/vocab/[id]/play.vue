@@ -75,9 +75,7 @@ const TIME_SEC = 15
 const timeLeftMs = ref(TIME_SEC * 1000)
 let timerId: ReturnType<typeof setInterval> | null = null
 
-// ---- Flashcards State ----
-const fcIndex = ref(0)
-const fcFlipped = ref(false)
+// ---- Flashcards (components/vocab/ReviewDeck.vue): the words marked known and still learning ----
 const fcKnown = ref(0)
 const fcMissed = ref(0)
 
@@ -141,8 +139,6 @@ function resetSession() {
   bestStreak.value = 0
   correctCount.value = 0
   // Flashcards
-  fcIndex.value = 0
-  fcFlipped.value = false
   fcKnown.value = 0
   fcMissed.value = 0
 
@@ -150,7 +146,6 @@ function resetSession() {
 }
 
 const currentQ = computed(() => questions.value[qIndex.value] ?? null)
-const currentFc = computed(() => deck.value?.cards[fcIndex.value] ?? null)
 
 function pickOption(idx: number) {
   if (!currentQ.value || pickedIdx.value !== null) return
@@ -181,28 +176,27 @@ async function nextQuestion() {
   }
 }
 
-async function rateFlashcard(known: boolean) {
-  if (currentFc.value) answers.value.push({ cardId: currentFc.value.id, correct: known })
-  if (known) {
-    fcKnown.value++
-    playLiveSound('correct', muted.value)
+/** A word marked on the review card; marking it again changes the mark. */
+function rateFlashcard(cardId: string, known: boolean) {
+  const before = answers.value.find(x => x.cardId === cardId)
+  if (before) {
+    if (before.correct === known) return
+    if (before.correct) fcKnown.value--
+    else fcMissed.value--
+    before.correct = known
   } else {
-    fcMissed.value++
-    playLiveSound('wrong', muted.value)
+    answers.value.push({ cardId, correct: known })
   }
-  const total = deck.value?.cards.length ?? 0
-  if (fcIndex.value + 1 < total) {
-    fcIndex.value++
-    fcFlipped.value = false
-  } else {
-    await completeRound(fcKnown.value, total)
-  }
+  if (known) fcKnown.value++
+  else fcMissed.value++
 }
 
 async function completeRound(correct: number, total: number) {
   stopTimer()
   finished.value = true
   playLiveSound('podium', muted.value)
+  // Words only looked through (none marked) are not a round played.
+  if (mode.value === 'flashcards' && !answers.value.length) return
   try {
     const res = await $fetch<{ xp: number }>(`/api/discover/vocab/${id.value}/play`, {
       method: 'POST',
@@ -217,8 +211,19 @@ onBeforeUnmount(() => stopTimer())
 </script>
 
 <template>
+  <VocabReviewDeck
+    v-if="deck && mode === 'flashcards' && !finished && deck.cards.length"
+    v-model:muted="muted"
+    :title="deck.title"
+    :cards="deck.cards"
+    :mode-menu="modeMenu"
+    :mode-label="t('discover.flashcards')"
+    close-to="/discover"
+    @rate="rateFlashcard"
+    @done="completeRound(fcKnown, deck.cards.length)"
+  />
   <div
-    v-if="deck"
+    v-else-if="deck"
     class="min-h-dvh flex flex-col text-white relative overflow-hidden"
     :style="{ background: canvas }"
   >
@@ -468,143 +473,5 @@ onBeforeUnmount(() => stopTimer())
         </div>
       </div>
     </main>
-
-    <!-- FLASHCARDS MODE (matches Kahoot gameMode=flashcards) -->
-    <template v-else-if="mode === 'flashcards' && currentFc">
-      <main class="flex-1 flex flex-col items-center justify-center p-4 gap-5 z-10">
-        <!-- Stacked white flip card -->
-        <div class="relative w-full max-w-lg">
-          <div class="absolute -top-2.5 inset-x-6 h-4 rounded-t-2xl bg-white/30 pointer-events-none" />
-          <GameFlipCard
-            :key="currentFc.id"
-            v-slot="{ side }"
-            :flipped="fcFlipped"
-          >
-            <div
-              class="relative rounded-2xl bg-white text-slate-900 shadow-2xl p-6 sm:p-8 min-h-72 flex flex-col items-center justify-between text-center cursor-pointer select-none"
-              role="button"
-              tabindex="0"
-              :aria-pressed="side"
-              :aria-label="t('discover.tapToFlip')"
-              data-testid="solo-flashcard"
-              @click="fcFlipped = !fcFlipped"
-              @keydown.enter.self.prevent="fcFlipped = !fcFlipped"
-              @keydown.space.self.prevent="fcFlipped = !fcFlipped"
-            >
-              <div class="w-full flex items-center justify-between text-xs text-slate-400 font-bold">
-                <span>{{ side ? t('discover.backSide') : t('discover.frontSide') }}</span>
-                <UButton
-                  icon="i-lucide-volume-2"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  @click.stop="speakWord(currentFc.term)"
-                />
-              </div>
-
-              <div class="py-6 flex flex-col items-center gap-2">
-                <template v-if="!side">
-                  <img
-                    v-if="currentFc.imageUrl"
-                    :src="currentFc.imageUrl"
-                    alt=""
-                    class="h-32 sm:h-40 max-w-full rounded-xl object-cover mb-2"
-                  >
-                  <h2 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-                    {{ currentFc.term }}
-                  </h2>
-                  <p
-                    v-if="currentFc.partOfSpeech || currentFc.ipa"
-                    class="text-sm text-slate-500"
-                  >
-                    {{ [currentFc.partOfSpeech, currentFc.ipa].filter(Boolean).join(' · ') }}
-                  </p>
-                </template>
-                <template v-else>
-                  <p class="text-2xl sm:text-3xl font-black text-indigo-600">
-                    {{ meaningOf(currentFc) }}
-                  </p>
-                  <p
-                    v-if="currentFc.definition && currentFc.definition !== meaningOf(currentFc)"
-                    class="text-sm text-slate-600 max-w-md mt-1"
-                  >
-                    {{ currentFc.definition }}
-                  </p>
-                  <p
-                    v-if="currentFc.example"
-                    class="text-xs text-slate-400 italic mt-2 max-w-md"
-                  >
-                    “{{ currentFc.example }}”
-                  </p>
-                </template>
-              </div>
-
-              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400">
-                <UIcon
-                  name="i-lucide-arrow-left-right"
-                  class="size-4"
-                />
-                {{ t('discover.tapToFlip') }}
-              </span>
-            </div>
-          </GameFlipCard>
-        </div>
-
-        <!-- Centered ✗ and ✓ tactile rating buttons -->
-        <div class="flex items-center gap-3">
-          <button
-            type="button"
-            class="h-12 w-18 rounded-xl bg-white text-rose-600 hover:bg-rose-50 shadow-lg grid place-items-center transition active:scale-95 cursor-pointer"
-            :aria-label="t('discover.stillLearning')"
-            @click="rateFlashcard(false)"
-          >
-            <UIcon
-              name="i-lucide-x"
-              class="size-6"
-            />
-          </button>
-          <button
-            type="button"
-            class="h-12 w-18 rounded-xl bg-white text-emerald-600 hover:bg-emerald-50 shadow-lg grid place-items-center transition active:scale-95 cursor-pointer"
-            :aria-label="t('discover.gotIt')"
-            @click="rateFlashcard(true)"
-          >
-            <UIcon
-              name="i-lucide-check"
-              class="size-6"
-            />
-          </button>
-        </div>
-      </main>
-
-      <!-- Bottom Kahoot Flashcards progress strip -->
-      <footer class="bg-white text-slate-800 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 shadow-inner z-10">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-black text-rose-600">
-          <UIcon
-            name="i-lucide-x"
-            class="size-3.5"
-          />
-          {{ fcMissed }}
-        </span>
-        <div class="flex items-center gap-3 flex-1 max-w-sm">
-          <span class="font-mono text-xs font-black text-slate-600 shrink-0">
-            {{ fcIndex }}/{{ deck.cards.length }}
-          </span>
-          <div class="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
-            <div
-              class="h-full rounded-full bg-indigo-600 transition-all duration-300"
-              :style="{ width: `${(fcIndex / Math.max(1, deck.cards.length)) * 100}%` }"
-            />
-          </div>
-        </div>
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-black text-emerald-600">
-          <UIcon
-            name="i-lucide-check"
-            class="size-3.5"
-          />
-          {{ fcKnown }}
-        </span>
-      </footer>
-    </template>
   </div>
 </template>
