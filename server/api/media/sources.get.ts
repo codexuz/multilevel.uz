@@ -1,5 +1,5 @@
-// Which picture sources this site has: Unsplash (with its key) and the AI (with its key).
+// Which picture sources this site has: Unsplash (with its key). AI-drawn pictures are off.
 export default defineEventHandler(async (event) => {
   await requireTeacher(event)
-  return { unsplash: unsplashEnabled(), ai: !!process.env.OPENAI_API_KEY }
+  return { unsplash: unsplashEnabled() }
 })
