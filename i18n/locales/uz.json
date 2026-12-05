@@ -3662,6 +3662,38 @@
       "PENDING": "Taklif qilingan",
       "PUBLISHED": "Orolda",
       "REJECTED": "Tanlanmadi"
+    },
+    "lesson": {
+      "title": "Ingliz tili grammatikasi darslari",
+      "subtitle": "A1 dan C2 gacha qisqa darslar. Qoidani o‘qing, misollarni ko‘rib chiqing, so‘ng o‘yinlar bilan mashq qiling.",
+      "search": "Darslarni qidirish…",
+      "all": "Hammasi",
+      "count": "{n} ta dars | {n} ta dars",
+      "noMatch": "“{q}” bo‘yicha dars topilmadi",
+      "clear": "Qidiruvni tozalash",
+      "levels": {
+        "A1": "Boshlang‘ich",
+        "A2": "Elementar",
+        "B1": "O‘rta",
+        "B2": "O‘rtadan yuqori",
+        "C1": "Yuqori",
+        "C2": "Mukammal"
+      },
+      "onThisPage": "Ushbu sahifada",
+      "rule": "Qoida",
+      "mistakes": "Ko‘p uchraydigan xatolar",
+      "practice": "Mashq",
+      "practiceIntro": "O‘zingizni sinab ko‘ring. O‘yinni tanlang yoki barcha o‘yinlardan aralash savollar oling.",
+      "noGames": "Bu dars uchun hali o‘yinlar yo‘q.",
+      "noRule": "Bu darsda hali yozilgan qoida yo‘q. To‘g‘ridan-to‘g‘ri mashqqa o‘ting.",
+      "more": "Yana {level} darslari",
+      "yourProgress": "Natijangiz",
+      "mastered": "O‘zlashtirildi",
+      "inProgress": "Jarayonda",
+      "notStarted": "Boshlanmagan",
+      "startPractice": "Mashqni boshlash",
+      "worksheet": "Chop etiladigan ish varaqasi",
+      "lessons": "Darslar"
     }
   },
   "discover": {

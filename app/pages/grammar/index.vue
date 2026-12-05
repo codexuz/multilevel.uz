@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { GrammarLevel } from '#shared/utils/grammar'
 
+/**
+ * Grammar Island as a lesson index: every featured topic, grouped by CEFR level, as one scrolling list
+ * of lesson cards. A level chip narrows it to one level; search narrows it by title and summary.
+ */
 const { t } = useI18n()
 const { me, loggedIn } = useMe()
 const route = useRoute()
@@ -8,7 +12,7 @@ const router = useRouter()
 
 useSeoMeta({
   title: () => t('grammar.islandTitle'),
-  description: () => t('grammar.islandSubtitle')
+  description: () => t('grammar.lesson.subtitle')
 })
 
 interface IslandTopic {
@@ -18,12 +22,13 @@ interface IslandTopic {
   title: string
   summary: string | null
   position: number
+  theme: string | null
+  coverUrl: string | null
   author: string | null
   games: number
   stars: number | null
   started: boolean
 }
-
 interface IslandLevel {
   level: GrammarLevel
   topics: IslandTopic[]
@@ -38,255 +43,224 @@ const isTeacherOrAdmin = computed(() => {
   return area === 'teacher' || area === 'admin'
 })
 
-// Default to query ?level=B1, or the first level that has published topics, or A1.
-const firstNonEmpty = computed<GrammarLevel>(() => {
+const activeLevel = computed<GrammarLevel | null>(() => {
   const q = String(route.query.level ?? '').toUpperCase() as GrammarLevel
-  if (GRAMMAR_LEVELS.includes(q)) return q
-  const hit = data.value.levels.find(l => l.topics.length > 0)
-  return hit?.level ?? 'A1'
+  return GRAMMAR_LEVELS.includes(q) ? q : null
 })
-
-const activeLevel = ref<GrammarLevel>(firstNonEmpty.value)
-watch(firstNonEmpty, (v) => {
-  if (!route.query.level) activeLevel.value = v
-})
-
-function pickLevel(level: GrammarLevel) {
-  activeLevel.value = level
-  router.replace({ query: { ...route.query, level } })
+function pickLevel(level: GrammarLevel | null) {
+  const { level: _drop, ...rest } = route.query
+  router.replace({ query: level ? { ...rest, level } : rest })
 }
 
-const currentIsland = computed(() => data.value.levels.find(l => l.level === activeLevel.value) ?? { level: activeLevel.value, topics: [] })
-const islandMeta = computed(() => GRAMMAR_ISLAND_META[activeLevel.value])
+const search = ref('')
+const needle = computed(() => search.value.trim().toLowerCase())
 
-const totalStars = computed(() => {
+const sections = computed(() => data.value.levels
+  .filter(l => !activeLevel.value || l.level === activeLevel.value)
+  .map(l => ({
+    level: l.level,
+    topics: needle.value
+      ? l.topics.filter(tp => `${tp.title} ${tp.summary ?? ''}`.toLowerCase().includes(needle.value))
+      : l.topics
+  }))
+  .filter(l => l.topics.length || (!needle.value && activeLevel.value)))
+
+const total = computed(() => data.value.levels.reduce((n, l) => n + l.topics.length, 0))
+const stars = computed(() => {
   let earned = 0
-  let possible = 0
-  for (const lvl of data.value.levels) {
-    for (const tp of lvl.topics) {
-      possible += 3
-      earned += tp.stars ?? 0
-    }
-  }
-  return { earned, possible }
+  for (const l of data.value.levels) for (const tp of l.topics) earned += tp.stars ?? 0
+  return { earned, possible: total.value * 3 }
 })
 
-function levelStars(lvl: IslandLevel) {
-  return lvl.topics.reduce((sum, tp) => sum + (tp.stars ?? 0), 0)
+function progressOf(tp: IslandTopic) {
+  if ((tp.stars ?? 0) === 3) return { label: t('grammar.lesson.mastered'), class: 'text-success' }
+  if (tp.started) return { label: t('grammar.lesson.inProgress'), class: 'text-primary' }
+  return null
 }
-
-/** Gentle winding offset along the island path on larger screens. */
-function pathOffsetClass(idx: number): string {
-  const mod = idx % 4
-  if (mod === 1) return 'sm:translate-x-10'
-  if (mod === 3) return 'sm:-translate-x-10'
-  return ''
-}
+const swatch = (tp: IslandTopic) => getKahootTheme(normalizeKahootTheme(tp.theme)).swatchStyle
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
-    <!-- Hero header -->
-    <section
-      class="rounded-3xl border border-default bg-gradient-to-br p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
-      :class="islandMeta.gradient"
+  <AppPage
+    :title="t('grammar.islandTitle')"
+    icon="i-lucide-compass"
+  >
+    <template
+      v-if="isTeacherOrAdmin"
+      #actions
     >
-      <div class="flex flex-col gap-2 max-w-xl">
-        <div class="flex items-center gap-2">
-          <span class="text-3xl">{{ islandMeta.emoji }}</span>
-          <UBadge
-            :label="t('grammar.badge')"
-            color="primary"
-            variant="soft"
-          />
-        </div>
-        <h1 class="text-3xl sm:text-4xl font-black text-highlighted tracking-tight">
-          {{ t('grammar.islandTitle') }}
-        </h1>
-        <p class="text-sm sm:text-base text-toned">
-          {{ t('grammar.islandSubtitle') }}
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-3 shrink-0">
-        <div
-          v-if="loggedIn && totalStars.possible > 0"
-          class="rounded-2xl border border-default bg-default/90 px-4 py-2.5 flex items-center gap-2.5 shadow-xs"
-        >
-          <UIcon
-            name="i-lucide-star"
-            class="size-6 text-amber-400 fill-amber-400"
-          />
-          <div>
-            <p class="font-mono text-lg font-black text-highlighted leading-none">
-              {{ totalStars.earned }} / {{ totalStars.possible }}
-            </p>
-            <p class="text-[11px] text-muted">
-              {{ t('grammar.starsEarned') }}
-            </p>
-          </div>
-        </div>
-
-        <UButton
-          v-if="isTeacherOrAdmin"
-          :label="t('grammar.manageTopics')"
-          icon="i-lucide-pen-tool"
-          color="primary"
-          to="/teacher/library?kind=GRAMMAR"
-        />
-        <UButton
-          v-else-if="!loggedIn"
-          :label="t('grammar.signInForPdf')"
-          icon="i-lucide-file-down"
-          color="primary"
-          variant="soft"
-          :to="`/login?next=${encodeURIComponent(route.fullPath)}`"
-        />
-      </div>
-    </section>
-
-    <!-- CEFR Level Island Picker (A1–C2) -->
-    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
-      <button
-        v-for="lvl in data.levels"
-        :key="lvl.level"
-        type="button"
-        class="rounded-2xl border-2 p-2.5 sm:p-3.5 transition cursor-pointer flex flex-col items-center gap-1 text-center"
-        :class="activeLevel === lvl.level
-          ? 'border-primary bg-primary/10 shadow-sm'
-          : 'border-default bg-default hover:border-accented'"
-        :data-testid="`grammar-level-${lvl.level}`"
-        @click="pickLevel(lvl.level)"
-      >
-        <span class="text-xl sm:text-2xl">{{ GRAMMAR_ISLAND_META[lvl.level].emoji }}</span>
-        <span class="font-black text-base sm:text-lg text-highlighted">{{ lvl.level }}</span>
-        <span class="text-[11px] text-muted hidden sm:inline">
-          {{ t('grammar.topicCount', { n: lvl.topics.length }, lvl.topics.length) }}
-        </span>
-        <span
-          v-if="loggedIn && lvl.topics.length"
-          class="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-500"
-        >
-          <UIcon
-            name="i-lucide-star"
-            class="size-3 fill-amber-400"
-          />
-          {{ levelStars(lvl) }}
-        </span>
-      </button>
-    </div>
-
-    <!-- Winding Island Topic Path -->
-    <section
-      v-if="currentIsland.topics.length"
-      class="relative py-4 flex flex-col items-center gap-5"
-    >
-      <!-- Subtle center island path line -->
-      <div
-        class="hidden sm:block absolute top-8 bottom-8 left-1/2 -translate-x-1/2 w-1 border-l-2 border-dashed border-default pointer-events-none"
+      <UButton
+        :label="t('grammar.manageTopics')"
+        icon="i-lucide-pen-tool"
+        color="neutral"
+        variant="outline"
+        to="/teacher/library?kind=GRAMMAR"
       />
+    </template>
 
-      <NuxtLink
-        v-for="(tp, idx) in currentIsland.topics"
-        :key="tp.id"
-        :to="`/grammar/${tp.slug}`"
-        class="relative z-10 w-full max-w-xl rounded-2xl border-2 bg-default p-4 sm:p-5 transition hover:shadow-md hover:-translate-y-0.5 flex items-center gap-4 group"
-        :class="[
-          pathOffsetClass(idx),
-          (tp.stars ?? 0) === 3
-            ? 'border-amber-400/70'
-            : tp.started
-              ? 'border-primary/60'
-              : 'border-default hover:border-primary/50'
-        ]"
-        data-testid="grammar-topic-node"
-      >
-        <!-- Stepping-stone stop circle -->
+    <div class="flex flex-col gap-6 max-w-4xl">
+      <header class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div class="flex flex-col gap-1.5 max-w-2xl">
+          <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-highlighted text-balance">
+            {{ t('grammar.lesson.title') }}
+          </h1>
+          <p class="text-sm sm:text-base text-muted text-pretty">
+            {{ t('grammar.lesson.subtitle') }}
+          </p>
+        </div>
         <div
-          class="size-13 sm:size-14 rounded-2xl grid place-items-center font-mono text-xl font-black shrink-0 shadow-xs transition group-hover:scale-105"
-          :class="(tp.stars ?? 0) === 3
-            ? 'bg-amber-400 text-amber-950'
-            : tp.started
-              ? 'bg-primary text-white'
-              : 'bg-elevated text-highlighted'"
+          v-if="loggedIn && stars.possible"
+          class="flex items-center gap-2 shrink-0 text-sm"
         >
           <UIcon
-            v-if="(tp.stars ?? 0) === 3"
-            name="i-lucide-crown"
-            class="size-7"
+            name="i-lucide-star"
+            class="size-5 text-amber-400"
           />
-          <span v-else>{{ idx + 1 }}</span>
+          <span class="font-black tabular-nums text-highlighted">{{ stars.earned }}<span class="text-muted font-semibold"> / {{ stars.possible }}</span></span>
+          <span class="text-muted">{{ t('grammar.starsEarned') }}</span>
         </div>
+      </header>
 
-        <div class="min-w-0 flex-1 flex flex-col gap-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-extrabold text-base sm:text-lg text-highlighted group-hover:text-primary transition truncate">
-              {{ tp.title }}
-            </h2>
-            <UBadge
-              v-if="tp.started && (tp.stars ?? 0) < 2"
-              :label="t('grammar.practiceAgain')"
-              color="warning"
-              variant="soft"
-              size="xs"
-            />
-          </div>
-          <p
-            v-if="tp.summary"
-            class="text-xs sm:text-sm text-muted line-clamp-2"
+      <div class="sticky -top-4 sm:-top-6 z-10 py-3 bg-default/95 backdrop-blur border-b border-default flex flex-col md:flex-row md:items-center gap-3">
+        <div
+          class="flex gap-1.5 overflow-x-auto [scrollbar-width:none]"
+          role="tablist"
+          :aria-label="t('grammar.level')"
+        >
+          <button
+            v-for="lv in [null, ...GRAMMAR_LEVELS]"
+            :key="lv ?? 'all'"
+            type="button"
+            role="tab"
+            :aria-selected="activeLevel === lv"
+            class="shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold ring-1 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            :class="activeLevel === lv ? 'bg-primary text-inverted ring-primary' : 'bg-default text-toned ring-default hover:ring-accented hover:text-highlighted'"
+            :data-testid="`grammar-level-${lv ?? 'all'}`"
+            @click="pickLevel(lv)"
           >
-            {{ tp.summary }}
-          </p>
-          <div class="flex flex-wrap items-center gap-3 text-xs text-dimmed pt-0.5">
-            <span class="inline-flex items-center gap-1">
-              <UIcon
-                name="i-lucide-gamepad-2"
-                class="size-3.5"
-              />
-              {{ t('grammar.gameCount', { n: tp.games }, tp.games) }}
-            </span>
+            {{ lv ?? t('grammar.lesson.all') }}
+          </button>
+        </div>
+        <UInput
+          v-model="search"
+          icon="i-lucide-search"
+          :placeholder="t('grammar.lesson.search')"
+          class="md:ms-auto md:w-64"
+          :aria-label="t('grammar.lesson.search')"
+          data-testid="grammar-search"
+        />
+      </div>
+
+      <section
+        v-for="sec in sections"
+        :key="sec.level"
+        class="flex flex-col gap-3"
+        :aria-labelledby="`lvl-${sec.level}`"
+      >
+        <div class="flex items-baseline gap-2.5">
+          <h2
+            :id="`lvl-${sec.level}`"
+            class="text-lg font-extrabold text-highlighted"
+          >
             <span
-              v-if="tp.author"
-              class="inline-flex items-center gap-1"
-            >
-              <UIcon
-                name="i-lucide-user"
-                class="size-3.5"
-              />
-              {{ tp.author }}
-            </span>
-          </div>
+              class="inline-block me-1.5 rounded-md px-1.5 py-0.5 text-sm font-black text-white align-[2px]"
+              :style="{ backgroundColor: GRAMMAR_ISLAND_META[sec.level].color }"
+            >{{ sec.level }}</span>{{ t(`grammar.lesson.levels.${sec.level}`) }}
+          </h2>
+          <span class="text-sm text-muted">{{ t('grammar.lesson.count', { n: sec.topics.length }, sec.topics.length) }}</span>
         </div>
 
-        <!-- 3-star progress indicator -->
-        <div class="flex flex-col items-end gap-1.5 shrink-0">
-          <div
-            v-if="tp.stars !== null"
-            class="flex items-center gap-0.5"
+        <ol
+          v-if="sec.topics.length"
+          class="flex flex-col divide-y divide-default rounded-[var(--card-radius)] ring-1 ring-default bg-default overflow-hidden"
+        >
+          <li
+            v-for="(tp, idx) in sec.topics"
+            :key="tp.id"
           >
-            <UIcon
-              v-for="s in 3"
-              :key="s"
-              name="i-lucide-star"
-              class="size-4 sm:size-5"
-              :class="s <= tp.stars ? 'text-amber-400 fill-amber-400' : 'text-muted/30'"
-            />
-          </div>
-          <UIcon
-            name="i-lucide-chevron-right"
-            class="size-5 text-muted group-hover:text-primary transition"
-          />
-        </div>
-      </NuxtLink>
-    </section>
+            <NuxtLink
+              :to="`/grammar/${tp.slug}`"
+              class="group flex items-center gap-4 p-3 sm:p-4 hover:bg-elevated/50 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+              data-testid="grammar-topic-node"
+            >
+              <div
+                class="relative size-16 sm:w-24 sm:h-16 shrink-0 rounded-lg overflow-hidden grid place-items-center"
+                :style="tp.coverUrl ? undefined : { background: swatch(tp) }"
+              >
+                <img
+                  v-if="tp.coverUrl"
+                  :src="tp.coverUrl"
+                  alt=""
+                  loading="lazy"
+                  class="size-full object-cover"
+                >
+                <span
+                  v-else
+                  class="font-black text-xl text-white/95 tabular-nums drop-shadow-sm"
+                >{{ idx + 1 }}</span>
+              </div>
+              <div class="min-w-0 flex-1 flex flex-col gap-0.5">
+                <h3 class="font-extrabold text-highlighted group-hover:text-primary transition-colors leading-snug">
+                  {{ tp.title }}
+                </h3>
+                <p
+                  v-if="tp.summary"
+                  class="text-sm text-muted line-clamp-1 sm:line-clamp-2"
+                >
+                  {{ tp.summary }}
+                </p>
+                <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-dimmed pt-0.5">
+                  <span>{{ t('grammar.gameCount', { n: tp.games }, tp.games) }}</span>
+                  <template v-if="tp.author">
+                    <span aria-hidden="true">·</span>
+                    <span>{{ t('grammar.byAuthor', { name: tp.author }) }}</span>
+                  </template>
+                  <template v-if="progressOf(tp)">
+                    <span aria-hidden="true">·</span>
+                    <span
+                      class="font-bold"
+                      :class="progressOf(tp)!.class"
+                    >{{ progressOf(tp)!.label }}</span>
+                  </template>
+                </p>
+              </div>
+              <div
+                v-if="tp.stars !== null"
+                class="hidden sm:flex items-center gap-0.5 shrink-0"
+                :aria-label="`${tp.stars} / 3`"
+              >
+                <UIcon
+                  v-for="s in 3"
+                  :key="s"
+                  name="i-lucide-star"
+                  class="size-4"
+                  :class="s <= tp.stars ? 'text-amber-400' : 'text-muted/30'"
+                />
+              </div>
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="size-5 shrink-0 text-dimmed group-hover:text-primary group-hover:translate-x-0.5 transition"
+              />
+            </NuxtLink>
+          </li>
+        </ol>
 
-    <!-- Empty Island State -->
-    <UEmpty
-      v-else-if="status !== 'pending'"
-      icon="i-lucide-compass"
-      :title="t('grammar.emptyIslandTitle', { level: activeLevel })"
-      :description="t('grammar.emptyIslandDesc')"
-      :actions="isTeacherOrAdmin ? [{ label: t('grammar.createFirstTopic'), icon: 'i-lucide-sparkles', to: '/teacher/library?new=GRAMMAR' }] : []"
-    />
-  </div>
+        <UEmpty
+          v-else
+          icon="i-lucide-compass"
+          variant="naked"
+          :title="t('grammar.emptyIslandTitle', { level: sec.level })"
+          :description="t('grammar.emptyIslandDesc')"
+          :actions="isTeacherOrAdmin ? [{ label: t('grammar.createFirstTopic'), icon: 'i-lucide-sparkles', to: '/teacher/library?new=GRAMMAR' }] : []"
+        />
+      </section>
+
+      <UEmpty
+        v-if="!sections.length && status !== 'pending'"
+        icon="i-lucide-search-x"
+        :title="needle ? t('grammar.lesson.noMatch', { q: search.trim() }) : t('grammar.emptyIslandDesc')"
+        :actions="needle ? [{ label: t('grammar.lesson.clear'), icon: 'i-lucide-x', color: 'neutral', variant: 'outline', onClick: () => { search = '' } }] : []"
+      />
+    </div>
+  </AppPage>
 </template>

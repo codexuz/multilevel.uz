@@ -3662,6 +3662,38 @@
       "PENDING": "Suggested",
       "PUBLISHED": "On the island",
       "REJECTED": "Not featured"
+    },
+    "lesson": {
+      "title": "English grammar lessons",
+      "subtitle": "Short lessons from A1 to C2. Read the rule, study the examples, then practise with games.",
+      "search": "Search lessons…",
+      "all": "All",
+      "count": "{n} lesson | {n} lessons",
+      "noMatch": "No lessons match “{q}”",
+      "clear": "Clear search",
+      "levels": {
+        "A1": "Beginner",
+        "A2": "Elementary",
+        "B1": "Intermediate",
+        "B2": "Upper-intermediate",
+        "C1": "Advanced",
+        "C2": "Proficient"
+      },
+      "onThisPage": "On this page",
+      "rule": "The rule",
+      "mistakes": "Common mistakes",
+      "practice": "Practice",
+      "practiceIntro": "Check yourself. Pick a game, or mix questions from all of them.",
+      "noGames": "There are no games for this lesson yet.",
+      "noRule": "This lesson has no written rule yet. Go straight to practice.",
+      "more": "More {level} lessons",
+      "yourProgress": "Your progress",
+      "mastered": "Mastered",
+      "inProgress": "In progress",
+      "notStarted": "Not started",
+      "startPractice": "Start practice",
+      "worksheet": "Printable worksheet",
+      "lessons": "Lessons"
     }
   },
   "discover": {

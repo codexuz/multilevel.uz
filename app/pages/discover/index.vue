@@ -147,212 +147,217 @@ function resetFilters() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex flex-col gap-6">
-    <!-- Top Kahoot Utility Bar: Search + Join PIN + Create -->
-    <div class="flex flex-wrap items-center gap-3">
-      <UInput
-        v-model="search"
-        icon="i-lucide-search"
-        size="lg"
-        :placeholder="t('discover.searchPlaceholder')"
-        class="flex-1 min-w-60"
-        data-testid="discover-search"
-      />
-      <UButton
-        :label="t('discover.joinLivePin')"
-        icon="i-lucide-gamepad-2"
-        color="neutral"
-        variant="outline"
-        size="lg"
-        to="/play"
-      />
-      <UDropdownMenu
-        v-if="isTeacherOrAdmin"
-        :items="createMenu"
-      >
-        <UButton
-          :label="t('discover.create')"
-          icon="i-lucide-plus"
-          trailing-icon="i-lucide-chevron-down"
-          color="primary"
+  <AppPage
+    :title="t('discover.nav')"
+    icon="i-lucide-sparkles"
+  >
+    <div class="flex flex-col gap-6">
+      <!-- Top Kahoot Utility Bar: Search + Join PIN + Create -->
+      <div class="flex flex-wrap items-center gap-3">
+        <UInput
+          v-model="search"
+          icon="i-lucide-search"
           size="lg"
-          data-testid="discover-create-btn"
+          :placeholder="t('discover.searchPlaceholder')"
+          class="flex-1 min-w-60"
+          data-testid="discover-search"
         />
-      </UDropdownMenu>
-    </div>
-
-    <!-- Explore Category Color-Blocked Strip (inspired by Kahoot Discover) -->
-    <section class="flex flex-col gap-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <h1 class="text-xl sm:text-2xl font-black text-highlighted tracking-tight">
-          {{ t('discover.exploreHeading') }}
-        </h1>
         <UButton
-          v-if="kind !== 'all' || level !== 'ALL' || category !== 'all' || search"
-          :label="t('discover.resetFilters')"
+          :label="t('discover.joinLivePin')"
+          icon="i-lucide-gamepad-2"
           color="neutral"
-          variant="ghost"
-          size="xs"
-          @click="resetFilters"
+          variant="outline"
+          size="lg"
+          to="/play"
         />
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <component
-          :is="tile.to ? 'NuxtLink' : 'button'"
-          v-for="tile in exploreTiles"
-          :key="tile.key"
-          :to="tile.to"
-          :type="tile.to ? undefined : 'button'"
-          class="rounded-2xl p-4 text-start text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer flex flex-col justify-between min-h-24 relative overflow-hidden"
-          :style="{ background: tile.bg }"
-          @click="tile.action && tile.action()"
+        <UDropdownMenu
+          v-if="isTeacherOrAdmin"
+          :items="createMenu"
         >
-          <UIcon
-            :name="tile.icon"
-            class="size-7 opacity-90"
+          <UButton
+            :label="t('discover.create')"
+            icon="i-lucide-plus"
+            trailing-icon="i-lucide-chevron-down"
+            color="primary"
+            size="lg"
+            data-testid="discover-create-btn"
           />
-          <div class="mt-3">
-            <p class="font-black text-base leading-tight">
-              {{ tile.label }}
-            </p>
-            <p class="text-[11px] opacity-85 line-clamp-1 mt-0.5">
-              {{ tile.sub }}
-            </p>
-          </div>
-        </component>
+        </UDropdownMenu>
       </div>
-    </section>
 
-    <!-- Filter Bar: Type Tabs + CEFR Level + Category Chips -->
-    <div class="flex flex-wrap items-center gap-2.5 pt-1">
-      <UTabs
-        v-model="kind"
-        :items="kindTabs"
-        :content="false"
-        size="sm"
-      />
-      <USelect
-        v-model="level"
-        :items="levelItems"
-        size="sm"
-        class="w-36"
-      />
-      <div class="flex flex-wrap items-center gap-1.5">
-        <UButton
-          :label="t('discover.allCategories')"
-          size="xs"
-          :color="category === 'all' ? 'primary' : 'neutral'"
-          :variant="category === 'all' ? 'solid' : 'soft'"
-          @click="category = 'all'"
+      <!-- Explore Category Color-Blocked Strip (inspired by Kahoot Discover) -->
+      <section class="flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h1 class="text-xl sm:text-2xl font-black text-highlighted tracking-tight">
+            {{ t('discover.exploreHeading') }}
+          </h1>
+          <UButton
+            v-if="kind !== 'all' || level !== 'ALL' || category !== 'all' || search"
+            :label="t('discover.resetFilters')"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="resetFilters"
+          />
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <component
+            :is="tile.to ? 'NuxtLink' : 'button'"
+            v-for="tile in exploreTiles"
+            :key="tile.key"
+            :to="tile.to"
+            :type="tile.to ? undefined : 'button'"
+            class="rounded-2xl p-4 text-start text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer flex flex-col justify-between min-h-24 relative overflow-hidden"
+            :style="{ background: tile.bg }"
+            @click="tile.action && tile.action()"
+          >
+            <UIcon
+              :name="tile.icon"
+              class="size-7 opacity-90"
+            />
+            <div class="mt-3">
+              <p class="font-black text-base leading-tight">
+                {{ tile.label }}
+              </p>
+              <p class="text-[11px] opacity-85 line-clamp-1 mt-0.5">
+                {{ tile.sub }}
+              </p>
+            </div>
+          </component>
+        </div>
+      </section>
+
+      <!-- Filter Bar: Type Tabs + CEFR Level + Category Chips -->
+      <div class="flex flex-wrap items-center gap-2.5 pt-1">
+        <UTabs
+          v-model="kind"
+          :items="kindTabs"
+          :content="false"
+          size="sm"
         />
-        <UButton
-          v-for="cat in data.categories.slice(0, 8)"
-          :key="cat"
-          :label="cat"
-          size="xs"
-          :color="category === cat ? 'primary' : 'neutral'"
-          :variant="category === cat ? 'solid' : 'soft'"
-          @click="category = cat"
+        <USelect
+          v-model="level"
+          :items="levelItems"
+          size="sm"
+          class="w-36"
         />
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UButton
+            :label="t('discover.allCategories')"
+            size="xs"
+            :color="category === 'all' ? 'primary' : 'neutral'"
+            :variant="category === 'all' ? 'solid' : 'soft'"
+            @click="category = 'all'"
+          />
+          <UButton
+            v-for="cat in data.categories.slice(0, 8)"
+            :key="cat"
+            :label="cat"
+            size="xs"
+            :color="category === cat ? 'primary' : 'neutral'"
+            :variant="category === cat ? 'solid' : 'soft'"
+            @click="category = cat"
+          />
+        </div>
       </div>
-    </div>
 
-    <!-- Public Content Grid -->
-    <section
-      v-if="data.items.length"
-      class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
-    >
-      <button
-        v-for="(item, idx) in data.items"
-        :key="`${item.kind}-${item.id}`"
-        type="button"
-        class="rounded-2xl border border-default bg-default hover:border-primary/60 hover:shadow-md transition overflow-hidden text-start cursor-pointer flex flex-col group"
-        data-testid="discover-card"
-        @click="openItem(idx)"
+      <!-- Public Content Grid -->
+      <section
+        v-if="data.items.length"
+        class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
       >
-        <!-- Cover header -->
-        <div
-          class="aspect-[16/10] w-full relative p-3 flex flex-col justify-between text-white"
-          :style="item.coverUrl ? undefined : { background: getKahootTheme(item.theme).canvasStyle }"
+        <button
+          v-for="(item, idx) in data.items"
+          :key="`${item.kind}-${item.id}`"
+          type="button"
+          class="rounded-2xl border border-default bg-default hover:border-primary/60 hover:shadow-md transition overflow-hidden text-start cursor-pointer flex flex-col group"
+          data-testid="discover-card"
+          @click="openItem(idx)"
         >
-          <img
-            v-if="item.coverUrl"
-            :src="item.coverUrl"
-            :alt="item.title"
-            class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
+          <!-- Cover header -->
+          <div
+            class="aspect-[16/10] w-full relative p-3 flex flex-col justify-between text-white"
+            :style="item.coverUrl ? undefined : { background: getKahootTheme(item.theme).canvasStyle }"
           >
-          <div class="relative z-10 flex items-center justify-between gap-2">
-            <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
-              {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
-            </span>
-            <span
-              v-if="item.level"
-              class="px-2 py-0.5 rounded-md bg-white/20 backdrop-blur-xs text-[11px] font-black"
+            <img
+              v-if="item.coverUrl"
+              :src="item.coverUrl"
+              :alt="item.title"
+              class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
             >
-              {{ item.level }}
-            </span>
+            <div class="relative z-10 flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
+                {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
+              </span>
+              <span
+                v-if="item.level"
+                class="px-2 py-0.5 rounded-md bg-white/20 backdrop-blur-xs text-[11px] font-black"
+              >
+                {{ item.level }}
+              </span>
+            </div>
+
+            <div class="relative z-10 flex items-end justify-between gap-2">
+              <span
+                v-if="item.category"
+                class="text-[11px] font-semibold opacity-90 truncate"
+              >
+                {{ item.category }}
+              </span>
+              <span class="ms-auto px-2 py-0.5 rounded-md bg-black/55 text-[11px] font-extrabold shrink-0">
+                {{ item.kind === 'vocab'
+                  ? t('vocab.cardCount', { n: item.itemCount }, item.itemCount)
+                  : t('grammar.gameCount', { n: item.itemCount }, item.itemCount) }}
+              </span>
+            </div>
           </div>
 
-          <div class="relative z-10 flex items-end justify-between gap-2">
-            <span
-              v-if="item.category"
-              class="text-[11px] font-semibold opacity-90 truncate"
+          <!-- Card info -->
+          <div class="p-3.5 flex-1 flex flex-col gap-1.5">
+            <h2 class="font-extrabold text-sm sm:text-base text-highlighted line-clamp-2 group-hover:text-primary transition">
+              {{ item.title }}
+            </h2>
+            <p
+              v-if="item.description"
+              class="text-xs text-muted line-clamp-2"
             >
-              {{ item.category }}
-            </span>
-            <span class="ms-auto px-2 py-0.5 rounded-md bg-black/55 text-[11px] font-extrabold shrink-0">
-              {{ item.kind === 'vocab'
-                ? t('vocab.cardCount', { n: item.itemCount }, item.itemCount)
-                : t('grammar.gameCount', { n: item.itemCount }, item.itemCount) }}
-            </span>
+              {{ item.description }}
+            </p>
+            <div class="mt-auto pt-2 flex items-center justify-between text-[11px] font-semibold text-dimmed">
+              <span class="truncate">{{ item.author || 'Mockmee' }}</span>
+              <span class="inline-flex items-center gap-1 shrink-0">
+                <UIcon
+                  name="i-lucide-play"
+                  class="size-3"
+                />
+                {{ item.plays }}
+              </span>
+            </div>
           </div>
-        </div>
+        </button>
+      </section>
 
-        <!-- Card info -->
-        <div class="p-3.5 flex-1 flex flex-col gap-1.5">
-          <h2 class="font-extrabold text-sm sm:text-base text-highlighted line-clamp-2 group-hover:text-primary transition">
-            {{ item.title }}
-          </h2>
-          <p
-            v-if="item.description"
-            class="text-xs text-muted line-clamp-2"
-          >
-            {{ item.description }}
-          </p>
-          <div class="mt-auto pt-2 flex items-center justify-between text-[11px] font-semibold text-dimmed">
-            <span class="truncate">{{ item.author || 'Mockmee' }}</span>
-            <span class="inline-flex items-center gap-1 shrink-0">
-              <UIcon
-                name="i-lucide-play"
-                class="size-3"
-              />
-              {{ item.plays }}
-            </span>
-          </div>
-        </div>
-      </button>
-    </section>
+      <!-- Empty state -->
+      <UEmpty
+        v-else-if="status !== 'pending'"
+        icon="i-lucide-compass"
+        :title="t('discover.emptyTitle')"
+        :description="t('discover.emptyDesc')"
+        :actions="isTeacherOrAdmin
+          ? [{ label: t('discover.createVocab'), icon: 'i-lucide-plus', to: '/teacher/library?new=DECK' }, { label: t('discover.createGrammar'), icon: 'i-lucide-puzzle', color: 'neutral', variant: 'outline', to: '/teacher/library?new=GRAMMAR' }]
+          : [{ label: t('discover.resetFilters'), onClick: resetFilters }]"
+      />
 
-    <!-- Empty state -->
-    <UEmpty
-      v-else-if="status !== 'pending'"
-      icon="i-lucide-compass"
-      :title="t('discover.emptyTitle')"
-      :description="t('discover.emptyDesc')"
-      :actions="isTeacherOrAdmin
-        ? [{ label: t('discover.createVocab'), icon: 'i-lucide-plus', to: '/teacher/library?new=DECK' }, { label: t('discover.createGrammar'), icon: 'i-lucide-puzzle', color: 'neutral', variant: 'outline', to: '/teacher/library?new=GRAMMAR' }]
-        : [{ label: t('discover.resetFilters'), onClick: resetFilters }]"
-    />
-
-    <!-- Kahoot Detail Drawer -->
-    <DiscoverDetailDrawer
-      v-model:open="drawerOpen"
-      :item="selectedItem"
-      :has-prev="selectedIdx > 0"
-      :has-next="selectedIdx >= 0 && selectedIdx < data.items.length - 1"
-      @prev="selectedIdx--"
-      @next="selectedIdx++"
-    />
-  </div>
+      <!-- Kahoot Detail Drawer -->
+      <DiscoverDetailDrawer
+        v-model:open="drawerOpen"
+        :item="selectedItem"
+        :has-prev="selectedIdx > 0"
+        :has-next="selectedIdx >= 0 && selectedIdx < data.items.length - 1"
+        @prev="selectedIdx--"
+        @next="selectedIdx++"
+      />
+    </div>
+  </AppPage>
 </template>

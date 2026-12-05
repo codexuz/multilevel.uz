@@ -86,6 +86,8 @@ export async function grammarIslands(viewer: Viewer) {
     title: grammarTopics.title,
     summary: grammarTopics.summary,
     position: grammarTopics.position,
+    theme: grammarTopics.theme,
+    coverUrl: grammarTopics.coverUrl,
     author: users.name,
     games: sql<number>`(select count(*)::int from ${grammarGames} where "grammar_games"."topic_id" = "grammar_topics"."id")`
   }).from(grammarTopics)
