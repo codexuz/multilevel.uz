@@ -257,6 +257,38 @@ export async function grammarWorksheet(slug: string, viewer: Viewer) {
   }
 }
 
+/**
+ * One picture of a topic's questions or answers, fetched for the worksheet PDF, which the browser cannot
+ * always read itself (storage and Unsplash are other origins). Only pictures this topic uses are served.
+ */
+export async function grammarWorksheetImage(slug: string, viewer: Viewer, url: string) {
+  if (!viewer) throw createError({ statusCode: 401, message: 'Sign in to download the worksheet' })
+  const t = await topicBy({ slug })
+  if (!t || !(await visible(viewer, t))) throw createError({ statusCode: 404, message: 'Topic not found' })
+  const used = new Set<string>()
+  for (const g of await gamesOf(t.id)) {
+    for (const q of g.questions) {
+      if (q.imageRef) used.add(q.imageRef)
+      for (const o of (q.config as { options?: Array<{ imageRef?: string | null }> })?.options ?? []) if (o.imageRef) used.add(o.imageRef)
+    }
+  }
+  // Teachers type these addresses, so only public names over https are fetched: no IP addresses, local
+  // hosts or redirects.
+  let host = ''
+  try {
+    const u = new URL(url)
+    host = u.protocol === 'https:' ? u.hostname.toLowerCase() : ''
+  } catch {}
+  const local = !host || /^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('[') || host === 'localhost' || /\.(local|internal|localhost)$/.test(host) || !host.includes('.')
+  if (!used.has(url) || local) throw createError({ statusCode: 404, message: 'Picture not found' })
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' }).catch(() => null)
+  const type = res?.headers.get('content-type') ?? ''
+  if (!res?.ok || !type.startsWith('image/')) throw createError({ statusCode: 502, message: 'Could not load the picture' })
+  const body = Buffer.from(await res.arrayBuffer())
+  if (body.length > 8 * 1024 * 1024) throw createError({ statusCode: 413, message: 'The picture is too large' })
+  return { type, body }
+}
+
 // ---------- teachers ----------
 
 /** The topic, if this teacher may edit it (its author, or an admin). */

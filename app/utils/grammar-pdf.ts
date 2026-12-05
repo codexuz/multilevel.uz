@@ -45,6 +45,69 @@ async function loadFonts() {
   return cachedFonts
 }
 
+// ---------- pictures ----------
+
+interface Pic { data: string, w: number, h: number, alias: string }
+
+/** Bitmaps decode most formats; an <img> also takes SVG. */
+async function decodePicture(blob: Blob): Promise<{ width: number, height: number, close?: () => void } & CanvasImageSource | null> {
+  try {
+    return await createImageBitmap(blob)
+  } catch {
+    const url = URL.createObjectURL(blob)
+    try {
+      const img = new Image()
+      img.src = url
+      await img.decode()
+      if (!img.naturalWidth) {
+        img.width = 600
+        img.height = 400
+      } else {
+        img.width = img.naturalWidth
+        img.height = img.naturalHeight
+      }
+      return img
+    } catch {
+      return null
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    }
+  }
+}
+
+/**
+ * A question's or answer's picture as a JPEG for the PDF (transparent parts on white, at most 1000px).
+ * Our own paths load directly; storage and Unsplash pictures come through the topic's worksheet-image
+ * route, which the browser may read. A picture that does not load is left out.
+ */
+async function loadPicture(ref: string, slug: string, alias: string): Promise<Pic | null> {
+  try {
+    const src = ref.startsWith('/') || ref.startsWith('data:image/')
+      ? ref
+      : `/api/grammar/${encodeURIComponent(slug)}/worksheet-image?url=${encodeURIComponent(ref)}`
+    const res = await fetch(src)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    const bmp = await decodePicture(blob)
+    if (!bmp) return null
+    // Vector pictures are drawn at full size; photos are only ever scaled down.
+    const vector = blob.type.includes('svg')
+    const scale = vector ? 1000 / Math.max(bmp.width, bmp.height) : Math.min(1, 1000 / Math.max(bmp.width, bmp.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bmp.width * scale))
+    canvas.height = Math.max(1, Math.round(bmp.height * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    bmp.close?.()
+    return { data: canvas.toDataURL('image/jpeg', 0.86), w: canvas.width, h: canvas.height, alias }
+  } catch {
+    return null
+  }
+}
+
 // ---------- colour ----------
 
 type RGB = [number, number, number]
@@ -301,6 +364,20 @@ export async function downloadGrammarWorksheetPdf(data: GrammarWorksheetData) {
   doc.setLineCap('round')
   doc.setLineJoin('round')
 
+  // Every picture the practice uses, loaded before layout so blocks can be measured.
+  const refs = new Set<string>()
+  for (const g of data.games) {
+    for (const q of g.questions) {
+      if (q.imageRef) refs.add(q.imageRef)
+      for (const o of q.config?.options ?? []) if (o.imageRef) refs.add(o.imageRef)
+    }
+  }
+  const pics = new Map<string, Pic>()
+  await Promise.all([...refs].map(async (ref, i) => {
+    const pic = await loadPicture(ref, data.slug, `pic-${i}`)
+    if (pic) pics.set(ref, pic)
+  }))
+
   const level = (LEVELS as readonly string[]).includes(data.level) ? data.level as GrammarLevel : 'B1'
   const accent = hexRgb(GRAMMAR_ISLAND_META[level].color)
   const accentInk = mix(accent, [0, 0, 0], 0.38)
@@ -343,6 +420,23 @@ export async function downloadGrammarWorksheetPdf(data: GrammarWorksheetData) {
       doc.setLineWidth(o.lw ?? 0.6)
     }
     doc.roundedRect(x, top, w, h, r, r, o.fill && o.stroke ? 'FD' : o.fill ? 'F' : 'S')
+  }
+  /** A picture fitted inside maxW x maxH: on its own with a hairline frame, or centred in a cell; returns its height. */
+  const picture = (p: Pic, x: number, top: number, maxW: number, maxH: number, center = false) => {
+    const s = Math.min(maxW / p.w, maxH / p.h)
+    const pw = p.w * s
+    const ph = p.h * s
+    const px = center ? x + (maxW - pw) / 2 : x
+    const py = center ? top + (maxH - ph) / 2 : top
+    if (!dry) {
+      doc.addImage(p.data, 'JPEG', px, py, pw, ph, p.alias, 'FAST')
+      if (!center) {
+        doc.setDrawColor(...HAIR)
+        doc.setLineWidth(0.6)
+        doc.rect(px, py, pw, ph)
+      }
+    }
+    return center ? maxH : ph
   }
   const ring = (cx: number, cy: number, r: number, color: RGB, w = 0.8, fill?: RGB) => {
     if (dry) return
@@ -703,14 +797,50 @@ export async function downloadGrammarWorksheetPdf(data: GrammarWorksheetData) {
     const prompt = (fallback: string, size = 10.5) => {
       const p = stripTags(q.prompt || '') || fallback
       if (p) flow(plain(p), { x, size, after: 4 })
+      const pic = q.imageRef ? pics.get(q.imageRef) : undefined
+      if (pic) {
+        const maxW = Math.min(w, 250)
+        const h = Math.min(150, pic.h * (maxW / pic.w))
+        ensure(h + 10)
+        y += 2 + picture(pic, x, y + 2, maxW, 150) + 8
+      }
     }
 
     if (q.type === 'SINGLE_CHOICE' || q.type === 'MCQ' || q.type === 'TRUE_FALSE') {
       prompt('')
       if (q.context) flow(plain(stripTags(q.context)), { x, size: 10, color: MUTED, after: 4 })
-      const opts = q.type === 'TRUE_FALSE'
+      const opts: Array<{ key: string, text: string, pic?: Pic }> = q.type === 'TRUE_FALSE'
         ? [{ key: 'A', text: 'True' }, { key: 'B', text: 'False' }, ...(cfg.allowNotGiven ? [{ key: 'C', text: 'Not given' }] : [])]
-        : (cfg.options ?? []).map(o => ({ key: String(o.key).toUpperCase(), text: o.text ?? '' }))
+        : (cfg.options ?? []).map(o => ({ key: String(o.key).toUpperCase(), text: o.text ?? '', pic: o.imageRef ? pics.get(o.imageRef) : undefined }))
+      if (opts.some(o => o.pic)) {
+        // Picture answers: a grid of framed cells, the letter and any words under each picture.
+        const cols = opts.length <= 4 ? Math.max(2, opts.length) : opts.length % 3 === 0 ? 3 : 4
+        const gap = 10
+        const cw = (w - gap * (cols - 1)) / cols
+        const imgH = Math.min(96, cw * 0.72)
+        for (let i = 0; i < opts.length; i += cols) {
+          const row = opts.slice(i, i + cols)
+          font('normal', 9.5)
+          const lines = Math.max(1, ...row.map(o => Math.min(2, (doc.splitTextToSize(o.text, cw - 30) as string[]).length)))
+          const cellH = imgH + 12 + lines * 12 + 8
+          ensure(cellH + gap)
+          row.forEach((o, c) => {
+            const cx = x + c * (cw + gap)
+            box(cx, y, cw, cellH, 6, { stroke: HAIR, lw: 0.8 })
+            if (o.pic) picture(o.pic, cx + 6, y + 6, cw - 12, imgH, true)
+            else box(cx + 6, y + 6, cw - 12, imgH, 4, { fill: [248, 250, 252] })
+            const ty = y + imgH + 12
+            ring(cx + 14, ty + 7, 7, RULE_LINE)
+            font('bold', 8, MUTED)
+            text(o.key, cx + 14, ty + 9.8, { align: 'center' })
+            font('normal', 9.5, BODY)
+            ;(doc.splitTextToSize(o.text, cw - 30) as string[]).slice(0, 2).forEach((ln, k) => text(ln, cx + 26, ty + 10.5 + k * 12))
+          })
+          y += cellH + gap
+        }
+        y += 12
+        return
+      }
       font('normal', 10)
       const widest = Math.max(...opts.map(o => width(o.text)), 0) + 30
       const cols = [4, 3, 2].find(c => opts.length % c === 0 && widest <= w / c - 6) ?? [2, 1].find(c => widest <= w / c - 6) ?? 1
