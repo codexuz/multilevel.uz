@@ -27,7 +27,7 @@
     "@nuxtjs/robots": "^6.1.2",
     "@nuxtjs/sitemap": "^8.2.2",
     "@speechify/api": "^5.0.0",
-    "@tiptap/extension-table": "^3.32.0",
+    "@tiptap/extension-table": "3.32.0",
     "@tiptap/extension-text-align": "^3.32.0",
     "@tiptap/vue-3": "^3.32.0",
     "assemblyai": "^4.41.7",
