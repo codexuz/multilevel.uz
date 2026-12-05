@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
-import { classGroups, classMembers, vocabCards, vocabDeckGroups, vocabDecks, vocabLiveGames } from '../database/schema'
+import { classGroups, classMembers, vocabCards, vocabDecks, vocabLiveGames } from '../database/schema'
 import {
   LIVE_CONFIG_IN_GAME,
   TEAM_PALETTE,
@@ -1355,8 +1355,13 @@ export async function practiceDeckFromGame(host: { id: string, role: string }, g
   const wanted = [...new Set([...(body.groupIds ?? []), ...(g.groupId ? [g.groupId] : [])])].filter(id => /^[0-9a-f-]{36}$/i.test(id))
   let groups: string[] = []
   if (wanted.length) {
-    groups = (await db.select({ id: classGroups.id }).from(classGroups).where(and(inArray(classGroups.id, wanted), eq(classGroups.teacherId, host.id)))).map(r => r.id)
-    if (groups.length) await db.insert(vocabDeckGroups).values(groups.map(groupId => ({ deckId: created!.id, groupId }))).onConflictDoNothing()
+    const mine = await db.select().from(classGroups).where(and(inArray(classGroups.id, wanted), eq(classGroups.teacherId, host.id), eq(classGroups.archived, false)))
+    groups = mine.map(r => r.id)
+    // The review deck is set to the class as homework, due in a week.
+    const due = new Date(Date.now() + 7 * 86_400_000)
+    for (const group of mine) {
+      await createGroupWork(host, group, [{ kind: 'DECK', deckId: created!.id, grammarTopicId: null, testId: null, skill: null, partNumber: null, taskId: null, exerciseId: null, title: `${deck.title} · review ${day}`.slice(0, 120), slug: null }], due, null)
+    }
   }
   return { deckId: created!.id, cards: cards.length, groups: groups.length }
 }

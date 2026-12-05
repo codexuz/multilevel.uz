@@ -13,6 +13,7 @@ export const GAME_MUSIC_URLS: Record<GameMusicTrack, string> = {
 }
 
 export interface KahootTileStyle {
+  /** The tile's shape as a character (components/game/TileShape.vue draws it on screen). */
   shape: string
   bg: string
   hover: string

@@ -1,11 +1,12 @@
 import type { LmsQuestionType } from './lms'
 
 /**
- * Grammar Island: grammar topics by level (an island each, A1…C1), each with its rule and games,
- * written by teachers and published by admins. A game is a set of course-quiz questions of one
- * kind (shared/utils/lms.ts), marked the same way.
+ * Grammar topics (shared/utils/authoring.ts): each with its rule and games, written by teachers, private
+ * or public, set to groups as homework; the Grammar Island shows those an admin features, by level (an
+ * island each). A game is a set of course-quiz questions of one kind (shared/utils/lms.ts), marked the
+ * same way.
  */
-export const GRAMMAR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1'] as const
+export const GRAMMAR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 export type GrammarLevel = (typeof GRAMMAR_LEVELS)[number]
 
 export const GRAMMAR_STATUSES = ['DRAFT', 'PENDING', 'PUBLISHED', 'REJECTED'] as const
@@ -33,7 +34,8 @@ export const GRAMMAR_ISLAND_META: Record<GrammarLevel, { emoji: string, color: s
   A2: { emoji: '🌴', color: '#0ea5e9', gradient: 'from-sky-500/15 to-cyan-500/5' },
   B1: { emoji: '⛰️', color: '#6366f1', gradient: 'from-indigo-500/15 to-violet-500/5' },
   B2: { emoji: '🌋', color: '#f59e0b', gradient: 'from-amber-500/15 to-orange-500/5' },
-  C1: { emoji: '🏔️', color: '#ec4899', gradient: 'from-pink-500/15 to-rose-500/5' }
+  C1: { emoji: '🏔️', color: '#ec4899', gradient: 'from-pink-500/15 to-rose-500/5' },
+  C2: { emoji: '🗻', color: '#64748b', gradient: 'from-slate-500/15 to-zinc-500/5' }
 }
 
 /** An icon for a game from the type of its questions. */

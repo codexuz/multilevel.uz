@@ -4,25 +4,26 @@ import { uploadFile } from '~/services/http'
 
 /**
  * One piece of question content a teacher writes: text, with an optional picture and/or sound
- * (a choice, a side of a matching pair, a card to sort).
+ * (a choice, a side of a matching pair, a card to sort). The picture comes from the media picker
+ * (Unsplash photos, an upload or the AI); the sound is uploaded.
  */
 const model = defineModel<LmsMedia>({ required: true })
 defineProps<{ placeholder?: string, noAudio?: boolean }>()
 const { t } = useI18n()
 const toast = useToast()
-const busy = ref<'image' | 'audio' | null>(null)
-const imageInput = ref<HTMLInputElement>()
+const busy = ref<'audio' | null>(null)
+const pickerOpen = ref(false)
 const audioInput = ref<HTMLInputElement>()
 
-async function upload(kind: 'image' | 'audio', e: Event) {
+async function uploadAudio(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  busy.value = kind
+  busy.value = 'audio'
   try {
-    const up = await uploadFile(file, { purpose: kind === 'image' ? 'course-image' : 'course-audio' })
-    model.value = { ...model.value, [kind === 'image' ? 'imageRef' : 'audioRef']: up.url }
+    const up = await uploadFile(file, { purpose: 'course-audio' })
+    model.value = { ...model.value, audioRef: up.url }
   } catch (err) {
     toast.add({ title: t('courses.notUploaded'), description: errorMessage(err), color: 'error' })
   } finally {
@@ -47,9 +48,8 @@ const clear = (kind: 'imageRef' | 'audioRef') => { model.value = { ...model.valu
           size="sm"
           :color="model.imageRef ? 'primary' : 'neutral'"
           :variant="model.imageRef ? 'soft' : 'ghost'"
-          :loading="busy === 'image'"
           :aria-label="t('qe.addPicture')"
-          @click="imageInput?.click()"
+          @click="pickerOpen = true"
         />
       </UTooltip>
       <UTooltip
@@ -67,19 +67,19 @@ const clear = (kind: 'imageRef' | 'audioRef') => { model.value = { ...model.valu
         />
       </UTooltip>
       <input
-        ref="imageInput"
-        type="file"
-        accept="image/*"
-        class="hidden"
-        @change="upload('image', $event)"
-      >
-      <input
         ref="audioInput"
         type="file"
         accept="audio/*"
         class="hidden"
-        @change="upload('audio', $event)"
+        @change="uploadAudio"
       >
+      <AuthoringMediaPicker
+        v-model:open="pickerOpen"
+        :title="t('qe.addPicture')"
+        :suggest="model.text"
+        shape="square"
+        @pick="model = { ...model, imageRef: $event }"
+      />
     </div>
     <div
       v-if="model.imageRef || model.audioRef"

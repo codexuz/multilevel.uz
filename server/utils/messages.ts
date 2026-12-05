@@ -203,8 +203,8 @@ export const MSG = {
   },
   /** Several pieces of work: up to three named, then how many more. */
   workList: (l: Locale, pieces: { kind?: string, skill: string | null, partNumber: number | null, test: { title: string } | null, title?: string | null }[]) => {
-    const named = pieces.slice(0, 3).map(p => (p.kind === 'TASK' || p.kind === 'EXERCISE' || !p.skill
-      ? `${({ TASK: { en: 'Task', uz: 'Topshiriq', ru: 'Задание' }, EXERCISE: { en: 'Quiz', uz: 'Test-mashq', ru: 'Тест' } } as Record<string, Record<Locale, string>>)[p.kind ?? 'TASK']?.[l] ?? ''}: ${escapeHtml(p.title ?? '')}`
+    const named = pieces.slice(0, 3).map(p => ((p.kind && p.kind !== 'TEST') || !p.skill
+      ? `${({ TASK: { en: 'Task', uz: 'Topshiriq', ru: 'Задание' }, EXERCISE: { en: 'Quiz', uz: 'Test-mashq', ru: 'Тест' }, DECK: { en: 'Vocabulary', uz: 'Lug‘at', ru: 'Словарь' }, GRAMMAR: { en: 'Grammar', uz: 'Grammatika', ru: 'Грамматика' } } as Record<string, Record<Locale, string>>)[p.kind ?? 'TASK']?.[l] ?? ''}: ${escapeHtml(p.title ?? '')}`
       : MSG.workWhat(l, p.skill, p.partNumber, p.test?.title ?? '')))
     const more = pieces.length - named.length
     return named.join('; ') + (more > 0 ? ({ en: ` and ${more} more`, uz: ` va yana ${more} ta`, ru: ` и ещё ${more}` })[l] : '')

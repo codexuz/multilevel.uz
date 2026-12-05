@@ -51,6 +51,9 @@ export default defineNuxtConfig({
     tilmochApiKey: process.env.TILMOCH_API_KEY,
     tilmochApiUrl: process.env.TILMOCH_API_URL || 'https://websocket.tahrirchi.uz/translate-v2',
     tilmochModel: process.env.TILMOCH_MODEL || 'sayqalchi',
+    // Unsplash (photos for deck and grammar covers, backgrounds, cards and answers). Without it the
+    // media picker offers uploads and AI pictures only.
+    unsplashAccessKey: process.env.UNSPLASH_ACCESS_KEY,
     // Speechify TTS API (vocabulary pronunciation, cached in S3)
     speechifyApiKey: process.env.SPEECHIFY_API_KEY,
     speechifyModel: process.env.SPEECHIFY_MODEL || 'simba-3.5',

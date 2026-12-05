@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
-import { assignments, classGroups, classMembers, liveLessons, users, vocabDeckGroups } from '../database/schema'
+import { assignments, classGroups, classMembers, liveLessons, users } from '../database/schema'
 
 /**
  * A student's groups (classes): the list with what is waiting in each, and one group's page with
@@ -27,9 +27,9 @@ export async function studentGroups(userId: string) {
     .where(and(eq(classMembers.userId, userId), eq(classGroups.archived, false))).orderBy(asc(classMembers.joinedAt))
   if (!rows.length) return []
   const ids = rows.map(r => r.g.id)
-  const [members, decks, next, work] = await Promise.all([
+  const [members, content, next, work] = await Promise.all([
     db.select({ id: classMembers.groupId, n: count() }).from(classMembers).where(inArray(classMembers.groupId, ids)).groupBy(classMembers.groupId),
-    db.select({ id: vocabDeckGroups.groupId, n: count() }).from(vocabDeckGroups).where(inArray(vocabDeckGroups.groupId, ids)).groupBy(vocabDeckGroups.groupId),
+    groupContentIds(ids),
     db.select().from(liveLessons).where(and(inArray(liveLessons.groupId, ids), eq(liveLessons.status, 'SCHEDULED'),
       sql`${liveLessons.startsAt} + make_interval(mins => ${liveLessons.durationMinutes}) > now()`)).orderBy(asc(liveLessons.startsAt)),
     Promise.all(ids.map(id => myWork(id, userId, 50)))
@@ -41,7 +41,7 @@ export async function studentGroups(userId: string) {
       id: r.g.id, name: r.g.name, exam: r.g.exam, level: r.g.level, description: r.g.description, joinedAt: r.joinedAt,
       teacher: { name: r.teacher || (r.teacherHandle ? `@${r.teacherHandle}` : 'Teacher'), avatarUrl: r.teacherAvatar },
       members: members.find(m => m.id === r.g.id)?.n ?? 0,
-      decks: decks.find(d => d.id === r.g.id)?.n ?? 0,
+      decks: new Set(content.filter(c => c.groupId === r.g.id && c.deckId).map(c => c.deckId)).size,
       todo: mine.filter(w => !w.mine).length,
       done: mine.filter(w => w.mine).length,
       overdue: mine.filter(w => !w.mine && w.dueAt && w.dueAt.getTime() < Date.now()).length,
@@ -71,7 +71,7 @@ export async function studentGroup(userId: string, groupId: string) {
     myWork(groupId, userId),
     studentLiveLessons(userId),
     studentDecks(userId),
-    db.select({ id: vocabDeckGroups.deckId }).from(vocabDeckGroups).where(eq(vocabDeckGroups.groupId, groupId)),
+    groupContentIds([groupId]).then(rows => rows.filter(r => r.deckId).map(r => ({ id: r.deckId! }))),
     classXpTable(groupId)
   ])
   const deckIds = new Set(deckLinks.map(d => d.id))

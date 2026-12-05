@@ -106,13 +106,13 @@ function statusColor(s: GrammarStatus) {
         icon="i-lucide-external-link"
         color="neutral"
         variant="ghost"
-        to="/grammar"
+        to="/discover?kind=grammar"
       />
       <UButton
         :label="t('grammar.newTopic')"
         icon="i-lucide-plus"
         color="primary"
-        to="/teacher/grammar"
+        to="/teacher/library?kind=GRAMMAR"
       />
     </template>
 

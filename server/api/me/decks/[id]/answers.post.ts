@@ -1,7 +1,7 @@
 // A round's answers: { answers: [{ cardId, correct }], durationSeconds? }; moves each card on its schedule, logs the attempt, and gives XP.
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
-  const deck = await requireStudentDeck(user.id, String(getRouterParam(event, 'id')))
+  const deck = await requireStudentDeck(user, String(getRouterParam(event, 'id')))
   const body = await readBody<{ answers?: { cardId?: unknown, correct?: unknown }[], durationSeconds?: unknown }>(event)
   const answers = body?.answers
   if (!Array.isArray(answers)) throw createError({ statusCode: 400, message: 'answers: a list' })

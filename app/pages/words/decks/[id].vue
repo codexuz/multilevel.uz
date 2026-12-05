@@ -11,6 +11,7 @@ interface DeckWordItem {
   example: string | null
   translationUz: string | null
   translationRu: string | null
+  imageUrl?: string | null
   box: number
   status: 'new' | 'learning' | 'known'
   due: boolean
@@ -464,6 +465,13 @@ onBeforeUnmount(() => {
                   </UPageList>
                 </template>
 
+                <img
+                  v-if="card.imageUrl"
+                  :src="card.imageUrl"
+                  alt=""
+                  loading="lazy"
+                  class="h-28 w-full rounded-lg object-cover"
+                >
                 <template v-if="!hideMeanings || revealed.has(card.id)">
                   <UBadge
                     v-if="translationOf(card)"
