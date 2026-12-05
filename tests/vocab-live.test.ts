@@ -106,6 +106,14 @@ describe('shared/utils/vocab-live (Kahoot & Quizlet Live engine)', () => {
     assert.equal(kept.autoAdvance, true)
   })
 
+  it('keeps only known grammar exercise types, once each, in the editor order', () => {
+    assert.deepEqual(normalizeLiveConfig({}, 20).grammarTypes, [])
+    const c = normalizeLiveConfig({ grammarTypes: ['MATCHING', 'NOPE', 'SINGLE_CHOICE', 'MATCHING', 'SPEAKING'] as never }, 20)
+    assert.deepEqual(c.grammarTypes, ['SINGLE_CHOICE', 'MATCHING'])
+    // A change that leaves the types out keeps the game's current ones.
+    assert.deepEqual(normalizeLiveConfig({ autoAdvance: true }, 20, c).grammarTypes, ['SINGLE_CHOICE', 'MATCHING'])
+  })
+
   it('scores by the chosen rule: double for the last quarter, flat for accuracy', () => {
     assert.equal(isDoubleQuestion('STANDARD', 11, 12), false)
     assert.equal(isDoubleQuestion('DOUBLE_FINAL', 8, 12), false)

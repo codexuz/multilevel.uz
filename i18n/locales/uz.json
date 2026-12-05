@@ -3568,9 +3568,13 @@
     "partlyRight": "Qisman to‘g‘ri",
     "sendAnswer": "Javobni yuborish",
     "minQuestionsAlert": "Jonli o‘yin uchun bu mavzuga savolli o‘yin qo‘shing.",
-    "grammarCountHelp": "Bu mavzuda {n} ta savol bor, tartib bilan o‘ynaladi.",
+    "grammarCountHelp": "Tanlangan turlardan {n} ta savol, mavzu tartibida o‘ynaladi.",
     "grammarTimeHelp": "Uzunroq mashqlarga (moslashtirish, saralash, bo‘shliqlar) ikki baravargacha vaqt beriladi.",
-    "avatarCredit": "Animatsion emoji: Google Noto Emoji (CC BY 4.0)"
+    "avatarCredit": "Animatsion emoji: Google Noto Emoji (CC BY 4.0)",
+    "exerciseTypes": "Mashq turlari",
+    "typesAll": "Hammasini tanlash",
+    "typesNone": "Tozalash",
+    "pickTypesAlert": "O‘ynash uchun kamida bitta mashq turini tanlang."
   },
   "grammar": {
     "nav": "Tanlangan grammatika",

@@ -325,12 +325,25 @@ const isTeamMode = (room: LiveRoom) => room.config.mode !== 'CLASSIC'
 const isGrammar = (room: LiveRoom) => room.source === 'GRAMMAR'
 /** How many questions this game asks. */
 const questionTotal = (room: LiveRoom) => (isGrammar(room) ? room.grammarQuestions.length : room.questions.length)
-/** How many questions the source has (what the question count is capped by). */
-const sourceSize = (room: LiveRoom) => (isGrammar(room) ? room.grammarPool.length : room.cards.length)
-/** A config for this room: a grammar game has no Relay (its questions are not one-tap cards). */
-function roomConfig(room: Pick<LiveRoom, 'source'>, raw: Partial<VocabLiveConfig>, size: number, base?: VocabLiveConfig) {
+/**
+ * A grammar game's questions: those of the exercise types the host chose, in the topic's order (all of
+ * them when none is chosen, or when none of the chosen types is in the topic).
+ */
+function grammarSelection(pool: GrammarLiveSource[], types: readonly string[] | undefined) {
+  if (!types?.length) return pool
+  const picked = pool.filter(q => types.includes(q.type))
+  return picked.length ? picked : pool
+}
+/**
+ * A config for this room, its question count capped by the questions there are (for a grammar game,
+ * those of the chosen types). A grammar game has no Relay (its questions are not one-tap cards).
+ */
+function roomConfig(room: Pick<LiveRoom, 'source' | 'cards' | 'grammarPool'>, raw: Partial<VocabLiveConfig>, base?: VocabLiveConfig) {
+  const types = normalizeLiveConfig(raw, 0, base).grammarTypes
+  const size = room.source === 'GRAMMAR' ? grammarSelection(room.grammarPool, types).length : room.cards.length
   const c = normalizeLiveConfig(raw, size, base)
-  return room.source === 'GRAMMAR' && c.mode === 'RELAY' ? { ...c, mode: 'CLASSIC' as const } : c
+  if (room.source !== 'GRAMMAR') return { ...c, grammarTypes: [] }
+  return c.mode === 'RELAY' ? { ...c, mode: 'CLASSIC' as const } : c
 }
 const teamOf = (room: LiveRoom, teamId: string | null) => (teamId ? room.teams.find(t => t.id === teamId) ?? null : null)
 const membersOf = (room: LiveRoom, teamId: string) => [...room.players.values()].filter(p => p.teamId === teamId)
@@ -976,10 +989,10 @@ export async function createVocabLiveGame(host: { id: string, role: string }, bo
     deckId = deck.id
   }
 
-  // A grammar game asks every question unless told otherwise.
-  const size = source === 'GRAMMAR' ? grammarPool.length : cards.length
-  const raw = source === 'GRAMMAR' && body.questionCount == null ? { ...body, questionCount: size } : body
-  const config = roomConfig({ source }, raw, size)
+  // A grammar game asks every question of the chosen types unless told otherwise.
+  const chosen = source === 'GRAMMAR' ? grammarSelection(grammarPool, normalizeLiveConfig(body, 0).grammarTypes).length : 0
+  const raw = source === 'GRAMMAR' && body.questionCount == null ? { ...body, questionCount: chosen } : body
+  const config = roomConfig({ source, cards, grammarPool }, raw)
   let groupName: string | null = null
   if (config.groupId) {
     const [g] = await db.select({ id: classGroups.id, name: classGroups.name, teacherId: classGroups.teacherId }).from(classGroups).where(eq(classGroups.id, config.groupId)).limit(1)
@@ -1190,7 +1203,7 @@ async function startGame(room: LiveRoom) {
   if (isGrammar(room)) {
     // The topic's questions in its own order (the rule builds up game by game).
     room.questions = []
-    room.grammarQuestions = room.grammarPool.slice(0, room.config.questionCount)
+    room.grammarQuestions = grammarSelection(room.grammarPool, room.config.grammarTypes).slice(0, room.config.questionCount)
       .map((q, idx) => ({ index: idx, source: q, seconds: grammarLiveSeconds(q.type, room.config.timePerQuestion) }))
   } else {
     const picked = shuffleList(room.cards).slice(0, room.config.questionCount)
@@ -1214,7 +1227,7 @@ function updateConfig(room: LiveRoom, raw: Partial<VocabLiveConfig>) {
   const inLobby = room.phase === 'LOBBY'
   const allowed = inLobby ? raw : Object.fromEntries(Object.entries(raw ?? {}).filter(([k]) => (LIVE_CONFIG_IN_GAME as string[]).includes(k)))
   const before = room.config
-  const next = roomConfig(room, { ...before, ...allowed, groupId: before.groupId }, sourceSize(room), before)
+  const next = roomConfig(room, { ...before, ...allowed, groupId: before.groupId }, before)
   room.config = next
   if (inLobby) {
     if (next.mode !== before.mode || next.teamSetup !== before.teamSetup || next.teamSize !== before.teamSize || next.teamCount !== before.teamCount) syncTeams(room)
