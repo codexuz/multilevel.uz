@@ -235,11 +235,8 @@ const { stage: standingsStage, shown: standingsShown } = useStandingsShuffle({
   rows: () => standingRows.value,
   active: () => state.value?.phase === 'LEADERBOARD',
   snapshotWhen: () => state.value?.phase === 'QUESTION',
-  limit: 5,
-  onShuffle: (moved) => {
-    if (moved) playLiveSound('swoosh', muted.value)
-    playCountTicks(SHUFFLE_COUNT_MS, muted.value)
-  }
+  limit: 5
+  // The standings between questions are silent: sound is for waiting, the questions and the podium.
 })
 
 // ---- the podium: third, second, then first rise on a drum beat; first brings the confetti ----
@@ -285,7 +282,6 @@ function handleIncomingState(next: HostState) {
   loadError.value = null
   if (!prev) return
   if (next.phase === 'LOBBY' && next.playerCount > prev.playerCount) playLiveSound('join', muted.value)
-  if (prev.phase !== 'REVEAL' && next.phase === 'REVEAL') playLiveSound('reveal', muted.value)
   if (next.phase === 'QUESTION' && next.question?.promptKind === 'AUDIO_TO_WORD') {
     const key = `${next.gameId}:${next.question.index}`
     if (key !== lastSpokenKey && !muted.value) {
@@ -462,7 +458,9 @@ const music = createGameMusicPlayer({ volume: 0.4 })
 const desiredMusic = computed<{ track: GameMusicTrack | null, volume: number }>(() => {
   const s = state.value
   if (!s || s.paused) return { track: null, volume: 0.4 }
-  if (s.phase === 'LOBBY' || s.phase === 'LEADERBOARD') return { track: 'lobby', volume: 0.36 }
+  // Music while waiting, through the questions and (by its own sounds) at the podium; the answer
+  // and the standings between questions are quiet.
+  if (s.phase === 'LOBBY') return { track: 'lobby', volume: 0.36 }
   if (s.phase === 'COUNTDOWN') return { track: 'question', volume: 0.38 }
   if (s.phase === 'QUESTION') {
     const isAudioPrompt = s.question?.promptKind === 'AUDIO_TO_WORD'

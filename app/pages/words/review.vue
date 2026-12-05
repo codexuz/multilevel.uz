@@ -219,78 +219,84 @@ function again(practiseAhead: boolean) {
           {{ t('words.aheadNote') }}
         </p>
 
-        <UCard
-          :ui="{ body: 'p-6 sm:p-8 flex flex-col gap-5 min-h-72' }"
-          data-testid="flashcard"
+        <GameFlipCard
+          :key="card.id"
+          v-slot="{ side }"
+          :flipped="flipped"
         >
-          <div class="flex items-start gap-2">
-            <div class="min-w-0 flex-1">
-              <p
-                class="text-3xl font-bold text-highlighted break-words"
-                data-testid="flashcard-word"
-              >
-                {{ head }}
+          <UCard
+            :ui="{ body: 'p-6 sm:p-8 flex flex-col gap-5 min-h-72' }"
+            data-testid="flashcard"
+          >
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <p
+                  class="text-3xl font-bold text-highlighted break-words"
+                  data-testid="flashcard-word"
+                >
+                  {{ head }}
+                </p>
+                <p
+                  v-if="side && (card.partOfSpeech || card.cefr)"
+                  class="flex items-center gap-2 mt-1"
+                >
+                  <span
+                    v-if="card.partOfSpeech"
+                    class="text-sm italic text-muted"
+                  >{{ card.partOfSpeech }}</span>
+                  <UBadge
+                    v-if="card.cefr"
+                    :label="card.cefr"
+                    color="neutral"
+                    variant="subtle"
+                    size="sm"
+                  />
+                </p>
+              </div>
+              <UButton
+                v-if="canSpeak"
+                icon="i-lucide-volume-2"
+                color="neutral"
+                variant="ghost"
+                :aria-label="t('words.listen')"
+                @click="speakWord(head)"
+              />
+              <WordsProgress
+                :box="card.box"
+                class="mt-3"
+              />
+            </div>
+
+            <p
+              v-if="sentence"
+              class="text-toned leading-7 border-s-2 border-default ps-3"
+            >
+              {{ sentence[0] }}<strong class="text-highlighted">{{ sentence[1] }}</strong>{{ sentence[2] }}
+            </p>
+
+            <div
+              v-if="side"
+              class="flex flex-col gap-2 border-t border-default pt-4"
+              data-testid="flashcard-back"
+            >
+              <p class="text-lg leading-7">
+                {{ card.definition || t('words.noMeaning') }}
               </p>
               <p
-                v-if="flipped && (card.partOfSpeech || card.cefr)"
-                class="flex items-center gap-2 mt-1"
+                v-if="card.translation"
+                class="text-lg font-medium text-primary"
               >
-                <span
-                  v-if="card.partOfSpeech"
-                  class="text-sm italic text-muted"
-                >{{ card.partOfSpeech }}</span>
-                <UBadge
-                  v-if="card.cefr"
-                  :label="card.cefr"
-                  color="neutral"
-                  variant="subtle"
-                  size="sm"
-                />
+                {{ card.translation }}
               </p>
             </div>
-            <UButton
-              v-if="canSpeak"
-              icon="i-lucide-volume-2"
-              color="neutral"
-              variant="ghost"
-              :aria-label="t('words.listen')"
-              @click="speakWord(head)"
-            />
-            <WordsProgress
-              :box="card.box"
-              class="mt-3"
-            />
-          </div>
-
-          <p
-            v-if="sentence"
-            class="text-toned leading-7 border-s-2 border-default ps-3"
-          >
-            {{ sentence[0] }}<strong class="text-highlighted">{{ sentence[1] }}</strong>{{ sentence[2] }}
-          </p>
-
-          <div
-            v-if="flipped"
-            class="flex flex-col gap-2 border-t border-default pt-4"
-            data-testid="flashcard-back"
-          >
-            <p class="text-lg leading-7">
-              {{ card.definition || t('words.noMeaning') }}
-            </p>
             <p
-              v-if="card.translation"
-              class="text-lg font-medium text-primary"
+              v-else
+              class="text-sm text-muted mt-auto"
             >
-              {{ card.translation }}
+              {{ t('words.recallPrompt') }}
             </p>
-          </div>
-          <p
-            v-else
-            class="text-sm text-muted mt-auto"
-          >
-            {{ t('words.recallPrompt') }}
-          </p>
-        </UCard>
+          </UCard>
+        </GameFlipCard>
 
         <UButton
           v-if="!flipped"

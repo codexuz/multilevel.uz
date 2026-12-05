@@ -475,64 +475,79 @@ onBeforeUnmount(() => stopTimer())
         <!-- Stacked white flip card -->
         <div class="relative w-full max-w-lg">
           <div class="absolute -top-2.5 inset-x-6 h-4 rounded-t-2xl bg-white/30 pointer-events-none" />
-          <div
-            class="relative rounded-2xl bg-white text-slate-900 shadow-2xl p-6 sm:p-8 min-h-72 flex flex-col items-center justify-between text-center cursor-pointer select-none transition-transform active:scale-[0.99]"
-            data-testid="solo-flashcard"
-            @click="fcFlipped = !fcFlipped"
+          <GameFlipCard
+            :key="currentFc.id"
+            v-slot="{ side }"
+            :flipped="fcFlipped"
           >
-            <div class="w-full flex items-center justify-between text-xs text-slate-400 font-bold">
-              <span>{{ fcFlipped ? t('discover.backSide') : t('discover.frontSide') }}</span>
-              <UButton
-                icon="i-lucide-volume-2"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                @click.stop="speakWord(currentFc.term)"
-              />
-            </div>
+            <div
+              class="relative rounded-2xl bg-white text-slate-900 shadow-2xl p-6 sm:p-8 min-h-72 flex flex-col items-center justify-between text-center cursor-pointer select-none"
+              role="button"
+              tabindex="0"
+              :aria-pressed="side"
+              :aria-label="t('discover.tapToFlip')"
+              data-testid="solo-flashcard"
+              @click="fcFlipped = !fcFlipped"
+              @keydown.enter.self.prevent="fcFlipped = !fcFlipped"
+              @keydown.space.self.prevent="fcFlipped = !fcFlipped"
+            >
+              <div class="w-full flex items-center justify-between text-xs text-slate-400 font-bold">
+                <span>{{ side ? t('discover.backSide') : t('discover.frontSide') }}</span>
+                <UButton
+                  icon="i-lucide-volume-2"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  @click.stop="speakWord(currentFc.term)"
+                />
+              </div>
 
-            <div class="py-6 flex flex-col items-center gap-2">
-              <template v-if="!fcFlipped">
-                <img
-                  v-if="currentFc.imageUrl"
-                  :src="currentFc.imageUrl"
-                  alt=""
-                  class="h-32 sm:h-40 max-w-full rounded-xl object-cover mb-2"
-                >
-                <h2 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-                  {{ currentFc.term }}
-                </h2>
-                <p
-                  v-if="currentFc.partOfSpeech || currentFc.ipa"
-                  class="text-sm text-slate-500"
-                >
-                  {{ [currentFc.partOfSpeech, currentFc.ipa].filter(Boolean).join(' · ') }}
-                </p>
-              </template>
-              <template v-else>
-                <p class="text-2xl sm:text-3xl font-black text-indigo-600">
-                  {{ meaningOf(currentFc) }}
-                </p>
-                <p class="text-sm text-slate-600 max-w-md mt-1">
-                  {{ currentFc.definition }}
-                </p>
-                <p
-                  v-if="currentFc.example"
-                  class="text-xs text-slate-400 italic mt-2 max-w-md"
-                >
-                  “{{ currentFc.example }}”
-                </p>
-              </template>
-            </div>
+              <div class="py-6 flex flex-col items-center gap-2">
+                <template v-if="!side">
+                  <img
+                    v-if="currentFc.imageUrl"
+                    :src="currentFc.imageUrl"
+                    alt=""
+                    class="h-32 sm:h-40 max-w-full rounded-xl object-cover mb-2"
+                  >
+                  <h2 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
+                    {{ currentFc.term }}
+                  </h2>
+                  <p
+                    v-if="currentFc.partOfSpeech || currentFc.ipa"
+                    class="text-sm text-slate-500"
+                  >
+                    {{ [currentFc.partOfSpeech, currentFc.ipa].filter(Boolean).join(' · ') }}
+                  </p>
+                </template>
+                <template v-else>
+                  <p class="text-2xl sm:text-3xl font-black text-indigo-600">
+                    {{ meaningOf(currentFc) }}
+                  </p>
+                  <p
+                    v-if="currentFc.definition && currentFc.definition !== meaningOf(currentFc)"
+                    class="text-sm text-slate-600 max-w-md mt-1"
+                  >
+                    {{ currentFc.definition }}
+                  </p>
+                  <p
+                    v-if="currentFc.example"
+                    class="text-xs text-slate-400 italic mt-2 max-w-md"
+                  >
+                    “{{ currentFc.example }}”
+                  </p>
+                </template>
+              </div>
 
-            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400">
-              <UIcon
-                name="i-lucide-arrow-left-right"
-                class="size-4"
-              />
-              {{ t('discover.tapToFlip') }}
-            </span>
-          </div>
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400">
+                <UIcon
+                  name="i-lucide-arrow-left-right"
+                  class="size-4"
+                />
+                {{ t('discover.tapToFlip') }}
+              </span>
+            </div>
+          </GameFlipCard>
         </div>
 
         <!-- Centered ✗ and ✓ tactile rating buttons -->
