@@ -303,7 +303,7 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
         <section
           v-if="topic.mistakes"
           id="mistakes"
-          class="scroll-mt-4 rounded-[var(--card-radius)] border-s-4 border-amber-400 bg-amber-50 dark:bg-amber-950/25 p-5 sm:p-6 flex flex-col gap-3"
+          class="scroll-mt-4 rounded-[var(--card-radius)] ring-1 ring-amber-300 dark:ring-amber-700/60 bg-amber-50 dark:bg-amber-950/25 p-5 sm:p-6 flex flex-col gap-3"
         >
           <h2 class="font-extrabold text-lg text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <UIcon
@@ -629,10 +629,10 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
   color: var(--ui-primary);
 }
 .lesson-prose :deep(blockquote) {
-  border-inline-start: 4px solid var(--ui-primary);
-  background: var(--ui-bg-elevated);
-  border-radius: 0 0.5rem 0.5rem 0;
-  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 25%, transparent);
+  background: color-mix(in oklab, var(--ui-primary) 7%, var(--ui-bg));
+  border-radius: 0.75rem;
+  padding: 0.85rem 1.1rem;
 }
 .lesson-prose :deep(table) {
   display: block;
