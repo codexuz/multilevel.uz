@@ -68,49 +68,6 @@ const levelItems = computed(() => [
   ...VOCAB_LEVELS.map(l => ({ label: l, value: l as string }))
 ])
 
-const exploreTiles = computed(() => [
-  {
-    key: 'ielts',
-    label: 'IELTS',
-    sub: t('discover.tileIelts'),
-    icon: 'i-lucide-graduation-cap',
-    bg: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-    action: () => { kind.value = 'vocab'; category.value = 'IELTS'; level.value = 'ALL' }
-  },
-  {
-    key: 'multilevel',
-    label: 'Multilevel',
-    sub: t('discover.tileMultilevel'),
-    icon: 'i-lucide-award',
-    bg: 'linear-gradient(135deg, #e11d48 0%, #f43f5e 100%)',
-    action: () => { kind.value = 'vocab'; category.value = 'Multilevel'; level.value = 'ALL' }
-  },
-  {
-    key: 'grammar',
-    label: t('discover.kindGrammar'),
-    sub: t('discover.tileGrammar'),
-    icon: 'i-lucide-compass',
-    bg: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
-    action: () => { kind.value = 'grammar'; category.value = 'all'; level.value = 'ALL' }
-  },
-  {
-    key: 'academic',
-    label: 'Academic',
-    sub: t('discover.tileAcademic'),
-    icon: 'i-lucide-book-open',
-    bg: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
-    action: () => { kind.value = 'vocab'; category.value = 'Academic'; level.value = 'ALL' }
-  },
-  {
-    key: 'play',
-    label: t('discover.joinLivePin'),
-    sub: t('discover.tileJoinPin'),
-    icon: 'i-lucide-gamepad-2',
-    bg: 'linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%)',
-    to: '/play'
-  }
-])
-
 const createMenu = computed<DropdownMenuItem[][]>(() => [[
   {
     label: t('discover.createVocab'),
@@ -190,50 +147,7 @@ function resetFilters() {
         </UDropdownMenu>
       </div>
 
-      <!-- Explore Category Color-Blocked Strip (inspired by Kahoot Discover) -->
-      <section class="flex flex-col gap-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <h1 class="text-xl sm:text-2xl font-black text-highlighted tracking-tight">
-            {{ t('discover.exploreHeading') }}
-          </h1>
-          <UButton
-            v-if="kind !== 'all' || level !== 'ALL' || category !== 'all' || search"
-            :label="t('discover.resetFilters')"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="resetFilters"
-          />
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <component
-            :is="tile.to ? 'NuxtLink' : 'button'"
-            v-for="tile in exploreTiles"
-            :key="tile.key"
-            :to="tile.to"
-            :type="tile.to ? undefined : 'button'"
-            class="rounded-2xl p-4 text-start text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition cursor-pointer flex flex-col justify-between min-h-24 relative overflow-hidden"
-            :style="{ background: tile.bg }"
-            @click="tile.action && tile.action()"
-          >
-            <UIcon
-              :name="tile.icon"
-              class="size-7 opacity-90"
-            />
-            <div class="mt-3">
-              <p class="font-black text-base leading-tight">
-                {{ tile.label }}
-              </p>
-              <p class="text-[11px] opacity-85 line-clamp-1 mt-0.5">
-                {{ tile.sub }}
-              </p>
-            </div>
-          </component>
-        </div>
-      </section>
-
-      <!-- Filter Bar: Type Tabs + CEFR Level + Category Chips -->
+      <!-- Filter Bar: Type Tabs + CEFR Level + Category -->
       <div class="flex flex-wrap items-center gap-2.5 pt-1">
         <UTabs
           v-model="kind"
@@ -255,6 +169,15 @@ function resetFilters() {
           class="w-44"
           :aria-label="t('discover.category')"
           data-testid="discover-category"
+        />
+        <UButton
+          v-if="kind !== 'all' || level !== 'ALL' || category !== 'all' || search"
+          :label="t('discover.resetFilters')"
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          @click="resetFilters"
         />
       </div>
 

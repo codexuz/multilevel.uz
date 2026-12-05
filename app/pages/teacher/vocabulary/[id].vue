@@ -16,14 +16,17 @@ const categories = computed(() => [...new Set([...meta.value.categories, ...(dec
 </script>
 
 <template>
-  <div
+  <UDashboardPanel
     v-if="deck"
-    class="px-3 sm:px-5 py-4"
+    id="deck-studio"
+    :ui="{ body: 'p-0 sm:p-0 lg:p-0 pb-0 lg:pb-0 gap-0 sm:gap-0 lg:overflow-hidden' }"
   >
-    <AuthoringDeckStudio
-      :deck="deck"
-      :categories="categories"
-      @refresh="refresh()"
-    />
-  </div>
+    <template #body>
+      <AuthoringDeckStudio
+        :deck="deck"
+        :categories="categories"
+        @refresh="refresh()"
+      />
+    </template>
+  </UDashboardPanel>
 </template>

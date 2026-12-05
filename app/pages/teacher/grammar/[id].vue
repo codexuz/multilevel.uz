@@ -12,14 +12,17 @@ useSeoMeta({ title: () => topic.value?.title ?? t('grammar.teacherTitle'), robot
 </script>
 
 <template>
-  <div
+  <UDashboardPanel
     v-if="topic"
-    class="px-3 sm:px-5 py-4"
+    id="grammar-studio"
+    :ui="{ body: 'p-0 sm:p-0 lg:p-0 pb-0 lg:pb-0 gap-0 sm:gap-0 lg:overflow-hidden' }"
   >
-    <AuthoringGrammarStudio
-      :topic="topic"
-      @refresh="refresh()"
-      @replace="topic = $event"
-    />
-  </div>
+    <template #body>
+      <AuthoringGrammarStudio
+        :topic="topic"
+        @refresh="refresh()"
+        @replace="topic = $event"
+      />
+    </template>
+  </UDashboardPanel>
 </template>

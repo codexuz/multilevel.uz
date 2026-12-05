@@ -200,15 +200,73 @@ const podiumEntries = computed(() => {
       rank: i + 1,
       title: `${tm.emoji} ${tm.name}`,
       subtitle: tm.members.join(', '),
-      score: s.config.mode === 'RELAY' ? (tm.target ? `${tm.score} / ${tm.target}` : `${tm.score}`) : `${tm.score} ${t('vocabLive.pts')}`
+      score: tm.score,
+      suffix: s.config.mode === 'RELAY' ? (tm.target ? ` / ${tm.target}` : '') : ` ${t('vocabLive.pts')}`
     }))
   }
-  return s.players.slice(0, 3).map(p => ({ rank: p.rank, title: p.name, subtitle: `${p.correct}/${p.correct + p.wrong} · ${p.accuracy}%`, score: `${p.score} ${t('vocabLive.pts')}` }))
+  return s.players.slice(0, 3).map(p => ({ rank: p.rank, title: p.name, subtitle: `${p.correct}/${p.correct + p.wrong} · ${p.accuracy}%`, score: p.score, suffix: ` ${t('vocabLive.pts')}` }))
 })
 const podiumOrder = computed(() => {
   const e = podiumEntries.value
   return [e[1], e[0], e[2]].filter((x): x is NonNullable<typeof x> => !!x)
 })
+
+// ---- standings between questions: old order first, then the shuffle (composables/useStandingsShuffle.ts) ----
+const standingRows = computed(() => {
+  const s = state.value
+  if (!s) return []
+  if (s.config.mode === 'TEAM_BATTLE') {
+    return s.teams.map((tm, i) => ({ id: tm.id, score: tm.score, rank: i + 1, name: tm.name, emoji: tm.emoji as string | null, color: tm.color as string | null, streak: 0, rankDelta: 0 }))
+  }
+  return s.players.map(p => ({ id: p.id, score: p.score, rank: p.rank, name: p.name, emoji: null as string | null, color: null as string | null, streak: p.streak, rankDelta: p.rankDelta }))
+})
+const SHUFFLE_COUNT_MS = 1100
+const { stage: standingsStage, shown: standingsShown } = useStandingsShuffle({
+  rows: () => standingRows.value,
+  active: () => state.value?.phase === 'LEADERBOARD',
+  snapshotWhen: () => state.value?.phase === 'QUESTION',
+  limit: 5,
+  onShuffle: (moved) => {
+    if (moved) playLiveSound('swoosh', muted.value)
+    playCountTicks(SHUFFLE_COUNT_MS, muted.value)
+  }
+})
+
+// ---- the podium: third, second, then first rise on a drum beat; first brings the confetti ----
+const podiumStep = ref(3)
+/** When the podium is played out, the rest of the results wait for it. */
+const finaleDelay = ref(0)
+let podiumTimers: Array<ReturnType<typeof setTimeout>> = []
+function podiumClimax() {
+  playLiveSound('podium', muted.value)
+  fireConfetti({ cannons: true, count: 220 })
+  podiumTimers.push(setTimeout(() => fireConfetti({ count: 120, origin: { x: 0.5, y: 0.4 }, spread: 140 }), 500))
+}
+watch(() => state.value?.phase, (ph, was) => {
+  podiumTimers.forEach(clearTimeout)
+  podiumTimers = []
+  if (ph !== 'FINISHED') return
+  finaleDelay.value = 0
+  if (!was || was === 'FINISHED') {
+    podiumStep.value = 3
+    return
+  }
+  if (prefersReducedMotion()) {
+    podiumStep.value = 3
+    playLiveSound('podium', muted.value)
+    return
+  }
+  podiumStep.value = 0
+  finaleDelay.value = 3600
+  ;[700, 1900, 3300].forEach((at, i) => podiumTimers.push(setTimeout(() => {
+    podiumStep.value = i + 1
+    if (i < 2) playLiveSound('drum', muted.value)
+    else podiumClimax()
+  }, at)))
+})
+onBeforeUnmount(() => podiumTimers.forEach(clearTimeout))
+/** Whether a podium place has risen yet (third first). */
+const podiumUp = (rank: number) => podiumStep.value >= 4 - Math.min(3, rank)
 
 function handleIncomingState(next: HostState) {
   const prev = state.value
@@ -218,7 +276,6 @@ function handleIncomingState(next: HostState) {
   if (!prev) return
   if (next.phase === 'LOBBY' && next.playerCount > prev.playerCount) playLiveSound('join', muted.value)
   if (prev.phase !== 'REVEAL' && next.phase === 'REVEAL') playLiveSound('reveal', muted.value)
-  if (prev.phase !== 'FINISHED' && next.phase === 'FINISHED') playLiveSound('podium', muted.value)
   if (next.phase === 'QUESTION' && next.question?.promptKind === 'AUDIO_TO_WORD') {
     const key = `${next.gameId}:${next.question.index}`
     if (key !== lastSpokenKey && !muted.value) {
@@ -329,8 +386,8 @@ const music = createGameMusicPlayer({ volume: 0.4 })
 const desiredMusic = computed<{ track: GameMusicTrack | null, volume: number }>(() => {
   const s = state.value
   if (!s || s.paused) return { track: null, volume: 0.4 }
-  if (s.phase === 'LOBBY') return { track: 'lobby', volume: 0.36 }
-  if (s.phase === 'COUNTDOWN' || s.phase === 'LEADERBOARD') return { track: 'intro', volume: 0.38 }
+  if (s.phase === 'LOBBY' || s.phase === 'LEADERBOARD') return { track: 'lobby', volume: 0.36 }
+  if (s.phase === 'COUNTDOWN') return { track: 'question', volume: 0.38 }
   if (s.phase === 'QUESTION') {
     const isAudioPrompt = s.question?.promptKind === 'AUDIO_TO_WORD'
     return { track: 'question', volume: isAudioPrompt ? 0.1 : 0.38 }
@@ -1080,47 +1137,57 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           class="text-sm font-bold text-muted"
         >{{ t('vocabLive.nextIn', { n: remainingSec }) }}</span>
       </div>
-      <ol
-        v-if="state.config.mode === 'TEAM_BATTLE'"
-        class="flex flex-col gap-2.5"
+      <TransitionGroup
+        tag="ol"
+        name="standings"
+        class="relative flex flex-col gap-2.5"
+        data-testid="live-standings"
       >
         <li
-          v-for="(tm, idx) in state.teams"
-          :key="tm.id"
-          class="rounded-2xl border-2 bg-default px-5 py-4 flex items-center gap-3"
-          :style="{ borderColor: tm.color }"
+          v-for="(r, i) in standingsShown"
+          :key="r.row.id"
+          class="rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 flex items-center gap-3 shadow-sm animate-[game-slide_500ms_cubic-bezier(0.34,1.3,0.5,1)_both]"
+          :class="[
+            i === 0 ? 'bg-primary text-inverted' : 'bg-default ring-1 ring-default',
+            standingsStage === 'after' && r.row.rankDelta > 0 ? 'animate-[game-glow_1.4s_ease-out_900ms_both]' : ''
+          ]"
+          :style="{ animationDelay: standingsStage === 'before' ? `${i * 90}ms` : undefined }"
         >
-          <span class="font-mono font-black text-xl text-muted w-8">#{{ idx + 1 }}</span>
-          <span class="text-3xl">{{ tm.emoji }}</span>
-          <span class="font-black text-xl text-highlighted flex-1 truncate">{{ tm.name }}</span>
-          <span class="font-mono text-2xl font-black text-primary">{{ tm.score }}</span>
-        </li>
-      </ol>
-      <ol
-        v-else
-        class="flex flex-col gap-2.5"
-      >
-        <li
-          v-for="p in state.players.slice(0, 5)"
-          :key="p.id"
-          class="rounded-2xl border border-default bg-elevated/50 px-5 py-4 flex items-center gap-3"
-        >
-          <span class="font-mono font-black text-xl text-muted w-8">#{{ p.rank }}</span>
-          <span class="font-black text-xl text-highlighted flex-1 truncate">{{ p.name }}</span>
           <span
-            v-if="p.rankDelta > 0"
-            class="text-sm font-black text-success flex items-center"
+            class="grid place-items-center size-9 rounded-full font-black text-lg shrink-0"
+            :class="i === 0 ? 'bg-white/20' : 'bg-elevated text-muted'"
+          >{{ standingsStage === 'before' ? i + 1 : r.row.rank }}</span>
+          <span
+            v-if="r.row.emoji"
+            class="grid place-items-center size-11 rounded-xl text-2xl shrink-0"
+            :style="{ backgroundColor: r.row.color ?? undefined }"
+          >{{ r.row.emoji }}</span>
+          <span
+            class="font-black text-xl flex-1 truncate"
+            :class="i === 0 ? '' : 'text-highlighted'"
+          >{{ r.row.name }}</span>
+          <span
+            v-if="standingsStage === 'after' && r.row.rankDelta > 0"
+            class="text-sm font-black flex items-center animate-[game-pop_500ms_ease-out_700ms_both]"
+            :class="i === 0 ? '' : 'text-success'"
           ><UIcon
             name="i-lucide-arrow-up"
             class="size-4"
-          />{{ p.rankDelta }}</span>
+          />{{ r.row.rankDelta }}</span>
           <span
-            v-if="p.streak >= 2"
-            class="text-sm font-black text-amber-500"
-          >🔥{{ p.streak }}</span>
-          <span class="font-mono text-2xl font-black text-primary">{{ p.score }}</span>
+            v-if="r.row.streak >= 2"
+            class="text-sm font-black"
+            :class="i === 0 ? '' : 'text-amber-500'"
+          >🔥{{ r.row.streak }}</span>
+          <GameCountUp
+            :value="r.score"
+            :from="r.from"
+            :duration="SHUFFLE_COUNT_MS"
+            class="font-mono text-2xl font-black min-w-[4ch] text-end"
+            :class="i === 0 ? '' : 'text-primary'"
+          />
         </li>
-      </ol>
+      </TransitionGroup>
     </main>
 
     <!-- RELAY -->
@@ -1287,19 +1354,34 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           v-for="entry in podiumOrder"
           :key="entry.rank"
           class="flex flex-col items-center text-center gap-2"
+          data-testid="live-podium-place"
         >
-          <p class="font-black text-base sm:text-xl text-highlighted truncate max-w-full">
-            {{ entry.title }}
-          </p>
-          <p class="text-xs text-muted truncate max-w-full">
-            {{ entry.subtitle }}
-          </p>
           <div
-            class="w-full rounded-t-2xl flex flex-col items-center justify-center text-white font-black shadow-md px-2"
-            :class="entry.rank === 1 ? 'h-40 sm:h-48 bg-amber-500' : entry.rank === 2 ? 'h-30 sm:h-36 bg-slate-400' : 'h-24 sm:h-28 bg-amber-700'"
+            class="podium-name flex flex-col items-center gap-1 max-w-full"
+            :data-up="podiumUp(entry.rank)"
+          >
+            <p class="font-black text-base sm:text-xl text-highlighted truncate max-w-full">
+              {{ entry.title }}
+            </p>
+            <p class="text-xs text-muted truncate max-w-full">
+              {{ entry.subtitle }}
+            </p>
+          </div>
+          <div
+            class="podium-bar w-full rounded-t-2xl flex flex-col items-center justify-center text-white font-black shadow-md px-2"
+            :data-up="podiumUp(entry.rank)"
+            :class="entry.rank === 1 ? 'h-40 sm:h-52 bg-amber-500' : entry.rank === 2 ? 'h-30 sm:h-38 bg-slate-400' : 'h-24 sm:h-28 bg-amber-700'"
           >
             <span class="text-3xl sm:text-4xl">{{ entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : '🥉' }}</span>
-            <span class="font-mono text-sm sm:text-lg mt-1">{{ entry.score }}</span>
+            <span
+              v-if="podiumUp(entry.rank)"
+              class="font-mono text-sm sm:text-lg mt-1"
+            ><GameCountUp
+              :value="entry.score"
+              :from="0"
+              :duration="900"
+              @start="playCountTicks($event, muted)"
+            />{{ entry.suffix }}</span>
           </div>
         </div>
       </div>
@@ -1308,7 +1390,10 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         v-if="state.hardestWords.length"
         class="flex flex-col gap-3"
       >
-        <h3 class="text-lg font-extrabold text-highlighted flex items-center gap-2">
+        <h3
+          class="text-lg font-extrabold text-highlighted flex items-center gap-2 animate-[game-rise_450ms_ease-out_both]"
+          :style="{ animationDelay: `${finaleDelay}ms` }"
+        >
           <UIcon
             name="i-lucide-flame"
             class="size-5 text-rose-500"
@@ -1317,9 +1402,10 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         </h3>
         <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div
-            v-for="w in state.hardestWords"
+            v-for="(w, wi) in state.hardestWords"
             :key="w.cardId"
-            class="rounded-xl border border-default bg-elevated/40 p-3.5 flex flex-col gap-2"
+            class="rounded-xl border border-default bg-elevated/40 p-3.5 flex flex-col gap-2 animate-[game-rise_500ms_ease-out_both]"
+            :style="{ animationDelay: `${finaleDelay + wi * 90}ms` }"
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
@@ -1353,14 +1439,18 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
       </section>
 
       <section class="flex flex-col gap-3">
-        <h3 class="text-lg font-extrabold text-highlighted">
+        <h3
+          class="text-lg font-extrabold text-highlighted animate-[game-rise_450ms_ease-out_both]"
+          :style="{ animationDelay: `${finaleDelay + 150}ms` }"
+        >
           {{ t('vocabLive.fullStandings') }}
         </h3>
         <div class="divide-y divide-default rounded-2xl border border-default overflow-hidden bg-default">
           <div
-            v-for="p in state.players"
+            v-for="(p, pi) in state.players"
             :key="p.id"
-            class="px-4 py-3 flex items-center justify-between gap-3"
+            class="px-4 py-3 flex items-center justify-between gap-3 animate-[game-rise_450ms_ease-out_both]"
+            :style="{ animationDelay: `${finaleDelay + 200 + Math.min(pi, 12) * 70}ms` }"
           >
             <div class="flex items-center gap-3 min-w-0">
               <span class="font-mono font-black text-muted w-7">#{{ p.rank }}</span>

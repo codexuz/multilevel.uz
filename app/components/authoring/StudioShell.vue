@@ -54,8 +54,14 @@ const menu = computed(() => [[
 </script>
 
 <template>
-  <div class="flex flex-col rounded-[var(--card-radius)] ring-1 ring-default overflow-hidden bg-default min-h-[calc(100dvh-7.5rem)]">
-    <header class="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-default">
+  <div class="flex flex-col bg-default shrink-0 lg:shrink lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+    <header class="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-default shrink-0">
+      <UDashboardSidebarToggle
+        size="sm"
+        variant="ghost"
+        color="neutral"
+        class="lg:hidden"
+      />
       <UButton
         icon="i-lucide-arrow-left"
         color="neutral"
@@ -197,33 +203,35 @@ const menu = computed(() => [[
       </div>
     </header>
 
-    <slot
+    <div
       v-if="view === 'results'"
-      name="results"
-    />
+      class="flex-1 lg:min-h-0 lg:overflow-y-auto"
+    >
+      <slot name="results" />
+    </div>
 
     <div
       v-else
-      class="flex-1 grid lg:grid-cols-[13.5rem_minmax(0,1fr)_auto] min-h-0"
+      class="flex-1 grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[14rem_minmax(0,1fr)_auto] lg:min-h-0"
     >
       <aside
-        class="border-b lg:border-b-0 lg:border-e border-default bg-elevated/30 flex flex-col max-h-64 lg:max-h-[calc(100dvh-11rem)] lg:sticky lg:top-0"
+        class="border-b lg:border-b-0 lg:border-e border-default bg-elevated/30 flex flex-col max-h-64 lg:max-h-none lg:min-h-0"
         :aria-label="t('authoring.studio.slides')"
       >
         <slot name="rail" />
       </aside>
 
       <main
-        class="relative min-w-0 p-4 sm:p-6 lg:p-8 flex flex-col items-center justify-center overflow-y-auto min-h-[28rem]"
+        class="relative min-w-0 p-4 sm:p-6 lg:p-8 flex flex-col items-center overflow-y-auto min-h-[28rem] lg:min-h-0 *:my-auto"
         :style="{ background: canvas }"
       >
         <slot name="canvas" />
       </main>
 
-      <div class="flex flex-col-reverse lg:flex-row border-t lg:border-t-0 lg:border-s border-default bg-default">
+      <div class="flex flex-col-reverse lg:flex-row border-t lg:border-t-0 lg:border-s border-default bg-default lg:min-h-0">
         <aside
           v-if="panel"
-          class="w-full lg:w-72 p-4 lg:border-e border-default flex flex-col gap-4 overflow-y-auto lg:max-h-[calc(100dvh-11rem)]"
+          class="w-full lg:w-72 p-4 lg:border-e border-default flex flex-col gap-4 lg:overflow-y-auto lg:min-h-0"
           :aria-label="tools.find(x => x.id === panel)?.label"
         >
           <div class="flex items-center justify-between">

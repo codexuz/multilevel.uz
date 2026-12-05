@@ -477,7 +477,7 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
       <!-- The rule -->
       <div
         v-if="sel.kind === 'rule'"
-        class="w-full max-w-3xl flex flex-col gap-4"
+        class="w-full max-w-5xl flex flex-col gap-4"
       >
         <UAlert
           v-if="topic.status === 'REJECTED' && topic.reviewNote"
@@ -529,7 +529,7 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
       <!-- A choice question, on the tiles -->
       <form
         v-else-if="isChoice && game"
-        class="w-full max-w-3xl flex flex-col gap-4"
+        class="w-full max-w-5xl flex flex-col gap-4"
         @submit.prevent="question ? saveChoice() : addChoice()"
       >
         <div class="rounded-lg bg-white text-slate-900 shadow-lg px-4 py-3.5">
@@ -626,7 +626,7 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
       <!-- Any other kind, in the question editor -->
       <div
         v-else-if="game"
-        class="w-full max-w-3xl rounded-lg bg-default text-default p-4 sm:p-6 shadow-xl ring-1 ring-default"
+        class="w-full max-w-5xl rounded-lg bg-default text-default p-4 sm:p-6 shadow-xl ring-1 ring-default"
       >
         <LmsQuestionEditor
           :key="question?.id ?? `new-${game.id}-${newType}`"
