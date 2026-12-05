@@ -2,7 +2,7 @@
 import type { VocabCard, VocabDeck } from '~/utils/vocab'
 
 /** A vocabulary deck, written in the authoring studio (components/authoring/DeckStudio.vue). */
-definePageMeta({ middleware: 'teacher', layout: 'teacher' })
+definePageMeta({ middleware: 'teacher', layout: 'builder' })
 const { t } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -16,17 +16,15 @@ const categories = computed(() => [...new Set([...meta.value.categories, ...(dec
 </script>
 
 <template>
-  <UDashboardPanel
+  <div
     v-if="deck"
     id="deck-studio"
-    :ui="{ body: 'p-0 sm:p-0 lg:p-0 pb-0 lg:pb-0 gap-0 sm:gap-0 lg:overflow-hidden' }"
+    class="flex-1 flex flex-col lg:min-h-0"
   >
-    <template #body>
-      <AuthoringDeckStudio
-        :deck="deck"
-        :categories="categories"
-        @refresh="refresh()"
-      />
-    </template>
-  </UDashboardPanel>
+    <AuthoringDeckStudio
+      :deck="deck"
+      :categories="categories"
+      @refresh="refresh()"
+    />
+  </div>
 </template>

@@ -1292,11 +1292,15 @@ export const vocabAttempts = pgTable('vocab_attempts', {
   index('vocab_attempts_user_idx').on(t.userId, t.createdAt)
 ])
 
-/** A live classroom vocabulary game session (Kahoot Classic, Team Battle, or Quizlet Live Relay). */
+/**
+ * A live classroom game session (Kahoot Classic, Team Battle, or Quizlet Live Relay), played from a
+ * vocabulary deck or (Classic and Team Battle) a grammar topic: exactly one of the two is set.
+ */
 export const vocabLiveGames = pgTable('vocab_live_games', {
   id: uuid('id').primaryKey().defaultRandom(),
   pin: text('pin').notNull(),
-  deckId: uuid('deck_id').notNull().references(() => vocabDecks.id, { onDelete: 'cascade' }),
+  deckId: uuid('deck_id').references(() => vocabDecks.id, { onDelete: 'cascade' }),
+  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' }),
   hostId: uuid('host_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   /** CLASSIC | TEAM_BATTLE | RELAY */
   mode: text('mode').notNull().default('CLASSIC'),
@@ -1315,6 +1319,7 @@ export const vocabLiveGames = pgTable('vocab_live_games', {
   createdAt: created()
 }, t => [
   index('vocab_live_games_deck_idx').on(t.deckId, t.createdAt),
+  index('vocab_live_games_grammar_idx').on(t.grammarTopicId, t.createdAt),
   index('vocab_live_games_host_idx').on(t.hostId, t.createdAt),
   index('vocab_live_games_group_idx').on(t.groupId, t.createdAt),
   index('vocab_live_games_pin_idx').on(t.pin, t.status)

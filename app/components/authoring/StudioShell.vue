@@ -56,12 +56,6 @@ const menu = computed(() => [[
 <template>
   <div class="flex flex-col bg-default shrink-0 lg:shrink lg:flex-1 lg:min-h-0 lg:overflow-hidden">
     <header class="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-default shrink-0">
-      <UDashboardSidebarToggle
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        class="lg:hidden"
-      />
       <UButton
         icon="i-lucide-arrow-left"
         color="neutral"

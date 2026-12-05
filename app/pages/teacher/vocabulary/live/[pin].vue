@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { renderSVG } from 'uqr'
 import { LIVE_LIMITS, type LiveWordStat, type VocabLiveConfig } from '#shared/utils/vocab-live'
+import type { GrammarLiveView, LiveSource } from '#shared/utils/live-grammar'
 
 /**
  * The host's screen for a live vocabulary game (made for a projector): the lobby with the PIN, QR
@@ -27,6 +28,7 @@ interface HostPlayer {
   id: string
   name: string
   avatarUrl: string | null
+  avatar: string | null
   teamId: string | null
   team: Team | null
   score: number
@@ -58,7 +60,9 @@ interface HostState {
   role: 'host'
   gameId: string
   pin: string
-  deckId: string
+  source: LiveSource
+  deckId: string | null
+  grammarTopicId: string | null
   deckTitle: string
   groupName: string | null
   config: VocabLiveConfig
@@ -89,6 +93,8 @@ interface HostState {
     correctIndex: number | null
     correctText: string | null
   } | null
+  /** A grammar game's question in play. */
+  grammar: GrammarLiveView | null
   distribution: number[] | null
   hardestWords: LiveWordStat[]
 }
@@ -198,13 +204,14 @@ const podiumEntries = computed(() => {
   if (s.config.mode !== 'CLASSIC' && s.teams.length) {
     return s.teams.slice(0, 3).map((tm, i) => ({
       rank: i + 1,
+      avatar: null as string | null,
       title: `${tm.emoji} ${tm.name}`,
       subtitle: tm.members.join(', '),
       score: tm.score,
       suffix: s.config.mode === 'RELAY' ? (tm.target ? ` / ${tm.target}` : '') : ` ${t('vocabLive.pts')}`
     }))
   }
-  return s.players.slice(0, 3).map(p => ({ rank: p.rank, title: p.name, subtitle: `${p.correct}/${p.correct + p.wrong} · ${p.accuracy}%`, score: p.score, suffix: ` ${t('vocabLive.pts')}` }))
+  return s.players.slice(0, 3).map(p => ({ rank: p.rank, avatar: p.avatar, title: p.name, subtitle: `${p.correct}/${p.correct + p.wrong} · ${p.accuracy}%`, score: p.score, suffix: ` ${t('vocabLive.pts')}` }))
 })
 const podiumOrder = computed(() => {
   const e = podiumEntries.value
@@ -216,9 +223,9 @@ const standingRows = computed(() => {
   const s = state.value
   if (!s) return []
   if (s.config.mode === 'TEAM_BATTLE') {
-    return s.teams.map((tm, i) => ({ id: tm.id, score: tm.score, rank: i + 1, name: tm.name, emoji: tm.emoji as string | null, color: tm.color as string | null, streak: 0, rankDelta: 0 }))
+    return s.teams.map((tm, i) => ({ id: tm.id, score: tm.score, rank: i + 1, name: tm.name, avatar: null as string | null, emoji: tm.emoji as string | null, color: tm.color as string | null, streak: 0, rankDelta: 0 }))
   }
-  return s.players.map(p => ({ id: p.id, score: p.score, rank: p.rank, name: p.name, emoji: null as string | null, color: null as string | null, streak: p.streak, rankDelta: p.rankDelta }))
+  return s.players.map(p => ({ id: p.id, score: p.score, rank: p.rank, name: p.name, avatar: p.avatar ?? null, emoji: null as string | null, color: null as string | null, streak: p.streak, rankDelta: p.rankDelta }))
 })
 const SHUFFLE_COUNT_MS = 1100
 const { stage: standingsStage, shown: standingsShown } = useStandingsShuffle({
@@ -347,6 +354,44 @@ async function toggleFullscreen() {
 }
 const onFullscreenChange = () => { isFullscreen.value = !!document.fullscreenElement }
 
+const isGrammar = computed(() => state.value?.source === 'GRAMMAR')
+/** Where the game came from: the deck or the grammar topic in its studio. */
+const backTo = computed(() => {
+  const s = state.value
+  if (!s) return '/teacher/library'
+  return s.grammarTopicId ? `/teacher/grammar/${s.grammarTopicId}` : s.deckId ? `/teacher/vocabulary/${s.deckId}` : '/teacher/library'
+})
+const tfLabel = (v: string) => (v === 'TRUE' ? t('vocabLive.true') : v === 'FALSE' ? t('vocabLive.false') : t('quiz.notGiven'))
+/** The results screen's actions, in the header's ⋯ menu. */
+const resultsMenu = computed(() => {
+  const s = state.value
+  if (!s || s.phase !== 'FINISHED') return []
+  return [[
+    { label: t('vocabLive.playAgain'), icon: 'i-lucide-rotate-ccw', onSelect: () => sendAction('play_again') },
+    { label: t('vocabLive.downloadCsv'), icon: 'i-lucide-download', to: `/api/vocab/live/games/${s.gameId}/results.csv`, external: true, download: true },
+    ...(isGrammar.value
+      ? []
+      : practice.value
+        ? [{ label: t('vocabLive.openPractice', { n: practice.value.cards }), icon: 'i-lucide-layers', to: `/teacher/vocabulary/${practice.value.deckId}` }]
+        : [{ label: t('vocabLive.makePractice'), icon: 'i-lucide-layers', disabled: !s.hardestWords.some(w => w.wrong > 0), onSelect: () => makePracticeDeck() }])
+  ], [
+    { label: isGrammar.value ? t('vocabLive.backToTopic') : t('vocabLive.backToDeck'), icon: 'i-lucide-arrow-left', to: backTo.value }
+  ]]
+})
+
+/** How the room did on a grammar question that is not a tap: right, partly right, wrong, no answer. */
+const tallySegments = computed(() => {
+  const tl = state.value?.grammar?.tally
+  if (!tl) return []
+  const total = Math.max(1, tl.correct + tl.partial + tl.wrong + tl.none)
+  return [
+    { key: 'correct', count: tl.correct, label: t('vocabLive.tallyRight'), bar: 'bg-emerald-500' },
+    { key: 'partial', count: tl.partial, label: t('vocabLive.tallyPartly'), bar: 'bg-amber-500' },
+    { key: 'wrong', count: tl.wrong, label: t('vocabLive.tallyWrong'), bar: 'bg-rose-500' },
+    { key: 'none', count: tl.none, label: t('vocabLive.tallyNone'), bar: 'bg-dimmed' }
+  ].map(x => ({ ...x, pct: Math.round((x.count / total) * 100) }))
+})
+
 function distPct(idx: number): number {
   const d = state.value?.distribution
   if (!d) return 0
@@ -440,8 +485,8 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           color="neutral"
           variant="ghost"
           size="sm"
-          :to="state ? `/teacher/vocabulary/${state.deckId}` : '/teacher/library?kind=DECK'"
-          :aria-label="t('vocabLive.backToDeck')"
+          :to="backTo"
+          :aria-label="isGrammar ? t('vocabLive.backToTopic') : t('vocabLive.backToDeck')"
         />
         <div class="min-w-0">
           <div class="flex items-center gap-2">
@@ -521,6 +566,21 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           class="max-sm:hidden"
           @click="toggleFullscreen"
         />
+        <UDropdownMenu
+          v-if="resultsMenu.length"
+          :items="resultsMenu"
+          :content="{ align: 'end' }"
+        >
+          <UButton
+            icon="i-lucide-ellipsis-vertical"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('vocabLive.moreActions')"
+            :loading="busyAction === 'play_again' || busyAction === 'practice'"
+            data-testid="live-results-menu"
+          />
+        </UDropdownMenu>
         <UButton
           v-if="inGame"
           :label="t('vocabLive.endGame')"
@@ -889,9 +949,11 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
                   @click="toggleSelect(p.id)"
                   @dragstart="onDragStart(p.id)"
                 >
-                  <span
-                    class="size-1.5 rounded-full"
-                    :class="p.connected ? 'bg-emerald-500' : 'bg-dimmed'"
+                  <GameAvatar
+                    :id="p.avatar"
+                    :name="p.name"
+                    size="xs"
+                    :class="p.connected ? '' : 'opacity-50 grayscale'"
                   />
                   {{ p.name }}
                   <button
@@ -929,11 +991,14 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           <div
             v-for="p in state.players"
             :key="p.id"
-            class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-elevated border border-default text-base font-bold text-highlighted shadow-xs"
+            class="inline-flex items-center gap-2 ps-1.5 pe-4 py-1.5 rounded-full bg-elevated border border-default text-base font-bold text-highlighted shadow-xs animate-[game-pop_400ms_ease-out_both]"
+            data-testid="live-lobby-player"
           >
-            <span
-              class="size-2 rounded-full"
-              :class="p.connected ? 'bg-emerald-500' : 'bg-dimmed'"
+            <GameAvatar
+              :id="p.avatar"
+              :name="p.name"
+              size="sm"
+              :class="p.connected ? '' : 'opacity-50 grayscale'"
             />
             <span>{{ p.name }}</span>
             <button
@@ -972,6 +1037,222 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         <p class="text-lg font-bold text-muted">
           {{ t('vocabLive.getReady') }}
         </p>
+      </div>
+    </main>
+
+    <!-- GRAMMAR QUESTION & REVEAL -->
+    <main
+      v-else-if="(state.phase === 'QUESTION' || state.phase === 'REVEAL') && state.grammar"
+      class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-5"
+      data-testid="live-grammar"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3 min-w-0">
+          <UBadge
+            :label="`${state.questionIndex + 1} / ${state.totalQuestions}`"
+            color="primary"
+            variant="solid"
+            size="lg"
+          />
+          <UBadge
+            v-if="state.double"
+            :label="t('vocabLive.doublePoints')"
+            color="warning"
+            variant="solid"
+            size="lg"
+          />
+          <span class="text-sm font-bold text-toned truncate">{{ state.grammar.gameTitle }}</span>
+          <span class="text-sm font-bold text-muted">{{ t('vocabLive.answeredCount', { answered: state.answeredCount, total: state.connectedCount || state.playerCount }) }}</span>
+        </div>
+        <div
+          v-if="state.phase === 'QUESTION'"
+          class="flex items-center gap-2 px-3.5 py-1.5 rounded-full font-mono text-xl font-black"
+          :class="remainingSec <= 4 ? 'bg-rose-500/15 text-rose-500 animate-pulse' : 'bg-primary/10 text-primary'"
+          data-testid="live-timer"
+        >
+          <UIcon
+            :name="state.paused ? 'i-lucide-pause' : 'i-lucide-timer'"
+            class="size-5"
+          />
+          <span>{{ remainingSec }}s</span>
+        </div>
+        <div
+          v-else-if="hasDeadline"
+          class="text-sm font-bold text-muted flex items-center gap-1.5"
+        >
+          <UIcon
+            name="i-lucide-fast-forward"
+            class="size-4"
+          />{{ t('vocabLive.nextIn', { n: remainingSec }) }}
+        </div>
+      </div>
+
+      <div
+        v-if="state.phase === 'QUESTION' || hasDeadline"
+        class="h-2.5 w-full rounded-full bg-elevated overflow-hidden"
+      >
+        <div
+          class="h-full rounded-full transition-all duration-150"
+          :class="state.phase === 'QUESTION' ? (remainingSec <= 4 ? 'bg-rose-500' : 'bg-primary') : 'bg-dimmed'"
+          :style="{ width: `${timerPct}%` }"
+        />
+      </div>
+
+      <!-- A tap question: the prompt big, then the tiles -->
+      <template v-if="state.grammar.choices">
+        <div class="rounded-3xl border border-default bg-elevated/60 px-6 py-8 sm:py-10 text-center flex flex-col items-center justify-center gap-3 min-h-40">
+          <p
+            v-if="state.grammar.question.prompt"
+            class="text-3xl sm:text-4xl font-black text-highlighted leading-tight max-w-4xl text-pretty"
+          >
+            {{ state.grammar.question.prompt }}
+          </p>
+          <p
+            v-if="state.grammar.question.context"
+            class="text-lg sm:text-xl text-toned font-semibold max-w-3xl"
+          >
+            {{ state.grammar.question.context }}
+          </p>
+          <img
+            v-if="state.grammar.question.imageRef"
+            :src="mediaUrl(state.grammar.question.imageRef)"
+            alt=""
+            class="max-h-56 rounded-2xl object-contain"
+          >
+        </div>
+        <div
+          class="grid gap-3 sm:gap-4"
+          :class="state.grammar.choices.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
+        >
+          <div
+            v-for="(c, idx) in state.grammar.choices"
+            :key="c.value"
+            class="rounded-2xl p-4 sm:p-5 transition-all flex flex-col gap-3 shadow-sm"
+            :class="[
+              KAHOOT_TILES[idx % 4]!.bg,
+              state.phase === 'REVEAL' && state.grammar.correctValues && !state.grammar.correctValues.includes(c.value) ? 'opacity-40 scale-[0.98]' : '',
+              state.phase === 'REVEAL' && state.grammar.correctValues?.includes(c.value) ? 'ring-4 ring-white shadow-lg scale-[1.01]' : ''
+            ]"
+          >
+            <div class="flex items-center gap-3">
+              <span class="grid place-items-center size-10 rounded-xl bg-black/20 shrink-0"><GameTileShape
+                :index="idx"
+                class="size-5"
+              /></span>
+              <img
+                v-if="c.imageRef"
+                :src="mediaUrl(c.imageRef)"
+                alt=""
+                class="size-16 rounded-lg object-cover bg-white/20"
+              >
+              <span class="text-xl sm:text-2xl font-extrabold leading-snug flex-1">{{ state.grammar.type === 'TRUE_FALSE' ? tfLabel(c.value) : c.text }}</span>
+              <UIcon
+                v-if="state.phase === 'REVEAL' && state.grammar.correctValues?.includes(c.value)"
+                name="i-lucide-check-circle-2"
+                class="size-8 shrink-0"
+              />
+            </div>
+            <div
+              v-if="state.phase === 'REVEAL' && state.distribution"
+              class="flex items-center gap-2 text-sm font-bold"
+            >
+              <div class="flex-1 h-2.5 rounded-full bg-black/25 overflow-hidden">
+                <div
+                  class="h-full bg-white/90 rounded-full transition-all duration-500"
+                  :style="{ width: `${distPct(idx)}%` }"
+                />
+              </div>
+              <span class="font-mono shrink-0">{{ state.distribution[idx] ?? 0 }} ({{ distPct(idx) }}%)</span>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Any other exercise: shown as the phones see it; the answer and how the room did after -->
+      <div
+        v-else
+        class="grid gap-5"
+        :class="state.phase === 'REVEAL' ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''"
+      >
+        <div class="min-w-0 text-lg">
+          <LmsQuestionPlayer
+            :key="state.grammar.question.id"
+            :question="state.grammar.question"
+            :index="state.questionIndex"
+            :model-value="null"
+            hide-points
+            hide-feedback
+            disabled
+          />
+        </div>
+        <aside
+          v-if="state.phase === 'REVEAL'"
+          class="flex flex-col gap-4 animate-[game-rise_450ms_ease-out_both]"
+          data-testid="live-grammar-answer"
+        >
+          <div class="rounded-2xl bg-success/10 ring-1 ring-success/30 p-4 flex flex-col gap-2">
+            <p class="text-xs font-black uppercase tracking-wide text-success flex items-center gap-1.5">
+              <UIcon
+                name="i-lucide-check-circle-2"
+                class="size-4"
+              />{{ t('vocabLive.rightAnswer') }}
+            </p>
+            <ul class="flex flex-col gap-1">
+              <li
+                v-for="(line, li) in state.grammar.answerLines ?? []"
+                :key="li"
+                class="font-extrabold text-highlighted text-lg leading-snug"
+              >
+                {{ line }}
+              </li>
+            </ul>
+          </div>
+          <div
+            v-if="state.grammar.tally"
+            class="rounded-2xl border border-default bg-default p-4 flex flex-col gap-3"
+          >
+            <div class="flex h-3 rounded-full overflow-hidden bg-elevated">
+              <div
+                v-for="seg in tallySegments"
+                :key="seg.key"
+                :class="seg.bar"
+                class="h-full transition-all duration-700"
+                :style="{ width: `${seg.pct}%` }"
+              />
+            </div>
+            <ul class="grid grid-cols-2 gap-2 text-sm">
+              <li
+                v-for="seg in tallySegments"
+                :key="seg.key"
+                class="flex items-center gap-2"
+              >
+                <span
+                  class="size-2.5 rounded-full"
+                  :class="seg.bar"
+                />
+                <span class="text-muted">{{ seg.label }}</span>
+                <span class="ms-auto font-mono font-black text-highlighted">{{ seg.count }}</span>
+              </li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Who has answered (while the question runs) -->
+      <div
+        v-if="state.phase === 'QUESTION' && state.playerCount <= 60"
+        class="flex flex-wrap gap-1.5"
+      >
+        <span
+          v-for="p in state.players"
+          :key="p.id"
+          class="inline-flex items-center gap-1 ps-0.5 pe-2 py-0.5 rounded-full text-xs font-semibold border"
+          :class="p.answered ? 'bg-primary/10 border-primary/30 text-primary' : 'border-default text-dimmed'"
+        ><GameAvatar
+          :id="p.avatar"
+          :name="p.name"
+          size="xs"
+        />{{ p.name }}</span>
       </div>
     </main>
 
@@ -1116,9 +1397,13 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         <span
           v-for="p in state.players"
           :key="p.id"
-          class="px-2 py-0.5 rounded-full text-xs font-semibold border"
+          class="inline-flex items-center gap-1 ps-0.5 pe-2 py-0.5 rounded-full text-xs font-semibold border"
           :class="p.answered ? 'bg-primary/10 border-primary/30 text-primary' : 'border-default text-dimmed'"
-        >{{ p.name }}</span>
+        ><GameAvatar
+          :id="p.avatar"
+          :name="p.name"
+          size="xs"
+        />{{ p.name }}</span>
       </div>
     </main>
 
@@ -1162,6 +1447,12 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
             class="grid place-items-center size-11 rounded-xl text-2xl shrink-0"
             :style="{ backgroundColor: r.row.color ?? undefined }"
           >{{ r.row.emoji }}</span>
+          <GameAvatar
+            v-else
+            :id="r.row.avatar"
+            :name="r.row.name"
+            size="md"
+          />
           <span
             class="font-black text-xl flex-1 truncate"
             :class="i === 0 ? '' : 'text-highlighted'"
@@ -1293,57 +1584,6 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
         >
           {{ t('vocabLive.savedToClass', { group: state.groupName }) }}
         </p>
-        <div class="flex flex-wrap items-center justify-center gap-2 mt-2">
-          <UButton
-            :label="t('vocabLive.playAgain')"
-            icon="i-lucide-rotate-ccw"
-            color="primary"
-            size="lg"
-            :loading="busyAction === 'play_again'"
-            data-testid="live-play-again"
-            @click="sendAction('play_again')"
-          />
-          <UButton
-            :to="`/api/vocab/live/games/${state.gameId}/results.csv`"
-            external
-            download
-            :label="t('vocabLive.downloadCsv')"
-            icon="i-lucide-download"
-            color="neutral"
-            variant="outline"
-            size="lg"
-            data-testid="live-csv"
-          />
-          <UButton
-            v-if="!practice"
-            :label="t('vocabLive.makePractice')"
-            icon="i-lucide-layers"
-            color="neutral"
-            variant="outline"
-            size="lg"
-            :disabled="!state.hardestWords.some(w => w.wrong > 0)"
-            :loading="busyAction === 'practice'"
-            data-testid="live-practice"
-            @click="makePracticeDeck"
-          />
-          <UButton
-            v-else
-            :to="`/teacher/vocabulary/${practice.deckId}`"
-            :label="t('vocabLive.openPractice', { n: practice.cards })"
-            icon="i-lucide-arrow-right"
-            color="success"
-            variant="soft"
-            size="lg"
-          />
-          <UButton
-            :label="t('vocabLive.backToDeck')"
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
-            size="lg"
-            :to="`/teacher/vocabulary/${state.deckId}`"
-          />
-        </div>
       </div>
 
       <div
@@ -1360,6 +1600,12 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
             class="podium-name flex flex-col items-center gap-1 max-w-full"
             :data-up="podiumUp(entry.rank)"
           >
+            <GameAvatar
+              v-if="entry.avatar"
+              :id="entry.avatar"
+              :name="entry.title"
+              :size="entry.rank === 1 ? 'xl' : 'lg'"
+            />
             <p class="font-black text-base sm:text-xl text-highlighted truncate max-w-full">
               {{ entry.title }}
             </p>
@@ -1398,7 +1644,7 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
             name="i-lucide-flame"
             class="size-5 text-rose-500"
           />
-          {{ t('vocabLive.hardestWords') }}
+          {{ isGrammar ? t('vocabLive.hardestQuestions') : t('vocabLive.hardestWords') }}
         </h3>
         <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div
@@ -1409,7 +1655,10 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <p class="font-extrabold text-highlighted truncate">
+                <p
+                  class="font-extrabold text-highlighted"
+                  :class="isGrammar ? 'line-clamp-2' : 'truncate'"
+                >
                   {{ w.term }}
                 </p>
                 <p class="text-sm text-muted truncate">
@@ -1417,6 +1666,7 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
                 </p>
               </div>
               <UButton
+                v-if="!isGrammar"
                 icon="i-lucide-volume-2"
                 color="neutral"
                 variant="ghost"
@@ -1459,6 +1709,11 @@ const countdownItems = computed(() => [0, 3, 5].map(s => ({ label: s ? t('vocabL
                 class="text-lg"
                 :title="p.team.name"
               >{{ p.team.emoji }}</span>
+              <GameAvatar
+                :id="p.avatar"
+                :name="p.name"
+                size="sm"
+              />
               <span class="font-bold text-highlighted truncate">{{ p.name }}</span>
             </div>
             <div class="flex items-center gap-4 text-sm shrink-0">

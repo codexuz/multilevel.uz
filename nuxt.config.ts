@@ -153,7 +153,10 @@ export default defineNuxtConfig({
         '@nuxt/ui > prosemirror-transform',
         '@nuxt/ui > prosemirror-model',
         '@nuxt/ui > prosemirror-view',
-        '@nuxt/ui > prosemirror-gapcursor'
+        '@nuxt/ui > prosemirror-gapcursor',
+        // The editor's tables (components/builder/RichEditor.vue) and Nuxt UI's bubble menu must share one copy.
+        '@nuxt/ui > prosemirror-tables',
+        '@tiptap/extension-table'
       ]
     }
   },

@@ -150,6 +150,7 @@ watch(view, v => router.replace({ query: { ...route.query, view: v === 'results'
 const panel = ref<'ai' | 'themes' | 'properties' | null>(props.topic.games.length ? 'properties' : 'ai')
 const assignOpen = ref(false)
 const homework = ref<{ refresh: () => void } | null>(null)
+const liveOpen = ref(false)
 const questionCount = computed(() => props.topic.games.reduce((n, g) => n + g.questions.length, 0))
 const tooFew = computed(() => questionCount.value < MIN_GRAMMAR_QUESTIONS ? t('authoring.needQuestions', { n: MIN_GRAMMAR_QUESTIONS }) : null)
 
@@ -360,6 +361,19 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
     @theme="pickTheme"
     @remove="removeTopic"
   >
+    <template #actions>
+      <UButton
+        :label="t('vocabLive.liveGame')"
+        icon="i-lucide-radio"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="hidden sm:inline-flex"
+        :disabled="!questionCount"
+        data-testid="open-live-modal"
+        @click="liveOpen = true"
+      />
+    </template>
     <template #rail>
       <div class="flex-1 overflow-y-auto p-2.5 flex lg:flex-col gap-2">
         <button
@@ -824,5 +838,11 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
     :title="topic.title"
     :blocked="tooFew"
     @assigned="homework?.refresh()"
+  />
+  <VocabLiveHostModal
+    v-model:open="liveOpen"
+    :grammar-topic-id="topic.id"
+    :deck-title="topic.title"
+    :card-count="questionCount"
   />
 </template>
