@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { DEFAULT_VOCAB_LIVE_CONFIG, LIVE_LIMITS, normalizeLiveConfig, type VocabLiveConfig, type VocabLiveMode } from '#shared/utils/vocab-live'
 import { GRAMMAR_QUESTION_TYPES } from '#shared/utils/grammar'
-import { LMS_QUESTION_META, type LmsQuestionType } from '#shared/utils/lms'
+import type { LmsQuestionType } from '#shared/utils/lms'
 
 /**
  * Opens a live game for a deck, or a grammar topic (`grammarTopicId`; then `cardCount` is its
@@ -49,12 +49,6 @@ const typeOptions = computed(() => GRAMMAR_QUESTION_TYPES
 const chosenTypes = ref<LmsQuestionType[]>([])
 const chosenCount = computed(() => typeOptions.value.filter(o => chosenTypes.value.includes(o.type)).reduce((n, o) => n + o.count, 0))
 const allTypesChosen = computed(() => typeOptions.value.every(o => chosenTypes.value.includes(o.type)))
-function toggleType(type: LmsQuestionType) {
-  chosenTypes.value = chosenTypes.value.includes(type) ? chosenTypes.value.filter(x => x !== type) : [...chosenTypes.value, type]
-}
-function chooseAllTypes() {
-  chosenTypes.value = allTypesChosen.value ? [] : typeOptions.value.map(o => o.type)
-}
 // Every question of the chosen types, unless the host asks for fewer.
 watch(chosenCount, (n) => {
   if (isGrammar.value) form.questionCount = Math.max(1, n)
@@ -219,56 +213,11 @@ function winnerLabel(g: HistoryRow): string {
             {{ t('vocabLive.secQuestions') }}
           </h3>
           <!-- A grammar game: the exercise types to play -->
-          <div
+          <VocabLiveTypePicker
             v-if="isGrammar && typeOptions.length"
-            class="flex flex-col gap-2"
-            data-testid="live-grammar-types"
-          >
-            <div class="flex items-center justify-between gap-3">
-              <p
-                id="live-types-label"
-                class="text-sm font-medium text-default"
-              >
-                {{ t('vocabLive.exerciseTypes') }}
-              </p>
-              <UButton
-                :label="allTypesChosen ? t('vocabLive.typesNone') : t('vocabLive.typesAll')"
-                size="xs"
-                color="neutral"
-                variant="link"
-                @click="chooseAllTypes"
-              />
-            </div>
-            <div
-              role="group"
-              aria-labelledby="live-types-label"
-              class="grid grid-cols-2 sm:grid-cols-3 gap-2"
-            >
-              <button
-                v-for="o in typeOptions"
-                :key="o.type"
-                type="button"
-                role="checkbox"
-                :aria-checked="chosenTypes.includes(o.type)"
-                class="rounded-lg border px-2.5 py-2 text-start flex items-center gap-2 transition cursor-pointer"
-                :class="chosenTypes.includes(o.type) ? 'border-primary bg-primary/5 text-highlighted' : 'border-default text-muted hover:border-accented'"
-                :data-testid="`live-type-${o.type}`"
-                @click="toggleType(o.type)"
-              >
-                <UIcon
-                  :name="chosenTypes.includes(o.type) ? 'i-lucide-square-check' : 'i-lucide-square'"
-                  class="size-4 shrink-0"
-                  :class="chosenTypes.includes(o.type) ? 'text-primary' : 'text-dimmed'"
-                />
-                <UIcon
-                  :name="LMS_QUESTION_META[o.type].icon"
-                  class="size-4 shrink-0"
-                />
-                <span class="text-sm font-semibold truncate flex-1">{{ t(`lmsq.${o.type}.label`) }}</span>
-                <span class="text-xs font-mono text-muted shrink-0">{{ o.count }}</span>
-              </button>
-            </div>
-          </div>
+            v-model="chosenTypes"
+            :counts="typeCounts ?? {}"
+          />
           <div
             v-if="!isGrammar"
             class="grid sm:grid-cols-2 gap-3"

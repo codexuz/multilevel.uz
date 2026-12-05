@@ -334,6 +334,11 @@ function grammarSelection(pool: GrammarLiveSource[], types: readonly string[] | 
   const picked = pool.filter(q => types.includes(q.type))
   return picked.length ? picked : pool
 }
+function grammarTypeCounts(pool: GrammarLiveSource[]) {
+  const counts: Partial<Record<LmsQuestionType, number>> = {}
+  for (const q of pool) counts[q.type as LmsQuestionType] = (counts[q.type as LmsQuestionType] ?? 0) + 1
+  return counts
+}
 /**
  * A config for this room, its question count capped by the questions there are (for a grammar game,
  * those of the chosen types). A grammar game has no Relay (its questions are not one-tap cards).
@@ -579,6 +584,8 @@ function buildHostState(room: LiveRoom) {
     answeredCount: room.roundAnswers.size,
     question: questionView(room),
     grammar: grammarView(room, true),
+    /** A grammar game: the topic's questions by exercise type (the lobby's type picker). */
+    grammarTypeCounts: isGrammar(room) ? grammarTypeCounts(room.grammarPool) : null,
     distribution: room.phase === 'REVEAL' ? optionCounts(room) : null,
     hardestWords: room.phase === 'FINISHED' ? summarizeHardestWords([...room.wordStats.values()], 8) : [] as LiveWordStat[]
   }
