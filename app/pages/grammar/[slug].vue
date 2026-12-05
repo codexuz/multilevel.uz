@@ -74,12 +74,14 @@ const decode = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').
 const rule = computed(() => {
   const toc: { id: string, label: string }[] = []
   let n = 0
-  const html = (topic.value?.explanation ?? '').replace(/<(h[2-4])([^>]*)>([\s\S]*?)<\/\1>/gi, (_m, tag: string, attrs: string, inner: string) => {
-    const id = `rule-${++n}`
-    const label = decode(inner)
-    if (label) toc.push({ id, label })
-    return `<${tag} id="${id}"${attrs.replace(/\s+id="[^"]*"/i, '')}>${inner}</${tag}>`
-  })
+  const html = (topic.value?.explanation ?? '')
+    .replace(/<(h[2-4])([^>]*)>([\s\S]*?)<\/\1>/gi, (_m, tag: string, attrs: string, inner: string) => {
+      const id = `rule-${++n}`
+      const label = decode(inner)
+      if (label) toc.push({ id, label })
+      return `<${tag} id="${id}"${attrs.replace(/\s+id="[^"]*"/i, '')}>${inner}</${tag}>`
+    })
+    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, m => `<div class="lesson-table-wrap">${m}</div>`)
   return { html, toc, empty: !decode(html) }
 })
 
@@ -634,21 +636,34 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
   border-radius: 0.75rem;
   padding: 0.85rem 1.1rem;
 }
-.lesson-prose :deep(table) {
-  display: block;
+.lesson-prose :deep(.lesson-table-wrap) {
   width: 100%;
   overflow-x: auto;
-  border-collapse: separate;
-  border-spacing: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.75rem;
+  background: var(--ui-bg);
+}
+.lesson-prose :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 0.95rem;
   line-height: 1.5;
 }
 .lesson-prose :deep(th),
 .lesson-prose :deep(td) {
   border-bottom: 1px solid var(--ui-border);
-  padding: 0.6rem 0.85rem;
+  border-inline-end: 1px solid var(--ui-border);
+  padding: 0.65rem 0.9rem;
   text-align: start;
   vertical-align: top;
+}
+.lesson-prose :deep(th:last-child),
+.lesson-prose :deep(td:last-child) {
+  border-inline-end: 0;
+}
+.lesson-prose :deep(tr:last-child > td),
+.lesson-prose :deep(tr:last-child > th) {
+  border-bottom: 0;
 }
 .lesson-prose :deep(th) {
   background: var(--ui-bg-elevated);
@@ -656,8 +671,10 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
   font-weight: 800;
   white-space: nowrap;
 }
-.lesson-prose :deep(tr:first-child > *:first-child) { border-start-start-radius: 0.5rem; }
-.lesson-prose :deep(tr:first-child > *:last-child) { border-start-end-radius: 0.5rem; }
+.lesson-prose :deep(td p),
+.lesson-prose :deep(th p) {
+  margin: 0;
+}
 
 .lesson-prose--mistakes { font-size: 1rem; }
 .lesson-prose--mistakes :deep(strong) { background: none; padding: 0; }

@@ -2,11 +2,12 @@
 import type { EditorToolbarItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/vue-3'
 import TextAlign from '@tiptap/extension-text-align'
+import { TableKit } from '@tiptap/extension-table'
 import { mediaUrl, uploadFile } from '~/services/http'
 
 const props = withDefaults(defineProps<{
   placeholder?: string
-  /** 'full' shows headings, alignment and image upload; 'basic' only inline marks and lists. */
+  /** 'full' shows headings, alignment, tables and image upload; 'basic' only inline marks and lists. */
   toolbar?: 'full' | 'basic'
   minHeight?: string
 }>(), { toolbar: 'full', minHeight: 'min-h-40' })
@@ -17,7 +18,10 @@ const imageFile = ref<File | null>(null)
 const uploading = ref(false)
 const editorRef = ref<{ editor?: Editor }>()
 
-const extensions = [TextAlign.configure({ types: ['heading', 'paragraph'] })]
+const extensions = [
+  TextAlign.configure({ types: ['heading', 'paragraph'] }),
+  TableKit.configure({ table: { resizable: false } })
+]
 
 const basicItems: EditorToolbarItem[][] = [
   [
@@ -64,11 +68,33 @@ const fullItems: EditorToolbarItem[][] = [
     { kind: 'textAlign', align: 'right', icon: 'i-lucide-align-right', tooltip: { text: 'Align right' } },
     { kind: 'textAlign', align: 'justify', icon: 'i-lucide-align-justify', tooltip: { text: 'Justify' } }
   ],
-  [{ slot: 'upload', icon: 'i-lucide-image-up' }],
+  [{ slot: 'table', icon: 'i-lucide-table' }, { slot: 'upload', icon: 'i-lucide-image-up' }],
   basicItems[2]!
 ]
 
 const items = computed(() => props.toolbar === 'full' ? fullItems : basicItems)
+
+function tableMenuItems(ed?: Editor) {
+  const inTable = !!ed?.isActive('table')
+  return [
+    [
+      {
+        label: 'Insert table (3×3)',
+        icon: 'i-lucide-table',
+        onSelect: () => ed?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+      }
+    ],
+    ...(inTable
+      ? [[
+          { label: 'Add row below', icon: 'i-lucide-between-horizontal-end', onSelect: () => ed?.chain().focus().addRowAfter().run() },
+          { label: 'Add column right', icon: 'i-lucide-between-vertical-end', onSelect: () => ed?.chain().focus().addColumnAfter().run() },
+          { label: 'Delete row', icon: 'i-lucide-trash-2', onSelect: () => ed?.chain().focus().deleteRow().run() },
+          { label: 'Delete column', icon: 'i-lucide-trash-2', onSelect: () => ed?.chain().focus().deleteColumn().run() },
+          { label: 'Delete table', icon: 'i-lucide-table-2', color: 'error' as const, onSelect: () => ed?.chain().focus().deleteTable().run() }
+        ]]
+      : [])
+  ]
+}
 
 watch(imageFile, async (file) => {
   if (!file) return
@@ -102,6 +128,19 @@ watch(imageFile, async (file) => {
       :items="items"
       class="border-b border-default px-2 py-1 overflow-x-auto sticky top-0 bg-default z-10"
     >
+      <template #table>
+        <UDropdownMenu :items="tableMenuItems(editor)">
+          <UTooltip text="Table">
+            <UButton
+              icon="i-lucide-table"
+              :color="editor?.isActive('table') ? 'primary' : 'neutral'"
+              :variant="editor?.isActive('table') ? 'soft' : 'ghost'"
+              size="sm"
+              aria-label="Table"
+            />
+          </UTooltip>
+        </UDropdownMenu>
+      </template>
       <template #upload>
         <UFileUpload
           v-model="imageFile"
