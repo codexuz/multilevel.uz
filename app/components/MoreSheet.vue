@@ -12,9 +12,10 @@ const colorMode = useColorMode()
 const route = useRoute()
 
 const hasGroup = computed(() => (me.value?.classes?.length ?? 0) > 0)
-/** The pages in the sheet (the tab bar has Dashboard, Tests, Courses and Results). */
+/** The pages in the sheet (the tab bar has Dashboard, Tests, Discover and Results). */
 interface MoreLink { label: string, icon: string, to: string, badge?: string }
 const links = computed<MoreLink[]>(() => [
+  { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' },
   { label: t('nav.groups'), icon: 'i-lucide-users', to: '/groups' },
   { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' },
   ...(hasGroup.value ? [{ label: t('nav.online'), icon: 'i-lucide-video', to: '/online' }] : []),

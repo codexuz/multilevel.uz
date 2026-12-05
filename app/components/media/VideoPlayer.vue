@@ -25,7 +25,7 @@ interface YtPlayer {
 }
 type YtNamespace = { Player: new (el: HTMLElement, opts: Record<string, unknown>) => YtPlayer, PlayerState: Record<string, number> }
 
-const props = withDefaults(defineProps<{ src: string, title?: string | null, poster?: string | null }>(), { title: null, poster: null })
+const props = withDefaults(defineProps<{ src: string, title?: string | null, poster?: string | null, autoplay?: boolean }>(), { title: null, poster: null, autoplay: false })
 const { t } = useI18n()
 
 const ytId = computed(() => youtubeId(props.src))
@@ -228,6 +228,8 @@ function onFullChange() {
 onMounted(() => {
   window.addEventListener(MEDIA_PLAY_EVENT, onOtherPlay)
   document.addEventListener('fullscreenchange', onFullChange)
+  // Opened on purpose (a guide's button): start at once, as the tap that opened it allows.
+  if (props.autoplay && !embed.value) start()
 })
 onBeforeUnmount(() => {
   window.removeEventListener(MEDIA_PLAY_EVENT, onOtherPlay)
@@ -428,7 +430,7 @@ const played = computed(() => (duration.value ? current.value / duration.value :
             class="size-4.5"
           />
         </button>
-        <span class="text-xs sm:text-sm tabular-nums text-white/90 ms-1">{{ clockTime(current) }} / {{ clockTime(duration) }}</span>
+        <span class="text-xs sm:text-sm tabular-nums whitespace-nowrap text-white/90 ms-1">{{ clockTime(current) }} / {{ clockTime(duration) }}</span>
 
         <div class="ms-auto flex items-center gap-1">
           <button

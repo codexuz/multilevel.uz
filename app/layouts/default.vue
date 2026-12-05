@@ -58,7 +58,7 @@ const bottomLinks = computed<NavigationMenuItem[]>(() => [
 const tabBar = computed(() => [
   ...(loggedIn.value ? [{ label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/dashboard' }] : []),
   { label: t('nav.tests'), icon: 'i-lucide-clipboard-list', to: '/tests' },
-  { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' },
+  ...(loggedIn.value ? [{ label: t('discover.nav'), icon: 'i-lucide-sparkles', to: '/discover' }] : [{ label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' }]),
   ...(loggedIn.value
     ? [{ label: t('nav.resultsShort'), icon: 'i-lucide-chart-column', to: '/results' }]
     : [{ label: t('nav.signIn'), icon: 'i-lucide-log-in', to: `/login?next=${encodeURIComponent(route.fullPath)}` }])

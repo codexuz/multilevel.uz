@@ -4012,5 +4012,30 @@
       "addShort": "Add picture",
       "changeShort": "Change"
     }
+  },
+  "guide": {
+    "watch": "Watch guide",
+    "titleFor": "How to use {page}",
+    "shrink": "Small player",
+    "grow": "Make it bigger",
+    "close": "Close guide",
+    "admin": {
+      "title": "Video guides",
+      "text": "A short video for each main page of the student app. Pages with a guide show a glowing \"Watch guide\" button until the learner has watched it. Paste a YouTube, Vimeo or video file link, or upload a video (MP4, WebM or MOV, up to 100 MB).",
+      "link": "Video link",
+      "heading": "Heading (optional)",
+      "upload": "Upload",
+      "on": "On",
+      "off": "No guide",
+      "badLink": "Use a full link that starts with https://",
+      "kindFile": "Video file",
+      "saved": "Guide saved",
+      "removed": "Guide removed",
+      "tooBig": "The video is larger than 100 MB. Put it on YouTube and paste the link instead.",
+      "uploadFailed": "Could not upload the video",
+      "preview": "Preview",
+      "hide": "Hide",
+      "remove": "Remove"
+    }
   }
 }

@@ -4012,5 +4012,30 @@
       "addShort": "Rasm qo‘shish",
       "changeShort": "Almashtirish"
     }
+  },
+  "guide": {
+    "watch": "Video qo‘llanma",
+    "titleFor": "{page}dan qanday foydalaniladi",
+    "shrink": "Kichik pleyer",
+    "grow": "Kattalashtirish",
+    "close": "Yopish",
+    "admin": {
+      "title": "Video qo‘llanmalar",
+      "text": "O‘quvchi ilovasining har bir asosiy sahifasi uchun qisqa video. Qo‘llanmasi bor sahifada o‘quvchi uni ko‘rmaguncha «Video qo‘llanma» tugmasi porlab turadi. YouTube, Vimeo yoki video fayl havolasini qo‘ying yoki videoni yuklang (MP4, WebM yoki MOV, 100 MB gacha).",
+      "link": "Video havolasi",
+      "heading": "Sarlavha (ixtiyoriy)",
+      "upload": "Yuklash",
+      "on": "Yoqilgan",
+      "off": "Video yo‘q",
+      "badLink": "https:// bilan boshlanadigan to‘liq havola kiriting",
+      "kindFile": "Video fayl",
+      "saved": "Qo‘llanma saqlandi",
+      "removed": "Qo‘llanma o‘chirildi",
+      "tooBig": "Video 100 MB dan katta. Uni YouTube’ga joylab, havolasini qo‘ying.",
+      "uploadFailed": "Videoni yuklab bo‘lmadi",
+      "preview": "Ko‘rish",
+      "hide": "Yashirish",
+      "remove": "O‘chirish"
+    }
   }
 }
