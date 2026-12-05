@@ -557,125 +557,131 @@ onBeforeUnmount(() => {
               />
             </UCard>
 
-            <UCard
-              variant="outline"
-              :ui="{
-                header: 'flex items-center justify-between gap-2 p-3.5 sm:p-4',
-                body: 'py-7 px-4 sm:py-10 sm:px-6 flex flex-col items-center text-center gap-4 min-h-56 sm:min-h-64 justify-center',
-                footer: 'grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2 p-3.5 sm:p-4'
-              }"
+            <GameFlipCard
+              :key="activeCard.id"
+              v-slot="{ side }"
+              :flipped="flashFlipped"
             >
-              <template #header>
-                <UPageList class="flex-row flex-wrap items-center gap-1.5 min-w-0">
-                  <UBadge
-                    v-if="activeCard.partOfSpeech"
-                    :label="activeCard.partOfSpeech"
-                    color="neutral"
-                    variant="outline"
-                    size="xs"
-                  />
-                  <UBadge
-                    :label="statusBadge(activeCard).label"
-                    :color="statusBadge(activeCard).color"
-                    variant="soft"
-                    size="xs"
-                  />
-                </UPageList>
-                <UButton
-                  v-if="canSpeak"
-                  icon="i-lucide-volume-2"
-                  :aria-label="t('deckStudy.listen')"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  square
-                  class="shrink-0"
-                  @click="speak(activeCard.term)"
-                />
-              </template>
-
-              <UPageHeader
-                :title="activeCard.term"
-                :description="activeCard.ipa || undefined"
+              <UCard
+                variant="outline"
                 :ui="{
-                  root: 'border-0 py-0 text-center w-full',
-                  container: 'items-center',
-                  wrapper: 'min-w-0 w-full',
-                  title: 'text-2xl sm:text-4xl break-words',
-                  description: 'text-sm mt-1 break-words'
+                  header: 'flex items-center justify-between gap-2 p-3.5 sm:p-4',
+                  body: 'py-7 px-4 sm:py-10 sm:px-6 flex flex-col items-center text-center gap-4 min-h-56 sm:min-h-64 justify-center',
+                  footer: 'grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2 p-3.5 sm:p-4'
                 }"
-              />
+              >
+                <template #header>
+                  <UPageList class="flex-row flex-wrap items-center gap-1.5 min-w-0">
+                    <UBadge
+                      v-if="activeCard.partOfSpeech"
+                      :label="activeCard.partOfSpeech"
+                      color="neutral"
+                      variant="outline"
+                      size="xs"
+                    />
+                    <UBadge
+                      :label="statusBadge(activeCard).label"
+                      :color="statusBadge(activeCard).color"
+                      variant="soft"
+                      size="xs"
+                    />
+                  </UPageList>
+                  <UButton
+                    v-if="canSpeak"
+                    icon="i-lucide-volume-2"
+                    :aria-label="t('deckStudy.listen')"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    square
+                    class="shrink-0"
+                    @click="speak(activeCard.term)"
+                  />
+                </template>
 
-              <template v-if="flashFlipped">
-                <USeparator class="max-w-md" />
-                <UBadge
-                  v-if="translationOf(activeCard)"
-                  :label="translationOf(activeCard)!"
-                  color="primary"
-                  variant="soft"
-                  size="lg"
-                  class="max-w-full"
-                  :ui="{ label: 'whitespace-normal text-center' }"
-                />
                 <UPageHeader
-                  :description="activeCard.definition"
+                  :title="activeCard.term"
+                  :description="activeCard.ipa || undefined"
                   :ui="{
-                    root: 'border-0 py-0 text-center w-full max-w-xl',
+                    root: 'border-0 py-0 text-center w-full',
                     container: 'items-center',
                     wrapper: 'min-w-0 w-full',
-                    description: 'text-sm sm:text-base text-highlighted mt-0 break-words'
+                    title: 'text-2xl sm:text-4xl break-words',
+                    description: 'text-sm mt-1 break-words'
                   }"
                 />
-                <UAlert
-                  v-if="activeCard.example"
-                  color="neutral"
-                  variant="soft"
-                  icon="i-lucide-quote"
-                  :description="activeCard.example"
-                  class="w-full max-w-xl text-start"
-                />
-              </template>
 
-              <UButton
-                v-else
-                :label="t('deckStudy.tapToFlip')"
-                icon="i-lucide-rotate-cw"
-                color="primary"
-                variant="soft"
-                size="md"
-                class="max-w-full"
-                :ui="{ base: 'h-auto py-2.5 px-4', label: 'whitespace-normal text-center leading-snug' }"
-                @click="flashFlipped = true"
-              />
+                <template v-if="side">
+                  <USeparator class="max-w-md" />
+                  <UBadge
+                    v-if="translationOf(activeCard)"
+                    :label="translationOf(activeCard)!"
+                    color="primary"
+                    variant="soft"
+                    size="lg"
+                    class="max-w-full"
+                    :ui="{ label: 'whitespace-normal text-center' }"
+                  />
+                  <UPageHeader
+                    :description="activeCard.definition"
+                    :ui="{
+                      root: 'border-0 py-0 text-center w-full max-w-xl',
+                      container: 'items-center',
+                      wrapper: 'min-w-0 w-full',
+                      description: 'text-sm sm:text-base text-highlighted mt-0 break-words'
+                    }"
+                  />
+                  <UAlert
+                    v-if="activeCard.example"
+                    color="neutral"
+                    variant="soft"
+                    icon="i-lucide-quote"
+                    :description="activeCard.example"
+                    class="w-full max-w-xl text-start"
+                  />
+                </template>
 
-              <template #footer>
                 <UButton
-                  :label="t('deckStudy.flip')"
+                  v-else
+                  :label="t('deckStudy.tapToFlip')"
                   icon="i-lucide-rotate-cw"
-                  color="neutral"
-                  variant="outline"
-                  class="col-span-2 sm:col-span-1 sm:order-2 justify-center"
-                  @click="flashFlipped = !flashFlipped"
-                />
-                <UButton
-                  :label="t('deckStudy.prev')"
-                  icon="i-lucide-arrow-left"
-                  color="neutral"
-                  variant="ghost"
-                  class="sm:order-1 justify-center"
-                  :disabled="flashIndex === 0"
-                  @click="prevCard"
-                />
-                <UButton
-                  :label="t('deckStudy.next')"
-                  trailing-icon="i-lucide-arrow-right"
                   color="primary"
-                  class="sm:order-3 justify-center"
-                  :disabled="flashIndex >= flashOrder.length - 1"
-                  @click="nextCard"
+                  variant="soft"
+                  size="md"
+                  class="max-w-full"
+                  :ui="{ base: 'h-auto py-2.5 px-4', label: 'whitespace-normal text-center leading-snug' }"
+                  @click="flashFlipped = true"
                 />
-              </template>
-            </UCard>
+
+                <template #footer>
+                  <UButton
+                    :label="t('deckStudy.flip')"
+                    icon="i-lucide-rotate-cw"
+                    color="neutral"
+                    variant="outline"
+                    class="col-span-2 sm:col-span-1 sm:order-2 justify-center"
+                    @click="flashFlipped = !flashFlipped"
+                  />
+                  <UButton
+                    :label="t('deckStudy.prev')"
+                    icon="i-lucide-arrow-left"
+                    color="neutral"
+                    variant="ghost"
+                    class="sm:order-1 justify-center"
+                    :disabled="flashIndex === 0"
+                    @click="prevCard"
+                  />
+                  <UButton
+                    :label="t('deckStudy.next')"
+                    trailing-icon="i-lucide-arrow-right"
+                    color="primary"
+                    class="sm:order-3 justify-center"
+                    :disabled="flashIndex >= flashOrder.length - 1"
+                    @click="nextCard"
+                  />
+                </template>
+              </UCard>
+            </GameFlipCard>
           </template>
         </template>
 

@@ -232,10 +232,8 @@ const { stage: boardStage, shown: boardShown } = useStandingsShuffle({
   rows: () => state.value?.leaderboard ?? [],
   active: () => state.value?.phase === 'LEADERBOARD',
   limit: 10,
-  holdMs: 1100,
-  onShuffle: (moved) => {
-    if (moved) playLiveSound('swoosh', muted.value)
-  }
+  holdMs: 1100
+  // The standings between questions are silent: sound is for the questions and the final podium.
 })
 /** Where I stood before this question (the server says how far I climbed). */
 const myRankBefore = computed(() => (state.value?.me?.rank ?? 0) + Math.max(0, state.value?.me?.rankDelta ?? 0))
@@ -265,15 +263,11 @@ function handleIncomingState(next: PlayerState) {
     return
   }
 
-  // Feedback sounds on reveal / relay events / finish
+  // Sounds: relay events (a question in play) and the finish; the answer screen is quiet
   if (prev && prev.phase !== 'QUESTION' && next.phase === 'QUESTION') myScoreBefore.value = next.me?.score ?? 0
   if (prev && prev.phase !== 'REVEAL' && next.phase === 'REVEAL') {
-    if (next.myAnswer?.correct === true) {
-      playLiveSound('correct', muted.value)
-      fireConfetti({ count: 90, origin: { x: 0.5, y: 0.3 }, spread: 100, power: 13 })
-    } else if (next.myAnswer?.correct === false) {
-      playLiveSound('wrong', muted.value)
-    }
+    // The answer screen is quiet (sound is for the questions and the final podium): confetti only.
+    if (next.myAnswer?.correct === true) fireConfetti({ count: 90, origin: { x: 0.5, y: 0.3 }, spread: 100, power: 13 })
   }
   if (next.phase === 'RELAY_RACING' && next.relay?.lastEvent && next.relay.lastEvent.at > lastRelayEventAt) {
     lastRelayEventAt = next.relay.lastEvent.at
@@ -836,7 +830,6 @@ onBeforeUnmount(() => {
               :value="state.me.score"
               :from="Math.min(myScoreBefore, state.me.score)"
               :delay="1100"
-              @start="playCountTicks($event, muted)"
             /> {{ t('vocabLive.pts') }}
           </p>
         </div>
@@ -931,7 +924,6 @@ onBeforeUnmount(() => {
               :from="0"
               :delay="350"
               :duration="800"
-              @start="playCountTicks($event, muted)"
             /> {{ t('vocabLive.pts') }}
           </p>
           <UBadge
@@ -1120,7 +1112,6 @@ onBeforeUnmount(() => {
               :from="0"
               :delay="350"
               :duration="800"
-              @start="playCountTicks($event, muted)"
             /> {{ t('vocabLive.pts') }}
           </p>
           <p
