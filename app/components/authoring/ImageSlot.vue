@@ -120,7 +120,6 @@ const ratio = computed(() => props.shape === 'square' ? 'aspect-square' : 'aspec
       v-model:open="open"
       :title="label"
       :suggest="suggest"
-      :shape="shape"
       @pick="model = $event"
     />
   </div>

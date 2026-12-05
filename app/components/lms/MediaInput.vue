@@ -77,7 +77,6 @@ const clear = (kind: 'imageRef' | 'audioRef') => { model.value = { ...model.valu
         v-model:open="pickerOpen"
         :title="t('qe.addPicture')"
         :suggest="model.text"
-        shape="square"
         @pick="model = { ...model, imageRef: $event }"
       />
     </div>

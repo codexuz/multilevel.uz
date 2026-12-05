@@ -2,9 +2,9 @@
 import { uploadFile } from '~/services/http'
 
 /**
- * Where a teacher finds a picture (server/utils/media.ts): Unsplash photos, their own upload, or one the
- * AI draws. Picking one closes the picker and hands back its address. Unsplash shows each
- * photographer's credit and is told when a photo is used, as its guidelines ask.
+ * Where a teacher finds a picture (server/utils/media.ts): Unsplash photos or their own upload. Picking
+ * one closes the picker and hands back its address. Unsplash shows each photographer's credit and is
+ * told when a photo is used, as its guidelines ask. (AI-drawn pictures are off: they cost too much.)
  */
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
@@ -12,25 +12,22 @@ const props = defineProps<{
   title?: string
   /** A first search, e.g. the word on the card. */
   suggest?: string | null
-  /** Wide pictures (backgrounds, covers) or square ones (cards, answers): the AI draws to fit. */
-  shape?: 'wide' | 'square'
 }>()
 const emit = defineEmits<{ pick: [url: string] }>()
 const { t } = useI18n()
 const toast = useToast()
 
 interface StockPhoto { id: string, thumb: string, url: string, alt: string, color: string | null, width: number, height: number, credit: { name: string, url: string }, downloadLocation: string }
-type Source = 'photos' | 'upload' | 'ai'
+type Source = 'photos' | 'upload'
 
-const { data: sources } = useLazyFetch<{ unsplash: boolean, ai: boolean }>('/api/media/sources', { default: () => ({ unsplash: false, ai: false }), immediate: true, server: false })
+const { data: sources } = useLazyFetch<{ unsplash: boolean }>('/api/media/sources', { default: () => ({ unsplash: false }), immediate: true, server: false })
 const source = ref<Source>('photos')
 watch(sources, (s) => {
   if (!s.unsplash && source.value === 'photos') source.value = 'upload'
 }, { immediate: true })
 const navItems = computed(() => [
   ...(sources.value.unsplash ? [{ value: 'photos' as const, label: t('authoring.media.photos'), icon: 'i-lucide-image' }] : []),
-  { value: 'upload' as const, label: t('authoring.media.upload'), icon: 'i-lucide-upload' },
-  ...(sources.value.ai ? [{ value: 'ai' as const, label: t('authoring.media.ai'), icon: 'i-lucide-wand-sparkles' }] : [])
+  { value: 'upload' as const, label: t('authoring.media.upload'), icon: 'i-lucide-upload' }
 ])
 
 // ---- Unsplash ----
@@ -98,26 +95,6 @@ async function upload(file?: File | null) {
 function onDrop(e: DragEvent) {
   dragging.value = false
   upload(e.dataTransfer?.files?.[0])
-}
-
-// ---- the AI ----
-const prompt = ref('')
-const drawing = ref(false)
-const drawnUrl = ref<string | null>(null)
-watch(open, (o) => {
-  if (o && !prompt.value && props.suggest) prompt.value = props.suggest
-})
-async function draw() {
-  if (prompt.value.trim().length < 3) return
-  drawing.value = true
-  drawnUrl.value = null
-  try {
-    drawnUrl.value = (await $fetch<{ url: string }>('/api/media/draw', { method: 'POST', body: { prompt: prompt.value, shape: props.shape ?? 'wide' } })).url
-  } catch (e) {
-    toast.add({ title: t('authoring.media.drawFailed'), description: errorMessage(e), color: 'error' })
-  } finally {
-    drawing.value = false
-  }
 }
 
 function done(url: string) {
@@ -256,7 +233,7 @@ function done(url: string) {
 
         <!-- Upload -->
         <section
-          v-else-if="source === 'upload'"
+          v-else
           class="p-4 sm:p-6 flex"
         >
           <label
@@ -285,71 +262,6 @@ function done(url: string) {
               @change="upload(($event.target as HTMLInputElement).files?.[0]); ($event.target as HTMLInputElement).value = ''"
             >
           </label>
-        </section>
-
-        <!-- The AI -->
-        <section
-          v-else
-          class="p-4 sm:p-6 flex flex-col gap-4"
-        >
-          <form
-            class="flex flex-col gap-2"
-            @submit.prevent="draw"
-          >
-            <UFormField
-              :label="t('authoring.media.describe')"
-              :hint="t('authoring.media.perDay')"
-            >
-              <UTextarea
-                v-model="prompt"
-                :rows="2"
-                autoresize
-                :maxlength="600"
-                :placeholder="t('authoring.media.describePlaceholder')"
-                class="w-full"
-              />
-            </UFormField>
-            <div>
-              <UButton
-                type="submit"
-                icon="i-lucide-wand-sparkles"
-                :label="drawnUrl ? t('authoring.media.drawAgain') : t('authoring.media.draw')"
-                :loading="drawing"
-                :disabled="prompt.trim().length < 3"
-              />
-            </div>
-          </form>
-          <div
-            class="flex-1 grid place-items-center rounded-xl bg-elevated/60 overflow-hidden min-h-56"
-            :class="shape === 'square' ? 'aspect-square max-w-sm' : 'aspect-[3/2]'"
-          >
-            <USkeleton
-              v-if="drawing"
-              class="size-full"
-            />
-            <img
-              v-else-if="drawnUrl"
-              :src="drawnUrl"
-              :alt="prompt"
-              class="size-full object-cover"
-            >
-            <p
-              v-else
-              class="text-sm text-muted px-6 text-center"
-            >
-              {{ t('authoring.media.drawHint') }}
-            </p>
-          </div>
-          <div
-            v-if="drawnUrl && !drawing"
-            class="flex justify-end"
-          >
-            <UButton
-              icon="i-lucide-check"
-              :label="t('authoring.media.useThis')"
-              @click="done(drawnUrl)"
-            />
-          </div>
         </section>
       </div>
     </template>
