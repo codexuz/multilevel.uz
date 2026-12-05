@@ -3704,7 +3704,9 @@
       "startPractice": "Start practice",
       "worksheet": "Printable worksheet",
       "lessons": "Lessons"
-    }
+    },
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen"
   },
   "discover": {
     "nav": "Discover",

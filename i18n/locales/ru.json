@@ -3704,7 +3704,9 @@
       "startPractice": "Начать практику",
       "worksheet": "Рабочий лист для печати",
       "lessons": "Уроки"
-    }
+    },
+    "fullScreen": "Во весь экран",
+    "exitFullScreen": "Выйти из полноэкранного режима"
   },
   "discover": {
     "nav": "Обзор",

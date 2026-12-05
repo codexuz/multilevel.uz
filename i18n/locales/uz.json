@@ -3704,7 +3704,9 @@
       "startPractice": "Mashqni boshlash",
       "worksheet": "Chop etiladigan ish varaqasi",
       "lessons": "Darslar"
-    }
+    },
+    "fullScreen": "To‘liq ekran",
+    "exitFullScreen": "To‘liq ekrandan chiqish"
   },
   "discover": {
     "nav": "Kashf etish",

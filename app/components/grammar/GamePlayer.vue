@@ -7,11 +7,14 @@ const props = defineProps<{
   title: string
   questions: LmsQuestionDto[]
   signedIn: boolean
+  /** Played over the whole screen (the page shows the button that turns it on and off). */
+  immersive?: boolean
 }>()
 
 const emit = defineEmits<{
   finished: [result: { percent: number, stars: number | null, best: Record<string, number> | null, xp: number }]
   exit: []
+  immersive: [on: boolean]
 }>()
 
 const { t } = useI18n()
@@ -215,6 +218,17 @@ function onKey(e: KeyboardEvent) {
         size="xs"
         :aria-label="muted ? t('grammar.unmute') : t('grammar.mute')"
         @click="muted = !muted"
+      />
+      <UButton
+        :icon="immersive ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :aria-label="immersive ? t('grammar.exitFullScreen') : t('grammar.fullScreen')"
+        :title="immersive ? t('grammar.exitFullScreen') : t('grammar.fullScreen')"
+        :aria-pressed="!!immersive"
+        data-testid="grammar-fullscreen"
+        @click="emit('immersive', !immersive)"
       />
     </div>
 

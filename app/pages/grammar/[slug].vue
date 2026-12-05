@@ -157,6 +157,56 @@ function exitGame() {
   void refresh()
 }
 
+// Full screen: the round over the whole window in the topic's colours, and the browser's own full
+// screen where it has one (not iPhone Safari), so nothing else is in view. Esc, or leaving the
+// browser's full screen, brings it back into the page.
+const immersive = ref(false)
+const stage = ref<HTMLElement | null>(null)
+let nativeFull = false
+async function setImmersive(on: boolean) {
+  immersive.value = on
+  if (on) {
+    await nextTick()
+    const el = document.documentElement
+    if (el.requestFullscreen && !document.fullscreenElement) {
+      nativeFull = await el.requestFullscreen({ navigationUI: 'hide' }).then(() => true, () => false)
+    }
+    // The layer itself takes focus (not the button), so Enter still checks the answer.
+    stage.value?.focus({ preventScroll: true })
+  } else {
+    if (nativeFull && document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+    nativeFull = false
+    await nextTick()
+    document.querySelector<HTMLElement>('[data-testid="grammar-fullscreen"]')?.focus({ preventScroll: true })
+  }
+}
+function onFullscreenChange() {
+  if (!document.fullscreenElement && nativeFull) {
+    nativeFull = false
+    if (immersive.value) void setImmersive(false)
+  }
+}
+function onImmersiveKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && immersive.value) {
+    e.preventDefault()
+    void setImmersive(false)
+  }
+}
+watch(immersive, on => document.documentElement.classList.toggle('overflow-hidden', on))
+watch(playing, (p) => {
+  if (!p && immersive.value) void setImmersive(false)
+})
+onMounted(() => {
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  window.addEventListener('keydown', onImmersiveKey)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  window.removeEventListener('keydown', onImmersiveKey)
+  document.documentElement.classList.remove('overflow-hidden')
+  if (nativeFull && document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+})
+
 const downloadingPdf = ref(false)
 async function downloadPdf() {
   if (!topic.value) return
@@ -338,19 +388,44 @@ const swatch = (theme: string | null) => getKahootTheme(normalizeKahootTheme(the
           <div
             v-if="playing"
             class="rounded-[var(--card-radius)] p-2 sm:p-5"
+            :class="immersive && 'min-h-96'"
             :style="{ background: canvas }"
           >
-            <div class="rounded-xl bg-default/95 backdrop-blur-sm p-3 sm:p-5 shadow-lg">
-              <GrammarGamePlayer
-                :slug="topic.slug"
-                :game-id="playing.gameId"
-                :title="playing.title"
-                :questions="playing.questions"
-                :signed-in="topic.signedIn"
-                @finished="onFinished"
-                @exit="exitGame"
-              />
-            </div>
+            <!-- One player whether in the page or over the whole screen, so turning it never loses the round. -->
+            <Teleport
+              to="body"
+              :disabled="!immersive"
+            >
+              <div
+                ref="stage"
+                :class="immersive ? 'grammar-stage fixed inset-0 z-50 flex overflow-y-auto overscroll-contain outline-none' : 'contents'"
+                :style="immersive ? { background: canvas } : undefined"
+                :role="immersive ? 'dialog' : undefined"
+                :aria-modal="immersive ? 'true' : undefined"
+                :aria-label="immersive ? playing.title : undefined"
+                :tabindex="immersive ? -1 : undefined"
+                data-testid="grammar-stage"
+              >
+                <div :class="immersive ? 'm-auto w-full max-w-4xl px-3 py-4 sm:p-8 pb-safe' : 'contents'">
+                  <div
+                    class="rounded-xl bg-default/95 backdrop-blur-sm p-3 sm:p-5 shadow-lg"
+                    :class="immersive && 'sm:p-8 shadow-2xl'"
+                  >
+                    <GrammarGamePlayer
+                      :slug="topic.slug"
+                      :game-id="playing.gameId"
+                      :title="playing.title"
+                      :questions="playing.questions"
+                      :signed-in="topic.signedIn"
+                      :immersive="immersive"
+                      @finished="onFinished"
+                      @exit="exitGame"
+                      @immersive="setImmersive"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Teleport>
           </div>
 
           <ol
