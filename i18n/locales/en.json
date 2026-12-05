@@ -3102,7 +3102,12 @@
     "translateTitle": "Translator",
     "translating": "Translating…",
     "unmute": "Unmute",
-    "untimed": "No timer"
+    "untimed": "No timer",
+    "translateInto": "Translate into",
+    "listen": "Listen",
+    "copied": "Copied",
+    "copyFailed": "Could not copy",
+    "resize": "Resize (drag, or use the arrow keys)"
   },
   "courseFile": {
     "import": "Import course",
