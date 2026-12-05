@@ -152,6 +152,12 @@ const assignOpen = ref(false)
 const homework = ref<{ refresh: () => void } | null>(null)
 const liveOpen = ref(false)
 const questionCount = computed(() => props.topic.games.reduce((n, g) => n + g.questions.length, 0))
+/** The topic's questions by exercise type (a live game asks the types the host picks). */
+const typeCounts = computed(() => {
+  const counts: Partial<Record<LmsQuestionType, number>> = {}
+  for (const g of props.topic.games) for (const q of g.questions) counts[q.type as LmsQuestionType] = (counts[q.type as LmsQuestionType] ?? 0) + 1
+  return counts
+})
 const tooFew = computed(() => questionCount.value < MIN_GRAMMAR_QUESTIONS ? t('authoring.needQuestions', { n: MIN_GRAMMAR_QUESTIONS }) : null)
 
 // ---- the rule (autosaved) ----
@@ -844,5 +850,6 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
     :grammar-topic-id="topic.id"
     :deck-title="topic.title"
     :card-count="questionCount"
+    :type-counts="typeCounts"
   />
 </template>

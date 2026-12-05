@@ -3568,9 +3568,13 @@
     "partlyRight": "Partly right",
     "sendAnswer": "Send answer",
     "minQuestionsAlert": "Add a game with questions to this topic to host it live.",
-    "grammarCountHelp": "This topic has {n} questions, played in order.",
+    "grammarCountHelp": "{n} questions of the chosen types, played in the topic’s order.",
     "grammarTimeHelp": "Longer exercises (matching, sorting, gaps) get up to twice this time.",
-    "avatarCredit": "Animated emoji: Noto Emoji by Google (CC BY 4.0)"
+    "avatarCredit": "Animated emoji: Noto Emoji by Google (CC BY 4.0)",
+    "exerciseTypes": "Exercise types",
+    "typesAll": "Select all",
+    "typesNone": "Clear",
+    "pickTypesAlert": "Pick at least one exercise type to play."
   },
   "grammar": {
     "nav": "Featured grammar",

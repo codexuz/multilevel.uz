@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { DEFAULT_VOCAB_LIVE_CONFIG, LIVE_LIMITS, normalizeLiveConfig, type VocabLiveConfig, type VocabLiveMode } from '#shared/utils/vocab-live'
+import { GRAMMAR_QUESTION_TYPES } from '#shared/utils/grammar'
+import { LMS_QUESTION_META, type LmsQuestionType } from '#shared/utils/lms'
 
 /**
  * Opens a live game for a deck, or a grammar topic (`grammarTopicId`; then `cardCount` is its
- * question count, every question is asked by default, and there is no Relay): the mode, the questions, the pacing (going on by itself, the
+ * question count, `typeCounts` its questions by exercise type, the host picks the types to play (all
+ * by default), every question of them is asked by default, and there is no Relay): the mode, the questions, the pacing (going on by itself, the
  * countdown, the leaderboard, a time limit), the teams, the scoring, and who may join (anyone with
  * the PIN, or one group's students in class mode). The last settings are remembered.
  */
@@ -12,6 +15,8 @@ const props = defineProps<{
   grammarTopicId?: string | null
   deckTitle: string
   cardCount: number
+  /** A grammar topic's questions by exercise type. */
+  typeCounts?: Partial<Record<LmsQuestionType, number>>
 }>()
 const isGrammar = computed(() => !!props.grammarTopicId)
 
@@ -36,6 +41,25 @@ interface HistoryRow {
   } | null
 }
 
+// ---- a grammar game: which exercise types it asks ----
+/** The topic's exercise types, in the editor's order, with how many questions each has. */
+const typeOptions = computed(() => GRAMMAR_QUESTION_TYPES
+  .map(type => ({ type, count: props.typeCounts?.[type] ?? 0 }))
+  .filter(o => o.count > 0))
+const chosenTypes = ref<LmsQuestionType[]>([])
+const chosenCount = computed(() => typeOptions.value.filter(o => chosenTypes.value.includes(o.type)).reduce((n, o) => n + o.count, 0))
+const allTypesChosen = computed(() => typeOptions.value.every(o => chosenTypes.value.includes(o.type)))
+function toggleType(type: LmsQuestionType) {
+  chosenTypes.value = chosenTypes.value.includes(type) ? chosenTypes.value.filter(x => x !== type) : [...chosenTypes.value, type]
+}
+function chooseAllTypes() {
+  chosenTypes.value = allTypesChosen.value ? [] : typeOptions.value.map(o => o.type)
+}
+// Every question of the chosen types, unless the host asks for fewer.
+watch(chosenCount, (n) => {
+  if (isGrammar.value) form.questionCount = Math.max(1, n)
+})
+
 const history = ref<HistoryRow[]>([])
 const launching = ref(false)
 const { data: classesData, execute: loadClasses } = useLazyFetch<{ classes: Array<{ id: string, name: string, archived: boolean }> }>('/api/classes', { default: () => ({ classes: [] }), immediate: false })
@@ -48,7 +72,8 @@ watch(open, async (isOpen) => {
   Object.assign(form, normalizeLiveConfig({ ...DEFAULT_VOCAB_LIVE_CONFIG, locale: uiLocale(), ...saved, groupId: null }, props.cardCount))
   form.questionCount = Math.min(form.questionCount, Math.max(4, props.cardCount))
   if (isGrammar.value) {
-    form.questionCount = props.cardCount
+    chosenTypes.value = typeOptions.value.map(o => o.type)
+    form.questionCount = chosenCount.value || props.cardCount
     if (form.mode === 'RELAY') form.mode = 'CLASSIC'
   }
   void loadClasses()
@@ -101,19 +126,23 @@ const groupItems = computed(() => [
 ])
 const timeChips = [10, 20, 30, 60]
 
-const maxQuestions = computed(() => (isGrammar.value ? Math.max(1, props.cardCount) : Math.max(4, props.cardCount)))
+/** A grammar game without type counts (an older caller) asks from every question. */
+const grammarSize = computed(() => (typeOptions.value.length ? chosenCount.value : props.cardCount))
+const maxQuestions = computed(() => (isGrammar.value ? Math.max(1, grammarSize.value) : Math.max(4, props.cardCount)))
 const minQuestions = computed(() => Math.min(LIVE_LIMITS.questionCount[0], maxQuestions.value))
-const canLaunch = computed(() => props.cardCount >= (isGrammar.value ? 1 : 4) && !launching.value)
+const canLaunch = computed(() => (isGrammar.value ? grammarSize.value >= 1 : props.cardCount >= 4) && !launching.value)
 const isTeams = computed(() => form.mode !== 'CLASSIC')
 
 async function launch() {
   if (!canLaunch.value) return
   launching.value = true
   try {
-    const config = normalizeLiveConfig(form, props.cardCount)
-    try { localStorage.setItem(STORE, JSON.stringify({ ...config, groupId: null })) } catch {}
+    const config = normalizeLiveConfig(form, isGrammar.value ? grammarSize.value : props.cardCount)
+    // The exercise types belong to this topic: not remembered for the next game.
+    try { localStorage.setItem(STORE, JSON.stringify({ ...config, groupId: null, grammarTypes: [] })) } catch {}
     const source = isGrammar.value ? { grammarTopicId: props.grammarTopicId } : { deckId: props.deckId }
-    const res = await $fetch<{ pin: string }>('/api/vocab/live', { method: 'POST', body: { ...source, ...config, questionCount: Math.min(form.questionCount, maxQuestions.value) } })
+    const grammarTypes = isGrammar.value && typeOptions.value.length && !allTypesChosen.value ? chosenTypes.value : []
+    const res = await $fetch<{ pin: string }>('/api/vocab/live', { method: 'POST', body: { ...source, ...config, grammarTypes, questionCount: Math.min(form.questionCount, maxQuestions.value) } })
     open.value = false
     await navigateTo(`/teacher/vocabulary/live/${res.pin}`)
   } catch (e) {
@@ -149,7 +178,7 @@ function winnerLabel(g: HistoryRow): string {
           color="warning"
           variant="soft"
           icon="i-lucide-alert-triangle"
-          :title="isGrammar ? t('vocabLive.minQuestionsAlert') : t('vocabLive.minCardsAlert')"
+          :title="isGrammar ? (typeOptions.length && !chosenTypes.length ? t('vocabLive.pickTypesAlert') : t('vocabLive.minQuestionsAlert')) : t('vocabLive.minCardsAlert')"
         />
 
         <!-- Mode -->
@@ -189,6 +218,57 @@ function winnerLabel(g: HistoryRow): string {
           <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
             {{ t('vocabLive.secQuestions') }}
           </h3>
+          <!-- A grammar game: the exercise types to play -->
+          <div
+            v-if="isGrammar && typeOptions.length"
+            class="flex flex-col gap-2"
+            data-testid="live-grammar-types"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <p
+                id="live-types-label"
+                class="text-sm font-medium text-default"
+              >
+                {{ t('vocabLive.exerciseTypes') }}
+              </p>
+              <UButton
+                :label="allTypesChosen ? t('vocabLive.typesNone') : t('vocabLive.typesAll')"
+                size="xs"
+                color="neutral"
+                variant="link"
+                @click="chooseAllTypes"
+              />
+            </div>
+            <div
+              role="group"
+              aria-labelledby="live-types-label"
+              class="grid grid-cols-2 sm:grid-cols-3 gap-2"
+            >
+              <button
+                v-for="o in typeOptions"
+                :key="o.type"
+                type="button"
+                role="checkbox"
+                :aria-checked="chosenTypes.includes(o.type)"
+                class="rounded-lg border px-2.5 py-2 text-start flex items-center gap-2 transition cursor-pointer"
+                :class="chosenTypes.includes(o.type) ? 'border-primary bg-primary/5 text-highlighted' : 'border-default text-muted hover:border-accented'"
+                :data-testid="`live-type-${o.type}`"
+                @click="toggleType(o.type)"
+              >
+                <UIcon
+                  :name="chosenTypes.includes(o.type) ? 'i-lucide-square-check' : 'i-lucide-square'"
+                  class="size-4 shrink-0"
+                  :class="chosenTypes.includes(o.type) ? 'text-primary' : 'text-dimmed'"
+                />
+                <UIcon
+                  :name="LMS_QUESTION_META[o.type].icon"
+                  class="size-4 shrink-0"
+                />
+                <span class="text-sm font-semibold truncate flex-1">{{ t(`lmsq.${o.type}.label`) }}</span>
+                <span class="text-xs font-mono text-muted shrink-0">{{ o.count }}</span>
+              </button>
+            </div>
+          </div>
           <div
             v-if="!isGrammar"
             class="grid sm:grid-cols-2 gap-3"
@@ -214,7 +294,7 @@ function winnerLabel(g: HistoryRow): string {
           >
             <UFormField
               :label="t('vocabLive.questionCount')"
-              :help="isGrammar ? t('vocabLive.grammarCountHelp', { n: cardCount }) : t('vocabLive.questionCountHelp', { n: cardCount })"
+              :help="isGrammar ? t('vocabLive.grammarCountHelp', { n: grammarSize }) : t('vocabLive.questionCountHelp', { n: cardCount })"
             >
               <UInputNumber
                 v-model="form.questionCount"

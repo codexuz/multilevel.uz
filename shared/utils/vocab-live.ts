@@ -1,3 +1,5 @@
+import type { LmsQuestionType } from './lms'
+import { GRAMMAR_QUESTION_TYPES } from './grammar'
 /**
  * Live classroom vocabulary games (Kahoot Classic, Kahoot Team Battle, and Quizlet Live Team Relay).
  * Shared types, team palette, question generator, scoring, and Quizlet Live option distribution.
@@ -52,6 +54,8 @@ export interface VocabLiveConfig {
   safeStreak: boolean
   /** Class mode: only this group's students join, with their own names, and results are saved to it. */
   groupId: string | null
+  /** A grammar game: the exercise types it asks (none listed = every type in the topic). */
+  grammarTypes: LmsQuestionType[]
 }
 
 export const DEFAULT_VOCAB_LIVE_CONFIG: VocabLiveConfig = {
@@ -76,7 +80,8 @@ export const DEFAULT_VOCAB_LIVE_CONFIG: VocabLiveConfig = {
   allowLateJoin: true,
   scoring: 'STANDARD',
   safeStreak: false,
-  groupId: null
+  groupId: null,
+  grammarTypes: []
 }
 
 export const LIVE_LIMITS = {
@@ -128,7 +133,10 @@ export function normalizeLiveConfig(raw: Partial<VocabLiveConfig> | null | undef
     allowLateJoin: bool('allowLateJoin'),
     scoring: pick(r.scoring, VOCAB_LIVE_SCORING, d.scoring),
     safeStreak: bool('safeStreak'),
-    groupId
+    groupId,
+    grammarTypes: Array.isArray(r.grammarTypes)
+      ? GRAMMAR_QUESTION_TYPES.filter(tp => (r.grammarTypes as unknown[]).includes(tp))
+      : [...d.grammarTypes]
   }
 }
 
