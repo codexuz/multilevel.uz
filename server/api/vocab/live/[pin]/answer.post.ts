@@ -6,6 +6,8 @@ export default defineEventHandler(async (event) => {
     optionIndex?: number
     optionText?: string
     roundId?: number
+    /** A grammar question's answer (the shape practice sends). */
+    answer?: unknown
   }>(event)
   return submitVocabLiveAnswer(pin, body ?? {})
 })

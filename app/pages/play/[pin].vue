@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { VocabLiveConfig } from '#shared/utils/vocab-live'
+import { grammarAnswerReady, type GrammarLiveMine, type GrammarLiveView, type LiveSource } from '#shared/utils/live-grammar'
+import { isLiveAvatar, randomLiveAvatar } from '#shared/utils/live-avatars'
 
 definePageMeta({ layout: 'game' })
 
@@ -18,6 +20,7 @@ useSeoMeta({
 
 interface RoomPreview {
   pin: string
+  source?: LiveSource
   deckTitle: string
   mode: VocabLiveConfig['mode']
   phase: string
@@ -46,10 +49,15 @@ interface PlayerState {
   pausedRemainingMs?: number
   double?: boolean
   teamChoices?: Array<LiveTeam & { count: number }>
-  leaderboard?: Array<{ id: string, name: string, score: number, rank: number, rankDelta: number }>
+  leaderboard?: Array<{ id: string, name: string, avatar?: string | null, score: number, rank: number, rankDelta: number }>
+  source?: LiveSource
+  /** A grammar game's question in play, and my answer to it. */
+  grammar?: GrammarLiveView | null
+  myGrammar?: GrammarLiveMine | null
   me?: {
     id: string
     name: string
+    avatar?: string | null
     score: number
     streak: number
     bestStreak: number
@@ -116,6 +124,59 @@ let es: EventSource | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let tickInterval: ReturnType<typeof setInterval> | null = null
 let lastRelayEventAt = 0
+
+// ---- my avatar (shared/utils/live-avatars.ts): picked when joining, changed in the lobby ----
+const AVATAR_KEY = 'live-avatar'
+const avatar = ref<string | null>(null)
+const avatarOpen = ref(false)
+onMounted(() => {
+  let saved: string | null = null
+  try { saved = localStorage.getItem(AVATAR_KEY) } catch {}
+  avatar.value = isLiveAvatar(saved) ? saved : randomLiveAvatar()
+})
+watch(avatar, (v) => {
+  if (!v) return
+  try { localStorage.setItem(AVATAR_KEY, v) } catch {}
+})
+/** In the game: another avatar for me (the room hears of it at once). */
+async function changeAvatar(id: string | null) {
+  if (!id || !session.value || id === state.value?.me?.avatar) return
+  try {
+    await $fetch(`/api/vocab/live/${encodeURIComponent(pin.value)}/avatar`, {
+      method: 'POST',
+      body: { playerId: session.value.playerId, token: session.value.token, avatar: id }
+    })
+  } catch (e) {
+    toast.add({ title: t('vocabLive.error'), description: errorMessage(e), color: 'error' })
+  }
+}
+watch(avatar, (id) => {
+  if (state.value && state.value.phase !== 'FINISHED') void changeAvatar(id)
+})
+
+// ---- a grammar question: my answer while I make it, then sent ----
+const grammarDraft = ref<unknown>(null)
+watch(() => [state.value?.grammar?.index, state.value?.phase === 'QUESTION'], () => {
+  if (!state.value?.myGrammar) grammarDraft.value = null
+})
+const grammarReady = computed(() => grammarAnswerReady(grammarDraft.value))
+async function submitGrammar(answer: unknown) {
+  if (!session.value || !state.value || state.value.phase !== 'QUESTION' || state.value.myGrammar || submitting.value) return
+  if (!grammarAnswerReady(answer)) return
+  submitting.value = true
+  try {
+    await $fetch(`/api/vocab/live/${encodeURIComponent(pin.value)}/answer`, {
+      method: 'POST',
+      body: { playerId: session.value.playerId, token: session.value.token, answer }
+    })
+  } catch (e) {
+    toast.add({ title: t('vocabLive.error'), description: errorMessage(e), color: 'error' })
+  } finally {
+    submitting.value = false
+  }
+}
+/** A true/false tile's words. */
+const tfLabel = (v: string) => (v === 'TRUE' ? t('vocabLive.true') : v === 'FALSE' ? t('vocabLive.false') : t('quiz.notGiven'))
 
 function forgetSession() {
   if (!import.meta.client) return
@@ -285,7 +346,7 @@ async function joinRoom() {
   try {
     const res = await $fetch<{ pin: string, playerId: string, token: string, name: string }>(`/api/vocab/live/${encodeURIComponent(pin.value)}/join`, {
       method: 'POST',
-      body: { name: cleanName }
+      body: { name: cleanName, avatar: avatar.value }
     })
     session.value = { playerId: res.playerId, token: res.token, name: res.name }
     if (import.meta.client) {
@@ -463,6 +524,12 @@ onBeforeUnmount(() => {
             <p class="text-sm text-muted">
               {{ t('vocabLive.classJoinText', { group: preview.classMode.groupName }) }}
             </p>
+            <div class="w-full text-start flex flex-col gap-2">
+              <p class="text-sm font-bold text-highlighted">
+                {{ t('vocabLive.pickAvatar') }}
+              </p>
+              <GameAvatarPicker v-model="avatar" />
+            </div>
             <UButton
               v-if="me"
               :label="t('vocabLive.joinAs', { name: me.name || '…' })"
@@ -504,6 +571,9 @@ onBeforeUnmount(() => {
                 class="w-full"
                 data-testid="live-nickname-input"
               />
+            </UFormField>
+            <UFormField :label="t('vocabLive.pickAvatar')">
+              <GameAvatarPicker v-model="avatar" />
             </UFormField>
 
             <UButton
@@ -552,6 +622,11 @@ onBeforeUnmount(() => {
       <!-- Compact mobile top bar -->
       <header class="sticky top-0 z-20 border-b border-default bg-default/90 backdrop-blur px-4 py-2.5 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
+          <GameAvatar
+            :id="state.me?.avatar"
+            :name="state.me?.name"
+            size="sm"
+          />
           <span
             v-if="state.team"
             class="text-xl shrink-0"
@@ -611,11 +686,18 @@ onBeforeUnmount(() => {
         v-if="state.phase === 'LOBBY'"
         class="flex-1 flex flex-col items-center justify-center p-5 text-center gap-5 max-w-md w-full mx-auto"
       >
-        <div class="grid place-items-center size-20 rounded-full bg-emerald-500/15 text-emerald-500">
-          <UIcon
-            name="i-lucide-check"
-            class="size-10"
+        <div class="relative">
+          <GameAvatar
+            :id="state.me?.avatar"
+            :name="state.me?.name"
+            size="xl"
           />
+          <span class="absolute -bottom-1 -end-1 grid place-items-center size-8 rounded-full bg-emerald-500 text-white ring-4 ring-default">
+            <UIcon
+              name="i-lucide-check"
+              class="size-4"
+            />
+          </span>
         </div>
 
         <div class="flex flex-col gap-1">
@@ -625,6 +707,23 @@ onBeforeUnmount(() => {
           <p class="text-sm text-muted">
             {{ t('vocabLive.watchScreen') }}
           </p>
+        </div>
+
+        <div class="w-full flex flex-col items-center gap-3">
+          <UButton
+            :label="avatarOpen ? t('vocabLive.avatarDone') : t('vocabLive.changeAvatar')"
+            :icon="avatarOpen ? 'i-lucide-check' : 'i-lucide-smile-plus'"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            data-testid="change-avatar"
+            @click="avatarOpen = !avatarOpen"
+          />
+          <GameAvatarPicker
+            v-if="avatarOpen"
+            v-model="avatar"
+            class="w-full"
+          />
         </div>
 
         <!-- Students choose their team -->
@@ -709,6 +808,12 @@ onBeforeUnmount(() => {
           class="rounded-2xl bg-primary text-inverted p-5 text-center flex flex-col gap-1 shadow-md animate-[game-pop_550ms_ease-out_both]"
           data-testid="play-place"
         >
+          <GameAvatar
+            :id="state.me.avatar"
+            :name="state.me.name"
+            size="lg"
+            class="mx-auto"
+          />
           <p class="text-sm font-bold opacity-90">
             {{ t('vocabLive.yourPlace') }}
           </p>
@@ -748,6 +853,11 @@ onBeforeUnmount(() => {
             :style="{ animationDelay: `${i * 70}ms` }"
           >
             <span class="font-mono font-black text-muted w-7">#{{ boardStage === 'before' ? i + 1 : r.row.rank }}</span>
+            <GameAvatar
+              :id="r.row.avatar"
+              :name="r.row.name"
+              size="sm"
+            />
             <span class="font-bold text-highlighted flex-1 truncate">{{ r.row.name }}</span>
             <span
               v-if="boardStage === 'after' && r.row.rankDelta > 0"
@@ -764,6 +874,196 @@ onBeforeUnmount(() => {
             />
           </li>
         </TransitionGroup>
+      </main>
+
+      <!-- PLAYER GRAMMAR QUESTION / REVEAL: every exercise type, answered as in practice -->
+      <main
+        v-else-if="(state.phase === 'QUESTION' || state.phase === 'REVEAL') && state.grammar"
+        class="flex-1 max-w-2xl w-full mx-auto p-4 flex flex-col gap-4"
+        data-testid="play-grammar"
+      >
+        <div class="flex items-center justify-between gap-3 text-xs font-bold text-muted">
+          <span class="min-w-0 truncate">{{ (state.questionIndex ?? 0) + 1 }} / {{ state.totalQuestions }} · {{ state.grammar.gameTitle }}<span
+            v-if="state.double"
+            class="ms-2 text-amber-500"
+          >{{ t('vocabLive.doublePoints') }}</span></span>
+          <span
+            v-if="state.phase === 'QUESTION'"
+            class="font-mono text-base font-black shrink-0"
+            :class="remainingSec <= 4 ? 'text-rose-500' : 'text-primary'"
+          >{{ remainingSec }}s</span>
+        </div>
+        <div
+          v-if="state.phase === 'QUESTION'"
+          class="h-2 rounded-full bg-elevated overflow-hidden"
+        >
+          <div
+            class="h-full rounded-full transition-all duration-150"
+            :class="remainingSec <= 4 ? 'bg-rose-500' : 'bg-primary'"
+            :style="{ width: `${timerPct}%` }"
+          />
+        </div>
+
+        <!-- How I did -->
+        <div
+          v-if="state.phase === 'REVEAL'"
+          class="rounded-2xl p-5 text-center text-white flex flex-col items-center gap-2 shadow-md"
+          :class="state.myAnswer?.correct
+            ? 'bg-emerald-600 animate-[game-pop_550ms_ease-out_both]'
+            : (state.myGrammar?.points ?? 0) > 0
+              ? 'bg-amber-500 animate-[game-pop_550ms_ease-out_both]'
+              : 'bg-rose-600 animate-[game-pop_450ms_ease-out_both,game-shake_400ms_ease-in-out_450ms]'"
+          data-testid="play-reveal"
+        >
+          <UIcon
+            :name="state.myAnswer?.correct ? 'i-lucide-check-circle-2' : (state.myGrammar?.points ?? 0) > 0 ? 'i-lucide-circle-dot' : 'i-lucide-x-circle'"
+            class="size-12"
+          />
+          <p class="text-2xl font-black">
+            {{ state.myAnswer?.correct ? t('vocabLive.correct') : (state.myGrammar?.points ?? 0) > 0 ? t('vocabLive.partlyRight') : state.myAnswer ? t('vocabLive.incorrect') : t('vocabLive.timeUp') }}
+          </p>
+          <p
+            v-if="(state.myGrammar?.points ?? 0) > 0"
+            class="text-lg font-mono font-extrabold"
+          >
+            +<GameCountUp
+              :value="state.myGrammar?.points ?? 0"
+              :from="0"
+              :delay="350"
+              :duration="800"
+              @start="playCountTicks($event, muted)"
+            /> {{ t('vocabLive.pts') }}
+          </p>
+          <UBadge
+            v-if="state.me"
+            :label="t('vocabLive.currentRank', { rank: state.me.rank, total: state.playerCount ?? 0 })"
+            color="neutral"
+            variant="solid"
+            class="mt-1"
+          />
+        </div>
+
+        <!-- Sent: waiting for the rest -->
+        <div
+          v-if="state.phase === 'QUESTION' && state.myGrammar"
+          class="flex-1 flex flex-col items-center justify-center gap-3 py-10 text-center"
+        >
+          <span class="grid place-items-center size-16 rounded-full bg-primary/10 text-primary">
+            <UIcon
+              name="i-lucide-send"
+              class="size-8"
+            />
+          </span>
+          <p class="font-extrabold text-highlighted text-lg">
+            {{ t('vocabLive.answerLocked') }}
+          </p>
+          <p class="text-sm text-muted">
+            {{ t('vocabLive.waitingOthers') }}
+          </p>
+        </div>
+
+        <!-- A tap question: the tiles -->
+        <template v-else-if="state.phase === 'QUESTION' && state.grammar.choices">
+          <div class="rounded-2xl border border-default bg-elevated/50 p-5 text-center flex flex-col items-center gap-2">
+            <p
+              v-if="state.grammar.question.prompt"
+              class="text-xl sm:text-2xl font-black text-highlighted leading-snug text-pretty"
+            >
+              {{ state.grammar.question.prompt }}
+            </p>
+            <p
+              v-if="state.grammar.question.context"
+              class="text-base font-semibold text-toned"
+            >
+              {{ state.grammar.question.context }}
+            </p>
+            <img
+              v-if="state.grammar.question.imageRef"
+              :src="mediaUrl(state.grammar.question.imageRef)"
+              alt=""
+              class="max-h-44 rounded-xl object-contain"
+            >
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+            <button
+              v-for="(c, idx) in state.grammar.choices"
+              :key="c.value"
+              type="button"
+              :disabled="submitting || !!state.paused"
+              class="rounded-2xl p-5 text-start flex items-center gap-3.5 shadow-sm transition cursor-pointer min-h-20"
+              :class="[KAHOOT_TILES[idx % 4]!.bg, KAHOOT_TILES[idx % 4]!.hover]"
+              data-testid="live-answer-tile"
+              @click="submitGrammar(c.value)"
+            >
+              <span class="grid place-items-center size-10 rounded-xl bg-black/20 shrink-0">
+                <GameTileShape
+                  :index="idx"
+                  class="size-5"
+                />
+              </span>
+              <img
+                v-if="c.imageRef"
+                :src="mediaUrl(c.imageRef)"
+                alt=""
+                class="size-14 rounded-lg object-cover bg-white/20"
+              >
+              <span class="text-lg font-extrabold leading-snug">{{ state.grammar.type === 'TRUE_FALSE' ? tfLabel(c.value) : c.text }}</span>
+            </button>
+          </div>
+        </template>
+
+        <!-- Any other exercise: answer it, then send -->
+        <template v-else-if="state.phase === 'QUESTION'">
+          <LmsQuestionPlayer
+            :key="state.grammar.question.id"
+            v-model="grammarDraft"
+            :question="state.grammar.question"
+            :index="state.questionIndex ?? 0"
+            hide-points
+            :disabled="!!state.paused"
+          />
+          <UButton
+            :label="t('vocabLive.sendAnswer')"
+            icon="i-lucide-send"
+            size="xl"
+            block
+            :loading="submitting"
+            :disabled="!grammarReady || !!state.paused"
+            class="sticky bottom-3 shadow-lg"
+            data-testid="play-grammar-send"
+            @click="submitGrammar(grammarDraft)"
+          />
+        </template>
+
+        <!-- The answer shown: my answer marked, or the right one -->
+        <template v-else-if="state.phase === 'REVEAL'">
+          <LmsQuestionPlayer
+            v-if="state.myGrammar"
+            :key="`r-${state.grammar.question.id}`"
+            :question="state.grammar.question"
+            :index="state.questionIndex ?? 0"
+            :model-value="state.myGrammar.answer"
+            :grade="state.myGrammar.grade"
+            hide-points
+            hide-feedback
+            disabled
+          />
+          <div
+            v-else-if="state.grammar.answerLines?.length"
+            class="rounded-2xl border border-default bg-elevated/40 p-4 flex flex-col gap-1.5"
+          >
+            <p class="text-xs font-extrabold text-muted">
+              {{ t('vocabLive.correctAnswerWas') }}
+            </p>
+            <p
+              v-for="(line, li) in state.grammar.answerLines"
+              :key="li"
+              class="font-bold text-highlighted"
+            >
+              {{ state.grammar.type === 'TRUE_FALSE' ? tfLabel(line) : line }}
+            </p>
+          </div>
+        </template>
       </main>
 
       <!-- PLAYER QUESTION / REVEAL (CLASSIC & TEAM_BATTLE) -->

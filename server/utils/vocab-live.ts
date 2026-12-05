@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm'
-import { classGroups, classMembers, vocabCards, vocabDecks, vocabLiveGames } from '../database/schema'
+import { classGroups, classMembers, grammarPlays, grammarTopics, vocabCards, vocabDecks, vocabLiveGames } from '../database/schema'
 import {
   LIVE_CONFIG_IN_GAME,
   TEAM_PALETTE,
@@ -18,10 +18,16 @@ import {
   type LiveWordStat,
   type VocabLiveConfig
 } from '../../shared/utils/vocab-live'
+import { grammarLiveChoices, grammarLiveSeconds, type GrammarLiveView, type LiveSource } from '../../shared/utils/live-grammar'
+import type { LmsQuestionGrade, LmsQuestionType } from '../../shared/utils/lms'
+import { isLiveAvatar, randomLiveAvatar } from '../../shared/utils/live-avatars'
+import { grammarAnswerLines, grammarLiveTopic, type GrammarLiveSource } from './live-grammar'
 
 /**
- * Live classroom vocabulary games: Classic (each for themselves), Team Battle (team averages) and
- * Relay (teams race; each phone holds some answers and only one holds the right one).
+ * Live classroom games: Classic (each for themselves), Team Battle (team averages) and Relay (teams
+ * race; each phone holds some answers and only one holds the right one). A game is played from a
+ * vocabulary deck, or (Classic and Team Battle) from a grammar topic: then every question of its games
+ * is asked in turn and marked like practice (server/utils/live-grammar.ts).
  *
  * A room lives in memory while it runs and is saved to its `vocab_live_games` row as it goes (the
  * `state` column), so a server restart picks the game up where it was: the next request for its PIN
@@ -44,6 +50,8 @@ interface LivePlayer {
   userId: string | null
   name: string
   avatarUrl: string | null
+  /** The emoji avatar picked when joining (shared/utils/live-avatars.ts). */
+  avatar: string | null
   teamId: string | null
   score: number
   streak: number
@@ -70,6 +78,16 @@ interface RoundAnswer {
   correct: boolean
   points: number
   elapsedMs: number
+  /** Grammar: what was sent, and its mark. */
+  answer?: unknown
+  grade?: LmsQuestionGrade
+}
+
+/** A grammar question in a game's running order. */
+interface GrammarLiveQuestion {
+  index: number
+  source: GrammarLiveSource
+  seconds: number
 }
 
 interface RelayTeamState {
@@ -99,12 +117,19 @@ interface WordTally {
 interface LiveRoom {
   gameId: string
   pin: string
-  deckId: string
+  source: LiveSource
+  /** The deck (vocabulary) or the topic (grammar): one of the two. */
+  deckId: string | null
+  grammarTopicId: string | null
+  /** The deck's or the topic's title. */
   deckTitle: string
   hostId: string
   groupName: string | null
   config: VocabLiveConfig
   cards: LiveCardSource[]
+  /** Grammar: the topic's questions with their keys, and those asked in this game. */
+  grammarPool: GrammarLiveSource[]
+  grammarQuestions: GrammarLiveQuestion[]
   phase: LivePhase
   players: Map<string, LivePlayer>
   teams: LiveTeam[]
@@ -168,15 +193,19 @@ function clearRoomTimers(room: LiveRoom) {
 
 function serializeRoom(room: LiveRoom) {
   return {
-    v: 2,
+    v: 3,
     gameId: room.gameId,
     pin: room.pin,
+    source: room.source,
     deckId: room.deckId,
+    grammarTopicId: room.grammarTopicId,
     deckTitle: room.deckTitle,
     hostId: room.hostId,
     groupName: room.groupName,
     config: room.config,
     cards: room.cards,
+    grammarPool: room.grammarPool,
+    grammarQuestions: room.grammarQuestions,
     phase: room.phase,
     players: [...room.players.values()],
     teams: room.teams,
@@ -207,7 +236,12 @@ type SavedRoom = ReturnType<typeof serializeRoom>
 function roomFromSaved(s: SavedRoom): LiveRoom {
   return {
     ...s,
-    players: new Map(s.players.map(p => [p.id, { ...p, answers: p.answers ?? [], lastRank: p.lastRank ?? null }])),
+    // Saved before grammar games existed: a deck game.
+    source: s.source ?? 'DECK',
+    grammarTopicId: s.grammarTopicId ?? null,
+    grammarPool: s.grammarPool ?? [],
+    grammarQuestions: s.grammarQuestions ?? [],
+    players: new Map(s.players.map(p => [p.id, { ...p, avatar: p.avatar ?? null, answers: p.answers ?? [], lastRank: p.lastRank ?? null }])),
     kickedUserIds: new Set(s.kickedUserIds ?? []),
     roundAnswers: new Map(s.roundAnswers),
     relayTeams: new Map(s.relayTeams.map(t => [t.id, t])),
@@ -288,6 +322,16 @@ async function generatePin(): Promise<string> {
 // ---------- teams ----------
 
 const isTeamMode = (room: LiveRoom) => room.config.mode !== 'CLASSIC'
+const isGrammar = (room: LiveRoom) => room.source === 'GRAMMAR'
+/** How many questions this game asks. */
+const questionTotal = (room: LiveRoom) => (isGrammar(room) ? room.grammarQuestions.length : room.questions.length)
+/** How many questions the source has (what the question count is capped by). */
+const sourceSize = (room: LiveRoom) => (isGrammar(room) ? room.grammarPool.length : room.cards.length)
+/** A config for this room: a grammar game has no Relay (its questions are not one-tap cards). */
+function roomConfig(room: Pick<LiveRoom, 'source'>, raw: Partial<VocabLiveConfig>, size: number, base?: VocabLiveConfig) {
+  const c = normalizeLiveConfig(raw, size, base)
+  return room.source === 'GRAMMAR' && c.mode === 'RELAY' ? { ...c, mode: 'CLASSIC' as const } : c
+}
 const teamOf = (room: LiveRoom, teamId: string | null) => (teamId ? room.teams.find(t => t.id === teamId) ?? null : null)
 const membersOf = (room: LiveRoom, teamId: string) => [...room.players.values()].filter(p => p.teamId === teamId)
 
@@ -369,6 +413,7 @@ function rankedPlayers(room: LiveRoom) {
       id: p.id,
       name: p.name,
       avatarUrl: p.avatarUrl,
+      avatar: p.avatar,
       userId: p.userId,
       teamId: p.teamId,
       team: teamOf(room, p.teamId),
@@ -429,8 +474,9 @@ function teamStandings(room: LiveRoom) {
 }
 
 function optionCounts(room: LiveRoom): number[] {
-  const q = room.questions[room.questionIndex]
-  const counts = Array.from({ length: q?.options.length ?? 4 }, () => 0)
+  const g = isGrammar(room) ? room.grammarQuestions[room.questionIndex] : null
+  const length = g ? grammarLiveChoices(g.source)?.length ?? 0 : room.questions[room.questionIndex]?.options.length ?? 4
+  const counts = Array.from({ length }, () => 0)
   for (const ans of room.roundAnswers.values()) {
     if (ans.optionIndex >= 0 && ans.optionIndex < counts.length) counts[ans.optionIndex]!++
   }
@@ -449,6 +495,7 @@ function timing(room: LiveRoom) {
 }
 
 function questionView(room: LiveRoom) {
+  if (isGrammar(room)) return null
   const q = room.questions[room.questionIndex]
   if (!q || (room.phase !== 'QUESTION' && room.phase !== 'REVEAL')) return null
   const shown = room.phase === 'REVEAL'
@@ -464,12 +511,44 @@ function questionView(room: LiveRoom) {
   }
 }
 
+/** The grammar question in play as everyone sees it (the answer in words once it is shown). */
+function grammarView(room: LiveRoom, host: boolean): GrammarLiveView | null {
+  const g = isGrammar(room) ? room.grammarQuestions[room.questionIndex] : null
+  if (!g || (room.phase !== 'QUESTION' && room.phase !== 'REVEAL')) return null
+  const shown = room.phase === 'REVEAL'
+  const q = g.source
+  const choices = grammarLiveChoices(q)
+  let tally: GrammarLiveView['tally'] = null
+  if (shown && host) {
+    tally = { correct: 0, partial: 0, wrong: 0, none: 0 }
+    for (const p of room.players.values()) {
+      const a = room.roundAnswers.get(p.id)
+      if (!a) tally.none++
+      else if (a.correct) tally.correct++
+      else if ((a.grade?.earned ?? 0) > 0) tally.partial++
+      else tally.wrong++
+    }
+  }
+  return {
+    index: g.index,
+    type: q.type as LmsQuestionType,
+    gameTitle: q.gameTitle,
+    question: { ...sanitizeQuestionForStudent(q), exerciseId: q.gameId, position: q.position } as GrammarLiveView['question'],
+    choices,
+    correctValues: shown && choices ? ((gradeLmsQuestion(q, null).expected ?? []) as string[]).map(v => String(v).toUpperCase()) : null,
+    answerLines: shown ? grammarAnswerLines(q) : null,
+    tally
+  }
+}
+
 function buildHostState(room: LiveRoom) {
   return {
     role: 'host' as const,
     gameId: room.gameId,
     pin: room.pin,
+    source: room.source,
     deckId: room.deckId,
+    grammarTopicId: room.grammarTopicId,
     deckTitle: room.deckTitle,
     groupName: room.groupName,
     config: room.config,
@@ -482,10 +561,11 @@ function buildHostState(room: LiveRoom) {
     teamList: room.teams,
     teams: teamStandings(room),
     questionIndex: room.questionIndex,
-    totalQuestions: room.questions.length,
-    double: isDoubleQuestion(room.config.scoring, room.questionIndex, room.questions.length),
+    totalQuestions: questionTotal(room),
+    double: isDoubleQuestion(room.config.scoring, room.questionIndex, questionTotal(room)),
     answeredCount: room.roundAnswers.size,
     question: questionView(room),
+    grammar: grammarView(room, true),
     distribution: room.phase === 'REVEAL' ? optionCounts(room) : null,
     hardestWords: room.phase === 'FINISHED' ? summarizeHardestWords([...room.wordStats.values()], 8) : [] as LiveWordStat[]
   }
@@ -503,6 +583,7 @@ function buildPlayerState(room: LiveRoom, playerId: string) {
   return {
     role: 'player' as const,
     pin: room.pin,
+    source: room.source,
     deckTitle: room.deckTitle,
     groupName: room.groupName,
     config: room.config,
@@ -521,9 +602,17 @@ function buildPlayerState(room: LiveRoom, playerId: string) {
     leaderboard: room.phase === 'LEADERBOARD' || room.phase === 'FINISHED' ? standings.slice(0, 5) : [],
     podium: room.phase === 'FINISHED' ? standings.slice(0, 3) : [],
     questionIndex: room.questionIndex,
-    totalQuestions: room.questions.length,
-    double: isDoubleQuestion(room.config.scoring, room.questionIndex, room.questions.length),
+    totalQuestions: questionTotal(room),
+    double: isDoubleQuestion(room.config.scoring, room.questionIndex, questionTotal(room)),
     question: questionView(room),
+    grammar: grammarView(room, false),
+    myGrammar: isGrammar(room) && myAnswer
+      ? {
+          answer: myAnswer.answer ?? null,
+          grade: room.phase === 'REVEAL' ? myAnswer.grade ?? null : null,
+          points: room.phase === 'REVEAL' ? myAnswer.points : null
+        }
+      : null,
     myAnswer: myAnswer
       ? {
           optionIndex: myAnswer.optionIndex,
@@ -583,17 +672,33 @@ async function commit(room: LiveRoom, saveNow = false) {
   else saveSoon(room)
 }
 
+/** A card's (or a grammar question's) right and wrong answers, for the hardest words (questions) at the end. */
 function recordWordStat(room: LiveRoom, player: LivePlayer, cardId: string, correct: boolean) {
   player.answers.push({ cardId, correct })
-  const card = room.cards.find(c => c.id === cardId)
-  if (!card) return
   let entry = room.wordStats.get(cardId)
   if (!entry) {
-    entry = { cardId, term: card.term, translation: localMeaningOf(card, room.config.locale), correct: 0, wrong: 0 }
+    const card = room.cards.find(c => c.id === cardId)
+    const q = card ? null : room.grammarPool.find(x => x.id === cardId)
+    if (!card && !q) return
+    entry = card
+      ? { cardId, term: card.term, translation: localMeaningOf(card, room.config.locale), correct: 0, wrong: 0 }
+      : { cardId, term: grammarStatLabel(q!), translation: q!.gameTitle, correct: 0, wrong: 0 }
     room.wordStats.set(cardId, entry)
   }
   if (correct) entry.correct++
   else entry.wrong++
+}
+
+/** A grammar question in a line: its prompt, or the sentence it is about. */
+function grammarStatLabel(q: GrammarLiveSource) {
+  // "Find the mistake." or "Make a sentence." says little: name the sentence instead.
+  const own = q.type === 'ERROR_SPOT'
+    ? q.context
+    : q.type === 'SENTENCE_BUILD'
+      ? grammarAnswerLines(q)[0]
+      : null
+  const text = (own || q.prompt || q.context || '').replace(/<[^>]+>/g, ' ').replace(/\{\{\s*\d+\s*\}\}/g, '___').replace(/\s+/g, ' ').trim()
+  return text.length > 90 ? `${text.slice(0, 88)}…` : text || q.gameTitle
 }
 
 // ---------- the clock ----------
@@ -637,7 +742,7 @@ const gameTimeUp = (room: LiveRoom) => room.gameEndsAt > 0 && Date.now() >= room
 
 /** The next question (after a countdown when set), or the end when there are none or the time is up. */
 async function goToQuestion(room: LiveRoom, index: number) {
-  if (index >= room.questions.length || gameTimeUp(room)) {
+  if (index >= questionTotal(room) || gameTimeUp(room)) {
     await finishLiveGame(room)
     return
   }
@@ -657,7 +762,8 @@ function beginQuestion(room: LiveRoom, index: number) {
   room.roundAnswers.clear()
   room.questionStartedAt = Date.now()
   room.questionPausedMs = 0
-  setPhase(room, 'QUESTION', room.config.timePerQuestion * 1000)
+  const g = isGrammar(room) ? room.grammarQuestions[index] : null
+  setPhase(room, 'QUESTION', (g ? g.seconds : room.config.timePerQuestion) * 1000)
 }
 
 function revealQuestion(room: LiveRoom) {
@@ -670,7 +776,7 @@ function revealQuestion(room: LiveRoom) {
 }
 
 async function afterReveal(room: LiveRoom) {
-  const last = room.questionIndex + 1 >= room.questions.length
+  const last = room.questionIndex + 1 >= questionTotal(room)
   if (last || gameTimeUp(room)) {
     await finishLiveGame(room)
     return
@@ -784,8 +890,20 @@ async function finishLiveGame(room: LiveRoom) {
     p.xpAwarded = await awardXpQuietly(p.userId, 'deck', xp, `vocab-live:${room.gameId}:${p.userId}`)
   }))
 
+  // Class mode, grammar: each student's game is a play of the topic.
+  if (room.config.groupId && isGrammar(room) && room.grammarTopicId) {
+    const rows = [...room.players.values()].filter(p => p.userId && p.answers.length).map(p => ({
+      userId: p.userId!,
+      topicId: room.grammarTopicId!,
+      gameId: null,
+      percent: Math.round((p.correct / p.answers.length) * 100),
+      correct: p.correct,
+      total: p.answers.length
+    }))
+    if (rows.length) await useDb().insert(grammarPlays).values(rows).catch(e => console.warn('[vocab-live] grammar plays:', e))
+  }
   // Class mode: each student's answers count towards their progress in the deck.
-  if (room.config.groupId) {
+  if (room.config.groupId && room.deckId) {
     const [deck] = await useDb().select().from(vocabDecks).where(eq(vocabDecks.id, room.deckId)).limit(1)
     if (deck) {
       const seconds = room.startedAt ? Math.round((room.finishedAt - room.startedAt - room.totalPausedMs) / 1000) : null
@@ -805,9 +923,10 @@ async function finishLiveGame(room: LiveRoom) {
     hardestWords: summarizeHardestWords([...room.wordStats.values()], 8),
     players: final.map(r => ({ rank: r.rank, name: r.name, userId: r.userId, team: r.team?.name ?? null, score: r.score, correct: r.correct, wrong: r.wrong, accuracy: r.accuracy, bestStreak: r.bestStreak, xp: r.xpAwarded })),
     words,
+    source: room.source,
     deckTitle: room.deckTitle,
     groupName: room.groupName,
-    questionCount: room.config.mode === 'RELAY' ? null : room.questions.length,
+    questionCount: room.config.mode === 'RELAY' ? null : questionTotal(room),
     durationSeconds: room.startedAt ? Math.round((room.finishedAt - room.startedAt - room.totalPausedMs) / 1000) : null
   }
   await useDb().update(vocabLiveGames).set({
@@ -822,24 +941,45 @@ async function finishLiveGame(room: LiveRoom) {
 
 // ---------- create, preview, join ----------
 
-/** A teacher opens a room for one of their decks (in class mode, for one of their groups). */
-export async function createVocabLiveGame(host: { id: string, role: string }, body: { deckId?: string } & Partial<VocabLiveConfig>) {
+/**
+ * A teacher opens a room for one of their decks, or one of their grammar topics (in class mode, for
+ * one of their groups).
+ */
+export async function createVocabLiveGame(host: { id: string, role: string }, body: { deckId?: string, grammarTopicId?: string } & Partial<VocabLiveConfig>) {
   gcRooms()
-  const deckId = String(body.deckId ?? '')
-  if (!/^[0-9a-f-]{36}$/i.test(deckId)) throw createError({ statusCode: 400, message: 'Select a vocabulary deck' })
   const db = useDb()
-  const [deck] = await db.select().from(vocabDecks).where(eq(vocabDecks.id, deckId)).limit(1)
-  if (!deck) throw createError({ statusCode: 404, message: 'Deck not found' })
-  if (deck.visibility !== 'PUBLIC' && deck.teacherId !== host.id && host.role !== 'admin') {
-    throw createError({ statusCode: 403, message: 'You can only host live games for your own or public decks' })
+  const source: LiveSource = body.grammarTopicId ? 'GRAMMAR' : 'DECK'
+  let title: string
+  let deckId: string | null = null
+  let grammarTopicId: string | null = null
+  let cards: LiveCardSource[] = []
+  let grammarPool: GrammarLiveSource[] = []
+  if (source === 'GRAMMAR') {
+    const { topic, questions } = await grammarLiveTopic(host, String(body.grammarTopicId ?? ''))
+    title = topic.title
+    grammarTopicId = topic.id
+    grammarPool = questions
+  } else {
+    const id = String(body.deckId ?? '')
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw createError({ statusCode: 400, message: 'Select a vocabulary deck' })
+    const [deck] = await db.select().from(vocabDecks).where(eq(vocabDecks.id, id)).limit(1)
+    if (!deck) throw createError({ statusCode: 404, message: 'Deck not found' })
+    if (deck.visibility !== 'PUBLIC' && deck.teacherId !== host.id && host.role !== 'admin') {
+      throw createError({ statusCode: 403, message: 'You can only host live games for your own or public decks' })
+    }
+    cards = await db.select({
+      id: vocabCards.id, term: vocabCards.term, partOfSpeech: vocabCards.partOfSpeech, ipa: vocabCards.ipa,
+      definition: vocabCards.definition, translationUz: vocabCards.translationUz, translationRu: vocabCards.translationRu
+    }).from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position))
+    if (cards.length < 4) throw createError({ statusCode: 400, message: 'A deck needs at least 4 cards to start a live game' })
+    title = deck.title
+    deckId = deck.id
   }
-  const cards = await db.select({
-    id: vocabCards.id, term: vocabCards.term, partOfSpeech: vocabCards.partOfSpeech, ipa: vocabCards.ipa,
-    definition: vocabCards.definition, translationUz: vocabCards.translationUz, translationRu: vocabCards.translationRu
-  }).from(vocabCards).where(eq(vocabCards.deckId, deck.id)).orderBy(asc(vocabCards.position))
-  if (cards.length < 4) throw createError({ statusCode: 400, message: 'A deck needs at least 4 cards to start a live game' })
 
-  const config = normalizeLiveConfig(body, cards.length)
+  // A grammar game asks every question unless told otherwise.
+  const size = source === 'GRAMMAR' ? grammarPool.length : cards.length
+  const raw = source === 'GRAMMAR' && body.questionCount == null ? { ...body, questionCount: size } : body
+  const config = roomConfig({ source }, raw, size)
   let groupName: string | null = null
   if (config.groupId) {
     const [g] = await db.select({ id: classGroups.id, name: classGroups.name, teacherId: classGroups.teacherId }).from(classGroups).where(eq(classGroups.id, config.groupId)).limit(1)
@@ -848,12 +988,12 @@ export async function createVocabLiveGame(host: { id: string, role: string }, bo
   }
   const pin = await generatePin()
   const [created] = await db.insert(vocabLiveGames).values({
-    pin, deckId: deck.id, hostId: host.id, mode: config.mode, promptType: config.promptType, status: 'LOBBY', config, groupId: config.groupId
+    pin, deckId, grammarTopicId, hostId: host.id, mode: config.mode, promptType: config.promptType, status: 'LOBBY', config, groupId: config.groupId
   }).returning({ id: vocabLiveGames.id })
-  await db.update(vocabDecks).set({ playsCount: sql`${vocabDecks.playsCount} + 1` }).where(eq(vocabDecks.id, deck.id)).catch(() => {})
+  if (deckId) await db.update(vocabDecks).set({ playsCount: sql`${vocabDecks.playsCount} + 1` }).where(eq(vocabDecks.id, deckId)).catch(() => {})
 
   const room: LiveRoom = {
-    gameId: created!.id, pin, deckId: deck.id, deckTitle: deck.title, hostId: host.id, groupName, config, cards,
+    gameId: created!.id, pin, source, deckId, grammarTopicId, deckTitle: title, hostId: host.id, groupName, config, cards, grammarPool, grammarQuestions: [],
     phase: 'LOBBY', players: new Map(), teams: [], kickedUserIds: new Set(),
     questions: [], questionIndex: 0, questionStartedAt: 0, questionPausedMs: 0,
     roundAnswers: new Map(), relayTeams: new Map(), winnerTeamId: null, wordStats: new Map(),
@@ -864,7 +1004,7 @@ export async function createVocabLiveGame(host: { id: string, role: string }, bo
   syncTeams(room)
   rooms.set(pin, room)
   await writeState(room)
-  return { gameId: room.gameId, pin, deckTitle: room.deckTitle, config }
+  return { gameId: room.gameId, pin, deckTitle: room.deckTitle, source, config }
 }
 
 /** What a phone sees before joining. */
@@ -872,6 +1012,7 @@ export async function getVocabLiveInfo(pin: string) {
   const room = await requireRoom(pin)
   return {
     pin: room.pin,
+    source: room.source,
     deckTitle: room.deckTitle,
     mode: room.config.mode,
     phase: room.phase,
@@ -884,7 +1025,7 @@ export async function getVocabLiveInfo(pin: string) {
 }
 
 /** A student (or a guest, outside class mode) joins by PIN; a signed-in student who rejoins gets their seat back. */
-export async function joinVocabLiveGame(pin: string, nickname: string, user: { id: string, name?: string | null, avatarUrl?: string | null } | null) {
+export async function joinVocabLiveGame(pin: string, nickname: string, user: { id: string, name?: string | null, avatarUrl?: string | null } | null, avatarId?: unknown) {
   const room = await requireRoom(pin)
   if (room.phase === 'FINISHED') throw createError({ statusCode: 400, message: 'This game has already finished' })
 
@@ -893,6 +1034,7 @@ export async function joinVocabLiveGame(pin: string, nickname: string, user: { i
     for (const existing of room.players.values()) {
       if (existing.userId === user.id) {
         if (!room.config.groupId && nickname.trim()) existing.name = nickname.replace(/\s+/g, ' ').trim().slice(0, 30)
+        if (isLiveAvatar(avatarId)) existing.avatar = avatarId
         await commit(room)
         return { pin: room.pin, playerId: existing.id, token: existing.token, name: existing.name }
       }
@@ -918,6 +1060,7 @@ export async function joinVocabLiveGame(pin: string, nickname: string, user: { i
 
   const player: LivePlayer = {
     id: randomUUID(), token: randomBytes(16).toString('hex'), userId: user?.id ?? null, name, avatarUrl: user?.avatarUrl ?? null,
+    avatar: isLiveAvatar(avatarId) ? avatarId : randomLiveAvatar(),
     teamId: null, score: 0, streak: 0, bestStreak: 0, correct: 0, wrong: 0, xpAwarded: 0, joinedAt: Date.now(), answers: [], lastRank: null
   }
   room.players.set(player.id, player)
@@ -949,6 +1092,18 @@ export async function chooseVocabLiveTeam(pin: string, body: { playerId?: string
   player.teamId = team.id
   await commit(room)
   return { ok: true }
+}
+
+/** A player picks another avatar (any time before the game ends). */
+export async function setVocabLiveAvatar(pin: string, body: { playerId?: string, token?: string, avatar?: string }) {
+  const room = await requireRoom(pin)
+  const player = room.players.get(String(body.playerId ?? ''))
+  if (!player || player.token !== String(body.token ?? '')) throw createError({ statusCode: 401, message: 'Invalid player session' })
+  if (!isLiveAvatar(body.avatar)) throw createError({ statusCode: 400, message: 'Pick one of the avatars' })
+  if (room.phase === 'FINISHED') return { ok: false }
+  player.avatar = body.avatar
+  await commit(room)
+  return { ok: true, avatar: player.avatar }
 }
 
 /** Registers a host or player SSE stream and pushes their first snapshot. */
@@ -1032,8 +1187,15 @@ async function startGame(room: LiveRoom) {
     setPhase(room, 'RELAY_RACING', relayPhaseMs(room.config))
     return
   }
-  const picked = shuffleList(room.cards).slice(0, room.config.questionCount)
-  room.questions = picked.map((c, idx) => buildLiveQuestion(c, room.cards, room.config.promptType, room.config.locale, idx))
+  if (isGrammar(room)) {
+    // The topic's questions in its own order (the rule builds up game by game).
+    room.questions = []
+    room.grammarQuestions = room.grammarPool.slice(0, room.config.questionCount)
+      .map((q, idx) => ({ index: idx, source: q, seconds: grammarLiveSeconds(q.type, room.config.timePerQuestion) }))
+  } else {
+    const picked = shuffleList(room.cards).slice(0, room.config.questionCount)
+    room.questions = picked.map((c, idx) => buildLiveQuestion(c, room.cards, room.config.promptType, room.config.locale, idx))
+  }
   for (const p of room.players.values()) p.lastRank = null
   await goToQuestion(room, 0)
 }
@@ -1052,7 +1214,7 @@ function updateConfig(room: LiveRoom, raw: Partial<VocabLiveConfig>) {
   const inLobby = room.phase === 'LOBBY'
   const allowed = inLobby ? raw : Object.fromEntries(Object.entries(raw ?? {}).filter(([k]) => (LIVE_CONFIG_IN_GAME as string[]).includes(k)))
   const before = room.config
-  const next = normalizeLiveConfig({ ...before, ...allowed, groupId: before.groupId }, room.cards.length, before)
+  const next = roomConfig(room, { ...before, ...allowed, groupId: before.groupId }, sourceSize(room), before)
   room.config = next
   if (inLobby) {
     if (next.mode !== before.mode || next.teamSetup !== before.teamSetup || next.teamSize !== before.teamSize || next.teamCount !== before.teamCount) syncTeams(room)
@@ -1161,6 +1323,7 @@ export async function hostActionVocabLive(
       clearRoomTimers(room)
       resetScores(room)
       room.questions = []
+      room.grammarQuestions = []
       room.questionIndex = 0
       room.phase = 'LOBBY'
       room.phaseSeq++
@@ -1173,7 +1336,7 @@ export async function hostActionVocabLive(
       // The same teams stay (hand-made ones included); only gaps are filled.
       syncTeams(room)
       const [rematch] = await useDb().insert(vocabLiveGames).values({
-        pin: room.pin, deckId: room.deckId, hostId: room.hostId, mode: room.config.mode, promptType: room.config.promptType,
+        pin: room.pin, deckId: room.deckId, grammarTopicId: room.grammarTopicId, hostId: room.hostId, mode: room.config.mode, promptType: room.config.promptType,
         status: 'LOBBY', config: room.config, groupId: room.config.groupId
       }).returning({ id: vocabLiveGames.id }).catch(() => [null])
       if (rematch?.id) room.gameId = rematch.id
@@ -1187,10 +1350,62 @@ export async function hostActionVocabLive(
 
 // ---------- answers ----------
 
-/** A player's answer: a tile in Classic and Team Battle, a card on their phone in Relay. */
+/** Everyone connected has answered: show the answer at once (else tell this player it is in). */
+async function afterAnswer(room: LiveRoom, player: LivePlayer) {
+  const online = [...room.players.keys()].filter(pid => connected(room, pid))
+  const expected = online.length || room.players.size
+  if (room.roundAnswers.size >= expected && expected > 0) {
+    revealQuestion(room)
+    await commit(room, true)
+  } else {
+    await pushTo(room, [player.id])
+    saveSoon(room)
+  }
+}
+
+/**
+ * A grammar answer, marked like practice. Right: points for speed and streak. Partly right (some gaps,
+ * some pairs): that share of the points, but the streak stops.
+ */
+async function answerGrammar(room: LiveRoom, player: LivePlayer, answer: unknown) {
+  const g = room.grammarQuestions[room.questionIndex]
+  if (!g) return { ok: false }
+  const size = JSON.stringify(answer ?? null).length
+  if (size > 20_000) throw createError({ statusCode: 400, message: 'Answer too long' })
+  const elapsedMs = Math.max(0, Date.now() - room.questionStartedAt - room.questionPausedMs)
+  const grade = gradeLmsQuestion(g.source, answer)
+  const correct = grade.isCorrect
+  recordWordStat(room, player, g.source.id, correct)
+  if (correct) {
+    player.correct++
+    player.streak++
+    player.bestStreak = Math.max(player.bestStreak, player.streak)
+  } else {
+    player.wrong++
+    if (!room.config.safeStreak) player.streak = 0
+  }
+  const share = grade.max ? grade.earned / grade.max : 0
+  const full = scoreLiveAnswer({
+    scoring: room.config.scoring,
+    correct: correct || share > 0,
+    elapsedMs,
+    timeLimitMs: room.phaseDurationMs || g.seconds * 1000,
+    streak: correct ? player.streak : 0,
+    double: isDoubleQuestion(room.config.scoring, room.questionIndex, questionTotal(room))
+  })
+  const points = correct ? full : Math.round(full * share)
+  player.score += points
+  const choices = grammarLiveChoices(g.source)
+  const optionIndex = choices ? choices.findIndex(c => c.value === String(answer ?? '').trim().toUpperCase()) : -1
+  room.roundAnswers.set(player.id, { optionIndex, correct, points, elapsedMs, answer, grade })
+  await afterAnswer(room, player)
+  return { ok: true }
+}
+
+/** A player's answer: a tile in Classic and Team Battle, a card on their phone in Relay, any answer to a grammar question. */
 export async function submitVocabLiveAnswer(
   pin: string,
-  body: { playerId?: string, token?: string, optionIndex?: number, optionText?: string, roundId?: number }
+  body: { playerId?: string, token?: string, optionIndex?: number, optionText?: string, roundId?: number, answer?: unknown }
 ) {
   const room = await requireRoom(pin)
   const player = room.players.get(String(body.playerId ?? ''))
@@ -1248,6 +1463,7 @@ export async function submitVocabLiveAnswer(
 
   if (room.phase !== 'QUESTION') return { ok: false }
   if (room.roundAnswers.has(player.id)) return { ok: true, alreadyAnswered: true }
+  if (isGrammar(room)) return answerGrammar(room, player, body.answer)
   const q = room.questions[room.questionIndex]
   if (!q) return { ok: false }
   const optIdx = Number(body.optionIndex)
@@ -1270,21 +1486,11 @@ export async function submitVocabLiveAnswer(
     elapsedMs,
     timeLimitMs: room.phaseDurationMs || room.config.timePerQuestion * 1000,
     streak: player.streak,
-    double: isDoubleQuestion(room.config.scoring, room.questionIndex, room.questions.length)
+    double: isDoubleQuestion(room.config.scoring, room.questionIndex, questionTotal(room))
   })
   player.score += points
   room.roundAnswers.set(player.id, { optionIndex: optIdx, correct, points, elapsedMs })
-
-  // Everyone connected has answered: show the answer at once.
-  const online = [...room.players.keys()].filter(pid => connected(room, pid))
-  const expected = online.length || room.players.size
-  if (room.roundAnswers.size >= expected && expected > 0) {
-    revealQuestion(room)
-    await commit(room, true)
-  } else {
-    await pushTo(room, [player.id])
-    saveSoon(room)
-  }
+  await afterAnswer(room, player)
   return { ok: true }
 }
 
@@ -1331,6 +1537,7 @@ export async function liveGameResultsCsv(host: { id: string, role: string }, gam
 export async function practiceDeckFromGame(host: { id: string, role: string }, gameId: string, body: { groupIds?: string[] } = {}) {
   const g = await requireHostGame(host, gameId)
   const missed = (g.summary.words ?? []).filter(w => w.wrong > 0).sort((a, b) => a.accuracy - b.accuracy || b.wrong - a.wrong)
+  if (!g.deckId) throw createError({ statusCode: 400, message: 'Only a vocabulary game makes a practice deck' })
   if (!missed.length) throw createError({ statusCode: 400, message: 'No word was missed in this game' })
   const db = useDb()
   const [deck] = await db.select().from(vocabDecks).where(eq(vocabDecks.id, g.deckId)).limit(1)
@@ -1370,31 +1577,35 @@ export async function practiceDeckFromGame(host: { id: string, role: string }, g
 export async function classLiveGames(groupId: string) {
   const rows = await useDb().select({
     id: vocabLiveGames.id, mode: vocabLiveGames.mode, playerCount: vocabLiveGames.playerCount, summary: vocabLiveGames.summary,
-    finishedAt: vocabLiveGames.finishedAt, deckTitle: vocabDecks.title
+    finishedAt: vocabLiveGames.finishedAt, deckTitle: sql<string>`coalesce(${vocabDecks.title}, ${grammarTopics.title}, '')`,
+    grammarTopicId: vocabLiveGames.grammarTopicId
   }).from(vocabLiveGames)
-    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabLiveGames.deckId))
+    .leftJoin(vocabDecks, eq(vocabDecks.id, vocabLiveGames.deckId))
+    .leftJoin(grammarTopics, eq(grammarTopics.id, vocabLiveGames.grammarTopicId))
     .where(and(eq(vocabLiveGames.groupId, groupId), eq(vocabLiveGames.status, 'FINISHED')))
     .orderBy(desc(vocabLiveGames.finishedAt)).limit(30)
   return rows.map((r) => {
     const s = (r.summary ?? {}) as FinishedSummary
     const players = s.players ?? []
     const avg = players.length ? Math.round(players.reduce((a, p) => a + p.accuracy, 0) / players.length) : null
-    return { id: r.id, mode: r.mode, deckTitle: r.deckTitle, playerCount: r.playerCount, finishedAt: r.finishedAt, averageAccuracy: avg, players, hardestWords: (s.hardestWords ?? []) as LiveWordStat[] }
+    return { id: r.id, mode: r.mode, source: (r.grammarTopicId ? 'GRAMMAR' : 'DECK') as LiveSource, deckTitle: r.deckTitle, playerCount: r.playerCount, finishedAt: r.finishedAt, averageAccuracy: avg, players, hardestWords: (s.hardestWords ?? []) as LiveWordStat[] }
   })
 }
 
-/** Recent games of a teacher (or of one deck). */
-export async function listVocabLiveHistory(host: { id: string, role: string }, deckId?: string) {
+/** Recent games of a teacher (or of one deck, or one grammar topic). */
+export async function listVocabLiveHistory(host: { id: string, role: string }, deckId?: string, grammarTopicId?: string) {
   const db = useDb()
-  const hasDeck = !!deckId && /^[0-9a-f-]{36}$/i.test(deckId)
-  const cond = hasDeck
-    ? (host.role === 'admin' ? eq(vocabLiveGames.deckId, deckId) : and(eq(vocabLiveGames.deckId, deckId), eq(vocabLiveGames.hostId, host.id)))
+  const uuid = (v?: string) => !!v && /^[0-9a-f-]{36}$/i.test(v)
+  const of = uuid(deckId) ? eq(vocabLiveGames.deckId, deckId!) : uuid(grammarTopicId) ? eq(vocabLiveGames.grammarTopicId, grammarTopicId!) : null
+  const cond = of
+    ? (host.role === 'admin' ? of : and(of, eq(vocabLiveGames.hostId, host.id)))
     : eq(vocabLiveGames.hostId, host.id)
   return db.select({
     id: vocabLiveGames.id,
     pin: vocabLiveGames.pin,
     deckId: vocabLiveGames.deckId,
-    deckTitle: vocabDecks.title,
+    grammarTopicId: vocabLiveGames.grammarTopicId,
+    deckTitle: sql<string>`coalesce(${vocabDecks.title}, ${grammarTopics.title}, '')`,
     mode: vocabLiveGames.mode,
     promptType: vocabLiveGames.promptType,
     status: vocabLiveGames.status,
@@ -1404,7 +1615,8 @@ export async function listVocabLiveHistory(host: { id: string, role: string }, d
     finishedAt: vocabLiveGames.finishedAt,
     createdAt: vocabLiveGames.createdAt
   }).from(vocabLiveGames)
-    .innerJoin(vocabDecks, eq(vocabDecks.id, vocabLiveGames.deckId))
+    .leftJoin(vocabDecks, eq(vocabDecks.id, vocabLiveGames.deckId))
+    .leftJoin(grammarTopics, eq(grammarTopics.id, vocabLiveGames.grammarTopicId))
     .where(cond)
     .orderBy(desc(vocabLiveGames.createdAt))
     .limit(20)

@@ -2,7 +2,7 @@
 import type { EditableTopic } from '~/components/authoring/GrammarStudio.vue'
 
 /** A grammar topic, written in the authoring studio (components/authoring/GrammarStudio.vue). */
-definePageMeta({ middleware: 'teacher', layout: 'teacher' })
+definePageMeta({ middleware: 'teacher', layout: 'builder' })
 const { t } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
@@ -12,17 +12,15 @@ useSeoMeta({ title: () => topic.value?.title ?? t('grammar.teacherTitle'), robot
 </script>
 
 <template>
-  <UDashboardPanel
+  <div
     v-if="topic"
     id="grammar-studio"
-    :ui="{ body: 'p-0 sm:p-0 lg:p-0 pb-0 lg:pb-0 gap-0 sm:gap-0 lg:overflow-hidden' }"
+    class="flex-1 flex flex-col lg:min-h-0"
   >
-    <template #body>
-      <AuthoringGrammarStudio
-        :topic="topic"
-        @refresh="refresh()"
-        @replace="topic = $event"
-      />
-    </template>
-  </UDashboardPanel>
+    <AuthoringGrammarStudio
+      :topic="topic"
+      @refresh="refresh()"
+      @replace="topic = $event"
+    />
+  </div>
 </template>

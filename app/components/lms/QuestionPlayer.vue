@@ -8,6 +8,8 @@ const props = defineProps<{
   grade?: LmsQuestionGrade | null
   disabled?: boolean
   hideFeedback?: boolean
+  /** A live game scores by its own rules: no practice points chip. */
+  hidePoints?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
@@ -261,6 +263,7 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
               {{ t(`lmsq.${question.type}.short`) }}
             </span>
             <span
+              v-if="!hidePoints"
               class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-extrabold tabular-nums"
               :class="grade?.isCorrect ? 'bg-xp/15 text-amber-700 dark:text-xp' : 'bg-elevated text-muted'"
             >

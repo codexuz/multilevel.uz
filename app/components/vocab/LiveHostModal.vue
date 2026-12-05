@@ -2,15 +2,18 @@
 import { DEFAULT_VOCAB_LIVE_CONFIG, LIVE_LIMITS, normalizeLiveConfig, type VocabLiveConfig, type VocabLiveMode } from '#shared/utils/vocab-live'
 
 /**
- * Opens a live game for a deck: the mode, the questions, the pacing (going on by itself, the
+ * Opens a live game for a deck, or a grammar topic (`grammarTopicId`; then `cardCount` is its
+ * question count, every question is asked by default, and there is no Relay): the mode, the questions, the pacing (going on by itself, the
  * countdown, the leaderboard, a time limit), the teams, the scoring, and who may join (anyone with
  * the PIN, or one group's students in class mode). The last settings are remembered.
  */
 const props = defineProps<{
-  deckId: string
+  deckId?: string | null
+  grammarTopicId?: string | null
   deckTitle: string
   cardCount: number
 }>()
+const isGrammar = computed(() => !!props.grammarTopicId)
 
 const open = defineModel<boolean>('open', { default: false })
 const { t, locale } = useI18n()
@@ -44,10 +47,15 @@ watch(open, async (isOpen) => {
   try { saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') } catch {}
   Object.assign(form, normalizeLiveConfig({ ...DEFAULT_VOCAB_LIVE_CONFIG, locale: uiLocale(), ...saved, groupId: null }, props.cardCount))
   form.questionCount = Math.min(form.questionCount, Math.max(4, props.cardCount))
+  if (isGrammar.value) {
+    form.questionCount = props.cardCount
+    if (form.mode === 'RELAY') form.mode = 'CLASSIC'
+  }
   void loadClasses()
-  if (!props.deckId) return
+  if (!props.deckId && !props.grammarTopicId) return
   try {
-    const res = await $fetch<{ games: HistoryRow[] }>('/api/vocab/live/history', { query: { deckId: props.deckId } })
+    const query = isGrammar.value ? { grammarTopicId: props.grammarTopicId } : { deckId: props.deckId }
+    const res = await $fetch<{ games: HistoryRow[] }>('/api/vocab/live/history', { query })
     history.value = res.games.filter(g => g.status === 'FINISHED').slice(0, 5)
   } catch {
     history.value = []
@@ -57,7 +65,7 @@ watch(open, async (isOpen) => {
 const modeCards = computed(() => [
   { value: 'CLASSIC' as const, icon: 'i-lucide-zap', title: t('vocabLive.modeClassic'), desc: t('vocabLive.modeClassicDesc'), accent: 'text-amber-500 bg-amber-500/10' },
   { value: 'TEAM_BATTLE' as const, icon: 'i-lucide-shield', title: t('vocabLive.modeTeamBattle'), desc: t('vocabLive.modeTeamBattleDesc'), accent: 'text-blue-500 bg-blue-500/10' },
-  { value: 'RELAY' as const, icon: 'i-lucide-users', title: t('vocabLive.modeRelay'), desc: t('vocabLive.modeRelayDesc'), accent: 'text-emerald-500 bg-emerald-500/10' }
+  ...(isGrammar.value ? [] : [{ value: 'RELAY' as const, icon: 'i-lucide-users', title: t('vocabLive.modeRelay'), desc: t('vocabLive.modeRelayDesc'), accent: 'text-emerald-500 bg-emerald-500/10' }])
 ])
 const promptItems = computed(() => [
   { label: t('vocabLive.promptEnToLocal'), value: 'EN_TO_LOCAL' },
@@ -93,8 +101,9 @@ const groupItems = computed(() => [
 ])
 const timeChips = [10, 20, 30, 60]
 
-const maxQuestions = computed(() => Math.max(4, props.cardCount))
-const canLaunch = computed(() => props.cardCount >= 4 && !launching.value)
+const maxQuestions = computed(() => (isGrammar.value ? Math.max(1, props.cardCount) : Math.max(4, props.cardCount)))
+const minQuestions = computed(() => Math.min(LIVE_LIMITS.questionCount[0], maxQuestions.value))
+const canLaunch = computed(() => props.cardCount >= (isGrammar.value ? 1 : 4) && !launching.value)
 const isTeams = computed(() => form.mode !== 'CLASSIC')
 
 async function launch() {
@@ -103,7 +112,8 @@ async function launch() {
   try {
     const config = normalizeLiveConfig(form, props.cardCount)
     try { localStorage.setItem(STORE, JSON.stringify({ ...config, groupId: null })) } catch {}
-    const res = await $fetch<{ pin: string }>('/api/vocab/live', { method: 'POST', body: { deckId: props.deckId, ...config } })
+    const source = isGrammar.value ? { grammarTopicId: props.grammarTopicId } : { deckId: props.deckId }
+    const res = await $fetch<{ pin: string }>('/api/vocab/live', { method: 'POST', body: { ...source, ...config, questionCount: Math.min(form.questionCount, maxQuestions.value) } })
     open.value = false
     await navigateTo(`/teacher/vocabulary/live/${res.pin}`)
   } catch (e) {
@@ -135,15 +145,18 @@ function winnerLabel(g: HistoryRow): string {
         data-testid="live-setup"
       >
         <UAlert
-          v-if="cardCount < 4"
+          v-if="!canLaunch && !launching"
           color="warning"
           variant="soft"
           icon="i-lucide-alert-triangle"
-          :title="t('vocabLive.minCardsAlert')"
+          :title="isGrammar ? t('vocabLive.minQuestionsAlert') : t('vocabLive.minCardsAlert')"
         />
 
         <!-- Mode -->
-        <div class="grid sm:grid-cols-3 gap-2.5">
+        <div
+          class="grid gap-2.5"
+          :class="modeCards.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
+        >
           <button
             v-for="m in modeCards"
             :key="m.value"
@@ -176,7 +189,10 @@ function winnerLabel(g: HistoryRow): string {
           <h3 class="text-xs font-extrabold uppercase tracking-wide text-muted">
             {{ t('vocabLive.secQuestions') }}
           </h3>
-          <div class="grid sm:grid-cols-2 gap-3">
+          <div
+            v-if="!isGrammar"
+            class="grid sm:grid-cols-2 gap-3"
+          >
             <UFormField :label="t('vocabLive.promptType')">
               <USelect
                 v-model="form.promptType"
@@ -198,17 +214,20 @@ function winnerLabel(g: HistoryRow): string {
           >
             <UFormField
               :label="t('vocabLive.questionCount')"
-              :help="t('vocabLive.questionCountHelp', { n: cardCount })"
+              :help="isGrammar ? t('vocabLive.grammarCountHelp', { n: cardCount }) : t('vocabLive.questionCountHelp', { n: cardCount })"
             >
               <UInputNumber
                 v-model="form.questionCount"
-                :min="LIVE_LIMITS.questionCount[0]"
+                :min="minQuestions"
                 :max="maxQuestions"
                 class="w-full"
                 data-testid="live-question-count"
               />
             </UFormField>
-            <UFormField :label="t('vocabLive.timePerQuestion')">
+            <UFormField
+              :label="t('vocabLive.timePerQuestion')"
+              :help="isGrammar ? t('vocabLive.grammarTimeHelp') : undefined"
+            >
               <div class="flex flex-col gap-1.5">
                 <UInputNumber
                   v-model="form.timePerQuestion"
