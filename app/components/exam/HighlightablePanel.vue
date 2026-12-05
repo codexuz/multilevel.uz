@@ -13,7 +13,7 @@ const COLORS = [
   { value: '#bfdbfe', label: 'Blue' }
 ]
 
-const { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, selection } = useHighlighter()
+const { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, onContextMenu, selection } = useHighlighter()
 const pick = useWordPick()
 const translator = usePracticeTranslator()
 const canSaveWord = computed(() => props.saveWords && popup.value.visible && !popup.value.highlightId && pick.canSave(selection()))
@@ -43,6 +43,23 @@ function openNote(id: string | null) {
   closePopup()
 }
 
+// Kept fully inside the panel, whatever its width (it is wider on phones, with bigger buttons).
+const toolbar = ref<{ $el: HTMLElement } | null>(null)
+const shift = ref(0)
+watch(() => [popup.value.visible, popup.value.x, popup.value.y], async () => {
+  shift.value = 0
+  if (!popup.value.visible) return
+  await nextTick()
+  const el = toolbar.value?.$el
+  const box = container.value?.getBoundingClientRect()
+  if (!el || !box) return
+  const r = el.getBoundingClientRect()
+  const left = Math.max(box.left, 0) + 8
+  const right = Math.min(box.right, window.innerWidth) - 8
+  if (r.left < left) shift.value = left - r.left
+  else if (r.right > right) shift.value = right - r.right
+})
+
 function saveNote(text: string) {
   if (activeId.value) updateComment(activeId.value, text)
 }
@@ -53,6 +70,7 @@ function saveNote(text: string) {
     ref="container"
     class="relative h-full"
     @mouseup="onMouseUp"
+    @contextmenu="onContextMenu"
   >
     <slot />
 
@@ -62,8 +80,9 @@ function saveNote(text: string) {
         @click="closePopup"
       />
       <UCard
+        ref="toolbar"
         class="absolute z-50 -translate-x-1/2 shadow-lg"
-        :style="{ left: `${popup.x}px`, top: `${popup.y}px` }"
+        :style="{ left: `${popup.x + shift}px`, top: `${popup.y}px` }"
         :ui="{ body: 'p-1 sm:p-1 flex items-center gap-1' }"
         @mousedown.prevent.stop
         @mouseup.stop
@@ -100,7 +119,7 @@ function saveNote(text: string) {
               variant="outline"
               color="neutral"
               square
-              class="rounded-full size-6 p-0"
+              class="rounded-full size-6 pointer-coarse:size-8 p-0"
               :style="{ backgroundColor: c.value }"
               :aria-label="t('exam.highlight', { colour: t(`exam.colour.${c.label}`) })"
               @mousedown.prevent.stop="addHighlight(c.value)"

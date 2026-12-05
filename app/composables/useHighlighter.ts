@@ -13,6 +13,8 @@ export interface HighlightPopupState {
 }
 
 const ATTR = 'data-highlight-id'
+/** About half the toolbar's width, to keep it inside the panel. */
+const TOOLBAR_HALF = 150
 const CLASS = 'exam-highlight'
 let nextId = 1
 
@@ -99,9 +101,16 @@ export function useHighlighter() {
     savedRange = null
   }
 
-  function position(rect: DOMRect) {
+  /**
+   * Under the words, centred on them but kept inside the panel. After a touch it sits lower, clear of
+   * the selection handles, and below the phone's own Copy menu (which phones put above the words).
+   */
+  function position(rect: DOMRect, touch = false) {
     const c = container.value?.getBoundingClientRect()
-    return { x: rect.left + rect.width / 2 - (c?.left ?? 0), y: rect.bottom - (c?.top ?? 0) + 4 }
+    const width = c?.width ?? 0
+    const half = Math.min(TOOLBAR_HALF, width / 2)
+    const x = rect.left + rect.width / 2 - (c?.left ?? 0)
+    return { x: width ? Math.min(Math.max(half, x), width - half) : x, y: rect.bottom - (c?.top ?? 0) + (touch ? 30 : 4) }
   }
 
   function addHighlight(color: string) {
@@ -159,8 +168,49 @@ export function useHighlighter() {
     popup.value = { visible: true, ...position(range.getBoundingClientRect()), highlightId: null }
   }
 
+  // ─── Phones and tablets ───
+  // A selection made by touch (a long press, then the handles) sends no mouseup, so the toolbar
+  // follows the selection itself: once it settles inside this panel, the toolbar opens under it, and
+  // it moves with the handles. Mouse selections keep opening on mouseup as before.
+  let lastPointer = ''
+  let settle: ReturnType<typeof setTimeout> | null = null
+  const onPointerDown = (e: PointerEvent) => (lastPointer = e.pointerType)
+  function onSelectionChange() {
+    if (lastPointer !== 'touch' && lastPointer !== 'pen') return
+    if (settle) clearTimeout(settle)
+    settle = setTimeout(() => {
+      const root = container.value
+      const sel = window.getSelection()
+      if (!root || !sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return
+      const range = sel.getRangeAt(0)
+      const inside = range.commonAncestorContainer
+      const el = inside.nodeType === Node.ELEMENT_NODE ? inside as Element : inside.parentElement
+      if (!root.contains(inside) || el?.closest('input, textarea, select, [contenteditable="true"]')) return
+      savedRange = range.cloneRange()
+      popup.value = { visible: true, ...position(range.getBoundingClientRect(), true), highlightId: null }
+    }, 350)
+  }
+  /** A long press on selected words here: this panel's toolbar, not the browser's menu (where it allows). */
+  function onContextMenu(e: MouseEvent) {
+    const sel = window.getSelection()
+    const onMark = (e.target as HTMLElement).closest(`mark.${CLASS}`)
+    if (onMark || (sel && !sel.isCollapsed && sel.toString().trim() && container.value?.contains(sel.anchorNode))) {
+      e.preventDefault()
+      if (onMark) onMouseUp(e)
+    }
+  }
+  onMounted(() => {
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('selectionchange', onSelectionChange)
+  })
+  onBeforeUnmount(() => {
+    document.removeEventListener('pointerdown', onPointerDown, true)
+    document.removeEventListener('selectionchange', onSelectionChange)
+    if (settle) clearTimeout(settle)
+  })
+
   /** The words selected when the toolbar opened (a copy), or null when it opened on a highlight. */
   const selection = () => savedRange?.cloneRange() ?? null
 
-  return { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, selection }
+  return { container, highlights, popup, addHighlight, updateComment, removeHighlight, closePopup, onMouseUp, onContextMenu, selection }
 }

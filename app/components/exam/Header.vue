@@ -89,7 +89,7 @@ function leave() {
         label="Multilevel"
         color="primary"
         variant="solid"
-        class="font-bold"
+        class="font-bold shrink-0"
       />
       <span
         v-if="saveBadge && started"
@@ -116,6 +116,8 @@ function leave() {
         variant="subtle"
         size="lg"
         class="font-bold"
+        :title="t('practiceMode.badge')"
+        :ui="{ label: 'max-sm:sr-only' }"
         data-testid="practice-mode-badge"
       />
       <UBadge

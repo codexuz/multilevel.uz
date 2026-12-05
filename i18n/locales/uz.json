@@ -3102,7 +3102,12 @@
     "translateTitle": "Tarjimon",
     "translating": "Tarjima qilinmoqda…",
     "unmute": "Ovozni yoqish",
-    "untimed": "Taymersiz"
+    "untimed": "Taymersiz",
+    "translateInto": "Qaysi tilga",
+    "listen": "Tinglash",
+    "copied": "Nusxalandi",
+    "copyFailed": "Nusxalab bo‘lmadi",
+    "resize": "O‘lchamini o‘zgartirish (torting yoki strelkalar)"
   },
   "courseFile": {
     "import": "Kursni import qilish",
