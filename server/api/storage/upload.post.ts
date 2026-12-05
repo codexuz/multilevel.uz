@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 
-type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission'
+type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission' | 'guide-video'
 const STAFF_PURPOSES: Purpose[] = ['test-audio', 'test-asset']
 const TEACHER_PURPOSES: Purpose[] = ['course-file', 'course-audio', 'course-media', 'course-image', 'assignment-file']
+const ADMIN_PURPOSES: Purpose[] = ['guide-video']
 
 const PREFIX: Record<Purpose, string> = {
   'test-audio': 'tests/audio',
@@ -15,7 +16,8 @@ const PREFIX: Record<Purpose, string> = {
   'course-media': 'courses/media',
   'course-image': 'courses/images',
   'assignment-file': 'courses/assignments',
-  'assignment-submission': 'courses/submissions'
+  'assignment-submission': 'courses/submissions',
+  'guide-video': 'guides'
 }
 
 const ASSIGNMENT_DOC_MIMES = [
@@ -54,7 +56,9 @@ const ALLOWED: Record<Purpose, (mime: string) => boolean> = {
   'course-image': mime => mime.startsWith('image/') && mime !== 'image/svg+xml',
   // Assignment reference attachments (teacher) & student submission files.
   'assignment-file': isSafeAssignmentMime,
-  'assignment-submission': isSafeAssignmentMime
+  'assignment-submission': isSafeAssignmentMime,
+  // The main pages' video guides (admins).
+  'guide-video': mime => ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)
 }
 
 const EXT_BY_TYPE: Record<string, string> = {
@@ -101,6 +105,7 @@ export default defineEventHandler(async (event) => {
   if (STAFF_PURPOSES.includes(purpose) || TEACHER_PURPOSES.includes(purpose)) {
     await requireTeacher(event)
   }
+  if (ADMIN_PURPOSES.includes(purpose)) await requireAdmin(event)
 
   const contentType = filePart.type || 'application/octet-stream'
   if (!ALLOWED[purpose](baseType(contentType))) {
