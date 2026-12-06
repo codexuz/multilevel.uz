@@ -40,6 +40,8 @@ export interface Me {
   unlockedTests: string[]
   mockOnly?: boolean
   runsMocks?: boolean
+  /** May run Speaking mock exams (Multilevel teachers and admins). */
+  speakingMocks?: boolean
   /** Has a marking queue (an admin, or a teacher with classes). */
   marks?: boolean
   /** In a teacher's class: that teacher marks my Writing and Speaking. */

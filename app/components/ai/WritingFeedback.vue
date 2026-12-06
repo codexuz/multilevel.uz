@@ -20,7 +20,11 @@ const props = withDefaults(defineProps<{
   recordings?: { partId: string, position: number, blob: Blob, durationSeconds: number, audioRef?: Promise<string | null> }[]
   /** IELTS | MULTILEVEL: what the estimate is (a band, or a score out of 75) before a review says. */
   exam?: string | null
-}>(), { skill: 'WRITING' })
+  /** A finished review handed over as it is (a shared result): shown, with nothing fetched or asked. */
+  data?: Review | null
+  /** Leaves the AI's own score out (when a teacher's mark is the result shown). */
+  hideScore?: boolean
+}>(), { skill: 'WRITING', data: null, hideScore: false })
 
 type Correction = { original: string, corrected: string, why: string }
 interface Review {
@@ -62,7 +66,7 @@ const route = useRoute()
 const toast = useToast()
 const { data: status, refresh: refreshStatus } = useFetch<Status>('/api/ai/status', { key: 'ai-status' })
 
-const review = ref<Review | null>(null)
+const review = ref<Review | null>(props.data ?? null)
 const starting = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -125,6 +129,7 @@ async function setShare(taskId: string, share: boolean) {
 }
 
 onMounted(async () => {
+  if (props.data) return
   if (props.reviewId) return poll(props.reviewId)
   if (!props.attemptId || !loggedIn.value) return
   const existing = await $fetch<Review | null>('/api/ai/reviews', { query: { attemptId: props.attemptId } }).catch(() => null)
@@ -197,7 +202,7 @@ const levelText = (l: string | null) => (l === 'A2' || l === 'A1' ? tr('common.b
 
 <template>
   <div
-    v-if="speaking ? status?.speaking : status?.enabled"
+    v-if="data || (speaking ? status?.speaking : status?.enabled)"
     class="flex flex-col gap-4"
   >
     <!-- Not asked yet -->
@@ -279,13 +284,17 @@ const levelText = (l: string | null) => (l === 'A2' || l === 'A1' ? tr('common.b
             />{{ tr('ai.feedback') }}
           </p>
           <UBadge
+            v-if="!hideScore"
             :label="tr('ai.estimate')"
             color="neutral"
             variant="subtle"
             size="sm"
           />
         </div>
-        <div class="rounded-xl bg-gradient-to-br from-[#5870f5] to-[#8b9cff] px-6 py-5 text-white flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div
+          v-if="!hideScore"
+          class="rounded-xl bg-gradient-to-br from-[#5870f5] to-[#8b9cff] px-6 py-5 text-white flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3"
+        >
           <div>
             <p
               v-if="review.band != null"
