@@ -46,6 +46,8 @@ export default defineEventHandler(async (event) => {
     marks: marksAnything(marking),
     /** In a teacher's class: that teacher marks my Writing and Speaking. */
     teacherMarks: classes.length > 0,
-    runsMocks: !u.mockOnly && (u.role === 'teacher' || u.role === 'center_owner' || u.role === 'admin' || teaches)
+    runsMocks: !u.mockOnly && (u.role === 'teacher' || u.role === 'center_owner' || u.role === 'admin' || teaches),
+    /** May run Speaking mock exams: Multilevel teachers and admins (server/utils/speaking-mocks.ts). */
+    speakingMocks: !u.mockOnly && u.role !== 'student' && (await teachesMultilevel(auth))
   }
 })

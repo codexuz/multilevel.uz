@@ -29,6 +29,18 @@ const props = defineProps<{
   parts: (SpeakingPart & { imageUrl?: string | null })[]
   leaveTo?: string
   upload?: (blob: Blob, step: SpeakingStep) => Promise<string>
+  /**
+   * As in the real exam (a teacher's Speaking mock): the examiner's reading, the preparation and the
+   * answer run their full time, with nothing to cut them short; only the start of each part waits for
+   * the button, and leaving asks first.
+   */
+  strict?: boolean
+  /** Whose exam it is, shown at the top (a Speaking mock's candidate). */
+  candidate?: string | null
+  /** Carries on from this turn (an exam cut off part-way); the turns before it are already kept. */
+  startAt?: number
+  /** Turns already kept (partId:position), shown as done. */
+  kept?: string[]
 }>()
 const emit = defineEmits<{ submit: [recordings: SpeakingRecording[]] }>()
 
@@ -239,10 +251,11 @@ const waitForReady = () => new Promise<void>(resolve => (skip = () => {
 async function run() {
   const s0 = stream.value
   if (!s0) return
-  for (let i = 0; i < steps.value.length && !cancelled; i++) {
+  const from = Math.min(Math.max(0, props.startAt ?? 0), steps.value.length)
+  for (let i = from; i < steps.value.length && !cancelled; i++) {
     const s = steps.value[i]!
     index.value = i
-    if (s.first) {
+    if (s.first || i === from) {
       phase.value = 'intro'
       await waitForReady()
       if (cancelled) return
@@ -284,12 +297,19 @@ async function run() {
 
 /** The button under the turn: cuts the current wait short (or starts the part). */
 function next() {
+  if (props.strict && phase.value !== 'intro') return
   skip?.()
+}
+
+/** Leaving a strict exam part-way loses the turn under way: it asks first. */
+function leave() {
+  if (props.strict && phase.value !== 'check' && phase.value !== 'done' && !window.confirm(t('speakingMock.leaveConfirm'))) return
+  if (props.leaveTo) navigateTo(props.leaveTo)
 }
 
 function begin() {
   if (!stream.value) return
-  index.value = 0
+  index.value = props.startAt ?? 0
   run()
 }
 
@@ -329,7 +349,9 @@ const clock = computed(() => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 })
 const ring = computed(() => 326.7 * (1 - left.value / (total.value || 1)))
-const button = computed(() => ({ intro: t('speak.ready'), listen: t('speak.skipListening'), prep: t('speak.startNow'), rec: t('speak.finishAnswer') } as Record<string, string>)[phase.value] ?? '')
+const button = computed(() => (props.strict
+  ? { intro: t('speak.ready') }
+  : { intro: t('speak.ready'), listen: t('speak.skipListening'), prep: t('speak.startNow'), rec: t('speak.finishAnswer') } as Record<string, string>)[phase.value as 'intro'] ?? '')
 </script>
 
 <template>
@@ -337,19 +359,34 @@ const button = computed(() => ({ intro: t('speak.ready'), listen: t('speak.skipL
     <!-- Where you are -->
     <div class="shrink-0 border-b border-default">
       <div class="flex items-center justify-between gap-3 px-4 py-2">
-        <UButton
-          :to="leaveTo"
-          icon="i-lucide-arrow-left"
-          color="neutral"
-          variant="ghost"
-          :label="t('exam.leave')"
-        />
+        <div class="flex items-center gap-2 min-w-0">
+          <UButton
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            :label="t('exam.leave')"
+            :ui="{ label: candidate ? 'max-sm:hidden' : undefined }"
+            data-testid="speaking-leave"
+            @click="leave"
+          />
+          <span
+            v-if="candidate"
+            class="inline-flex items-center gap-1.5 min-w-0 text-sm font-semibold text-highlighted"
+            data-testid="speaking-candidate"
+          >
+            <UIcon
+              name="i-lucide-user-round"
+              class="size-4 text-muted shrink-0"
+            />
+            <span class="truncate max-w-40">{{ candidate }}</span>
+          </span>
+        </div>
         <div class="flex items-center gap-1.5">
           <UBadge
             v-for="p in parts"
             :key="p.id"
             :label="speakingPartLabel(p.partNumber, exam)"
-            :color="step?.partId === p.id && phase !== 'check' ? 'primary' : recordings.some(r => r.partId === p.id) ? 'success' : 'neutral'"
+            :color="step?.partId === p.id && phase !== 'check' ? 'primary' : (recordings.some(r => r.partId === p.id) || kept?.some(k => k.startsWith(`${p.id}:`))) ? 'success' : 'neutral'"
             :variant="step?.partId === p.id && phase !== 'check' ? 'solid' : 'soft'"
           />
         </div>
@@ -362,7 +399,7 @@ const button = computed(() => ({ intro: t('speak.ready'), listen: t('speak.skipL
       </div>
       <UProgress
         v-if="phase !== 'check'"
-        :model-value="(recordings.length / (steps.length || 1)) * 100"
+        :model-value="((recordings.length + (kept?.length ?? 0)) / (steps.length || 1)) * 100"
         size="2xs"
       />
     </div>
@@ -557,7 +594,24 @@ const button = computed(() => ({ intro: t('speak.ready'), listen: t('speak.skipL
     </div>
 
     <div
-      v-if="button && phase !== 'check' && phase !== 'done'"
+      v-if="strict && !button && phase !== 'check' && phase !== 'done'"
+      class="shrink-0 border-t border-default px-4 py-3"
+      data-testid="speaking-no-skip"
+    >
+      <div class="max-w-2xl mx-auto flex items-center justify-center gap-2 h-12 text-sm text-muted">
+        <UIcon
+          name="i-lucide-lock"
+          class="size-4 shrink-0"
+        />
+        <span>{{ phase === 'rec' ? t('speakingMock.recordingNoSkip') : phase === 'prep' ? t('speakingMock.prepNoSkip') : t('speakingMock.listenNoSkip') }}</span>
+        <span
+          v-if="uploading"
+          class="text-dimmed"
+        >· {{ t('speak.saving') }}</span>
+      </div>
+    </div>
+    <div
+      v-else-if="button && phase !== 'check' && phase !== 'done'"
       class="shrink-0 border-t border-default px-4 py-3"
     >
       <div class="max-w-2xl mx-auto flex flex-col items-center gap-1">

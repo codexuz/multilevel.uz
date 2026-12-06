@@ -1537,3 +1537,37 @@ export const videoGuides = pgTable('video_guides', {
   updatedById: uuid('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
   updatedAt: updated()
 })
+
+// ---------- speaking_mocks: a Multilevel Speaking mock exam a teacher runs for a candidate in the room ----------
+// The candidate has no account: the teacher types their name, runs the test's Speaking on their own
+// device (no skipping, as in the real exam), and each answer is kept as soon as it is recorded.
+export const speakingMocks = pgTable('speaking_mocks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  teacherId: uuid('teacher_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** The test it was sat from; its title is kept too, so the result outlives the test. */
+  testId: uuid('test_id').references(() => tests.id, { onDelete: 'set null' }),
+  testTitle: text('test_title').notNull(),
+  candidateName: text('candidate_name').notNull(),
+  /** IN_PROGRESS while it runs (or was cut off), DONE once every turn is recorded. */
+  status: text('status').notNull().default('IN_PROGRESS'),
+  /** The teacher's mark out of 75 (Multilevel), and what they wrote for the candidate. */
+  score: integer('score'),
+  feedback: text('feedback'),
+  createdAt: created(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  gradedAt: timestamp('graded_at', { withTimezone: true })
+}, t => [
+  index('speaking_mocks_teacher_idx').on(t.teacherId, t.createdAt)
+])
+
+export const speakingMockResponses = pgTable('speaking_mock_responses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  mockId: uuid('mock_id').notNull().references(() => speakingMocks.id, { onDelete: 'cascade' }),
+  partId: uuid('part_id').notNull().references(() => speakingParts.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull().default(0),
+  audioRef: text('audio_ref').notNull(),
+  durationSeconds: integer('duration_seconds').notNull().default(0),
+  createdAt: created()
+}, t => [
+  uniqueIndex('speaking_mock_responses_turn_uq').on(t.mockId, t.partId, t.position)
+])

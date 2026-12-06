@@ -5,6 +5,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 provide(PANEL_LAYOUT, 'teacher')
 const { t } = useI18n()
 const route = useRoute()
+const { me } = useMe()
 const inLibrary = computed(() => /^\/teacher\/(library|vocabulary|grammar)(\/|$)/.test(route.path))
 
 const navItems = computed<NavigationMenuItem[]>(() => [
@@ -22,6 +23,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
       { label: t('panel.myTests'), to: '/builder' },
       { label: t('panel.testLibrary'), to: '/tests' },
       { label: t('panel.mockSessions'), to: '/mocks' },
+      ...(me.value?.speakingMocks ? [{ label: t('speakingMock.nav'), to: '/teacher/speaking-mock' }] : []),
       { label: t('panel.marking'), to: '/marking' }
     ]
   },
