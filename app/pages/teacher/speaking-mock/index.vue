@@ -65,6 +65,8 @@ const { data, status: loadState, refresh } = useFetch<Page<MockRow>>('/api/teach
   lazy: true
 })
 const rows = computed(() => data.value?.items ?? [])
+// Answers left on this device by an exam that lost its connection go up from here too.
+useMockOutbox(undefined, () => refresh())
 
 const dateFmt = computed(() => new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
 const when = (iso: string) => dateFmt.value.format(new Date(iso))

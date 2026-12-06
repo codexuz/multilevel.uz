@@ -4150,6 +4150,12 @@
     "resultNotMarked": "O'qituvchingiz bu imtihonni hali baholamagan. Havolani keyinroq qayta oching.",
     "resultFromTeacher": "O'qituvchingizdan",
     "resultAnswers": "Javoblaringiz",
-    "resultNotFound": "Bu natija mavjud emas"
+    "resultNotFound": "Bu natija mavjud emas",
+    "savingLeft": "Yana {n} ta javob yuklanmoqda… | Yana {n} ta javob yuklanmoqda…",
+    "waitingTitle": "{n} ta javob internetni kutmoqda | {n} ta javob internetni kutmoqda",
+    "waitingText": "Hech narsa yo'qolmaydi: yozuvlar shu qurilmada saqlanadi va internet qaytishi bilan o'zi yuklanadi. Shu yerda kutishingiz yoki davom etishingiz mumkin.",
+    "continueAnyway": "Davom etish",
+    "onDevice": "{n} ta javob hali shu qurilmada | {n} ta javob hali shu qurilmada",
+    "onDeviceText": "Yozilgan, lekin hali yuklanmagan (internet yo'q). Speaking mock'dan shu qurilmada foydalanishda davom eting — ular o'zi yuklanadi."
   }
 }

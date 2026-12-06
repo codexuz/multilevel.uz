@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import type { SpeakingPart } from '~/types/ielts'
-import type { SpeakingRecording } from '~/components/exam/SpeakingExam.vue'
 import type { SpeakingStep } from '~~/shared/utils/speaking'
-import { uploadFile } from '~/services/http'
 
 /**
  * Running a Speaking mock exam on the teacher's device, for the candidate in the room: the test's
- * Multilevel Speaking with no skipping. Each answer is uploaded and kept under the candidate's name as
- * soon as it is recorded, so an exam cut off part-way can carry on from the next turn.
+ * Multilevel Speaking with no skipping. No answer is lost: each is kept on this device the moment it
+ * is recorded (mock-outbox.ts), sent with retries, and taken off the device only once the server has
+ * it. An exam cut off part-way carries on from the next turn; answers that could not be sent yet go
+ * when the connection is back, here or the next time Speaking mock is opened.
  */
 definePageMeta({ layout: 'exam', middleware: 'teacher' })
 const { t, locale } = useI18n()
-const toast = useToast()
+const { me } = useMe()
 const route = useRoute()
 const id = String(route.params.id)
 
@@ -20,12 +20,14 @@ interface MockView {
   responses: { partId: string, position: number }[]
   speaking: (SpeakingPart & { imageUrl?: string | null })[]
 }
-const { data, error } = await useFetch<MockView>(`/api/teacher/speaking-mocks/${id}`)
+const { data, error, refresh } = await useFetch<MockView>(`/api/teacher/speaking-mocks/${id}`)
 if (data.value?.mock.status === 'DONE') await navigateTo(`/teacher/speaking-mock/${id}`, { replace: true })
 useSeoMeta({ title: () => (data.value ? `${data.value.mock.candidateName} · ${t('speakingMock.title')}` : t('speakingMock.title')), robots: 'noindex' })
 
 const steps = computed(() => speakingSteps(data.value?.speaking ?? []))
-const kept = computed(() => (data.value?.responses ?? []).map(r => `${r.partId}:${r.position}`))
+/** Answers still on this device (recorded, not yet on the server): they count as done. */
+const onDevice = ref<string[]>([])
+const kept = computed(() => [...new Set([...(data.value?.responses ?? []).map(r => `${r.partId}:${r.position}`), ...onDevice.value])])
 /** Where to carry on: the first turn not kept yet. */
 const startAt = computed(() => {
   const done = new Set(kept.value)
@@ -34,53 +36,81 @@ const startAt = computed(() => {
 })
 const resuming = computed(() => kept.value.length > 0 && startAt.value < steps.value.length)
 
-/** Upload, then keep it under the candidate: tried twice before giving up. */
-async function keep(blob: Blob, step: SpeakingStep): Promise<string> {
-  let lastError: unknown
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const up = await uploadFile(new File([blob], `mock-${step.partId}-${step.position}.webm`, { type: blob.type || 'audio/webm' }), { purpose: 'recording' })
-      await $fetch(`/api/teacher/speaking-mocks/${id}/responses`, {
-        method: 'POST',
-        body: { partId: step.partId, position: step.position, audioRef: up.url, durationSeconds: Math.round(steps.value.find(s => s.partId === step.partId && s.position === step.position)?.speakSeconds ?? 0) }
-      })
-      return up.url
-    } catch (e) {
-      lastError = e
-    }
+const teacherId = () => me.value?.id ?? ''
+async function readDevice() {
+  onDevice.value = (await outboxList(teacherId(), id)).map(a => `${a.partId}:${a.position}`)
+}
+// Answers left from before (a reload, a lost connection) go first; then the exam carries on after them.
+onMounted(async () => {
+  await readDevice()
+  if (onDevice.value.length) {
+    const { saved } = await flushMockOutbox(teacherId(), id)
+    if (saved) await refresh()
+    await readDevice()
   }
-  throw lastError
+})
+
+/** Keeps an answer: on this device first, then sent (retried for about a minute; after that it waits on the device). */
+async function keep(blob: Blob, step: SpeakingStep, seconds: number): Promise<string> {
+  const answer: MockAnswer = {
+    key: `${id}:${step.partId}:${step.position}`, teacherId: teacherId(), mockId: id, partId: step.partId, position: step.position,
+    durationSeconds: Math.round(seconds), blob, at: Date.now()
+  }
+  await outboxPut(answer)
+  await deliverWithRetry(answer)
+  return answer.key
 }
 
+// ─── The end: every answer sent, or waiting safely on the device ───
 const finishing = ref(false)
+const stuck = ref(false)
+const left = ref(0)
+const total = ref(0)
 const done = ref(false)
-async function finish(recordings: SpeakingRecording[]) {
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+async function finish(recordings: { audioRef?: Promise<string | null> }[]) {
   finishing.value = true
-  const results = await Promise.all(recordings.map(async (r) => {
-    const ok = await (r.audioRef ?? Promise.resolve(null))
-    if (ok) {
-      // Now the true length is known: keep it with the answer.
-      await $fetch(`/api/teacher/speaking-mocks/${id}/responses`, { method: 'POST', body: { partId: r.partId, position: r.position, audioRef: ok, durationSeconds: r.durationSeconds } }).catch(() => {})
-      return true
-    }
-    // One more go for an answer whose upload failed.
-    const step = steps.value.find(s => s.partId === r.partId && s.position === r.position)
-    return step ? keep(r.blob, step).then(() => true, () => false) : false
-  }))
-  const lost = results.filter(x => !x).length
+  total.value = recordings.length
+  // Each answer's own sending first (it may still be retrying).
+  await Promise.all(recordings.map(r => r.audioRef ?? null))
+  await settle()
+}
+
+/** Sends what is left, a few times; if the connection is still down, says so and lets the teacher choose. */
+async function settle() {
+  stuck.value = false
+  for (const wait of [3000, 6000, 10000, 0]) {
+    left.value = (await flushMockOutbox(teacherId(), id)).left
+    if (!left.value) return complete()
+    if (wait) await sleep(wait)
+  }
+  stuck.value = true
+}
+
+/** The exam is over: to the answers (any still on the device go from there when they can). */
+async function complete() {
   await $fetch(`/api/teacher/speaking-mocks/${id}/finish`, { method: 'POST', body: { locale: locale.value } }).catch(() => {})
   done.value = true
-  if (lost) toast.add({ title: t('speakingMock.someLost', { n: lost }, lost), color: 'warning', duration: 10000 })
   await navigateTo(`/teacher/speaking-mock/${id}`, { replace: true })
 }
 
+const onOnline = () => {
+  if (stuck.value) settle()
+}
 // Closing the tab mid-exam asks first (the answers so far are kept either way).
-function onBeforeUnload(e: BeforeUnloadEvent) {
+function onLeavePage(e: BeforeUnloadEvent) {
   if (done.value) return
   e.preventDefault()
 }
-onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', onLeavePage)
+  window.addEventListener('online', onOnline)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onLeavePage)
+  window.removeEventListener('online', onOnline)
+})
 </script>
 
 <template>
@@ -103,19 +133,51 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
     />
     <div
       v-else-if="finishing"
-      class="m-auto flex flex-col items-center gap-3 text-center px-6"
+      class="m-auto flex flex-col items-center gap-3 text-center px-6 max-w-md"
       role="status"
+      data-testid="mock-saving"
     >
-      <UIcon
-        name="i-lucide-loader-circle"
-        class="size-8 animate-spin text-primary"
-      />
-      <p class="font-semibold text-highlighted">
-        {{ t('speakingMock.saving') }}
-      </p>
-      <p class="text-sm text-muted">
-        {{ t('speakingMock.savingText') }}
-      </p>
+      <template v-if="!stuck">
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-8 animate-spin text-primary"
+        />
+        <p class="font-semibold text-highlighted">
+          {{ t('speakingMock.saving') }}
+        </p>
+        <p class="text-sm text-muted">
+          {{ left ? t('speakingMock.savingLeft', { n: left }, left) : t('speakingMock.savingText') }}
+        </p>
+      </template>
+      <template v-else>
+        <div class="size-12 rounded-full bg-warning/10 text-warning grid place-items-center">
+          <UIcon
+            name="i-lucide-wifi-off"
+            class="size-6"
+          />
+        </div>
+        <p class="font-semibold text-highlighted">
+          {{ t('speakingMock.waitingTitle', { n: left }, left) }}
+        </p>
+        <p class="text-sm text-muted text-pretty">
+          {{ t('speakingMock.waitingText') }}
+        </p>
+        <div class="flex flex-wrap justify-center gap-2 mt-1">
+          <UButton
+            :label="t('common.tryAgain')"
+            icon="i-lucide-refresh-cw"
+            data-testid="mock-saving-retry"
+            @click="settle"
+          />
+          <UButton
+            :label="t('speakingMock.continueAnyway')"
+            color="neutral"
+            variant="outline"
+            data-testid="mock-saving-continue"
+            @click="complete"
+          />
+        </div>
+      </template>
     </div>
     <template v-else>
       <UAlert
