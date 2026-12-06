@@ -10,7 +10,7 @@ import { uploadFile } from '~/services/http'
  * soon as it is recorded, so an exam cut off part-way can carry on from the next turn.
  */
 definePageMeta({ layout: 'exam', middleware: 'teacher' })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 const route = useRoute()
 const id = String(route.params.id)
@@ -68,7 +68,7 @@ async function finish(recordings: SpeakingRecording[]) {
     return step ? keep(r.blob, step).then(() => true, () => false) : false
   }))
   const lost = results.filter(x => !x).length
-  await $fetch(`/api/teacher/speaking-mocks/${id}/finish`, { method: 'POST' }).catch(() => {})
+  await $fetch(`/api/teacher/speaking-mocks/${id}/finish`, { method: 'POST', body: { locale: locale.value } }).catch(() => {})
   done.value = true
   if (lost) toast.add({ title: t('speakingMock.someLost', { n: lost }, lost), color: 'warning', duration: 10000 })
   await navigateTo(`/teacher/speaking-mock/${id}`, { replace: true })

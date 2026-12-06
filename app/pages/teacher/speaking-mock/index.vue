@@ -14,7 +14,7 @@ const toast = useToast()
 const { confirm } = useDialogs()
 useSeoMeta({ title: () => t('speakingMock.title'), robots: 'noindex' })
 
-interface MockRow { id: string, candidateName: string, testId: string | null, testTitle: string, status: 'IN_PROGRESS' | 'DONE', score: number | null, createdAt: string, finishedAt: string | null, answers: number }
+interface MockRow { id: string, candidateName: string, testId: string | null, testTitle: string, status: 'IN_PROGRESS' | 'DONE', score: number | null, createdAt: string, finishedAt: string | null, answers: number, aiScore: number | null, aiStatus: string | null, shared: boolean }
 interface Page<T> { items: T[], total: number, page: number, limit: number, pages: number }
 
 // ─── Filters ───
@@ -71,6 +71,8 @@ const when = (iso: string) => dateFmt.value.format(new Date(iso))
 
 function stateOf(r: MockRow) {
   if (r.status === 'IN_PROGRESS') return { label: t('speakingMock.stInProgress'), color: 'warning' as const, icon: 'i-lucide-circle-dashed' }
+  if (r.score === null && r.aiScore != null) return { label: t('speakingMock.toMarkAi', { score: r.aiScore }), color: 'info' as const, icon: 'i-lucide-sparkles' }
+  if (r.score === null && r.aiStatus === 'PENDING') return { label: t('speakingMock.aiMarking'), color: 'neutral' as const, icon: 'i-lucide-loader-circle' }
   if (r.score === null) return { label: t('speakingMock.stUngraded'), color: 'neutral' as const, icon: 'i-lucide-inbox' }
   return { label: `${r.score} / 75 · ${cefrOf(r.score)}`, color: 'success' as const, icon: 'i-lucide-check' }
 }
@@ -189,7 +191,13 @@ const startOpen = ref(false)
             </NuxtLink>
             <span class="text-sm text-muted truncate max-md:col-start-1">{{ r.testTitle }}</span>
             <span class="text-sm text-muted tabular-nums max-md:col-start-1">{{ when(r.createdAt) }}</span>
-            <span class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end">
+            <span class="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end flex items-center gap-1.5">
+              <UIcon
+                v-if="r.shared"
+                name="i-lucide-link"
+                class="size-3.5 text-success shrink-0"
+                :aria-label="t('speakingMock.shared')"
+              />
               <UBadge
                 :label="stateOf(r).label"
                 :icon="stateOf(r).icon"

@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, ilike, lt, sql } from 'drizzle-orm'
-import { speakingMockResponses, speakingMocks } from '../../../database/schema'
+import { aiReviews, speakingMockResponses, speakingMocks } from '../../../database/schema'
 
 // The teacher's Speaking mock exams, newest first: ?q (candidate's name), ?from & ?to (ISO times,
 // the start of the first day and the end of the last), ?testId, ?status, ?page, ?limit.
@@ -31,9 +31,14 @@ export default defineEventHandler(async (event) => {
       score: speakingMocks.score,
       createdAt: speakingMocks.createdAt,
       finishedAt: speakingMocks.finishedAt,
-      answers: sql<number>`coalesce(${answers.n}, 0)::int`
+      answers: sql<number>`coalesce(${answers.n}, 0)::int`,
+      // The AI's suggestion (once written) and its state; and whether the candidate has a link.
+      aiScore: sql<number | null>`case when ${aiReviews.status} = 'DONE' then ${aiReviews.score} end`,
+      aiStatus: aiReviews.status,
+      shared: sql<boolean>`${speakingMocks.shareToken} is not null`
     }).from(speakingMocks)
       .leftJoin(answers, eq(answers.mockId, speakingMocks.id))
+      .leftJoin(aiReviews, eq(aiReviews.id, speakingMocks.aiReviewId))
       .where(and(...where))
       .orderBy(desc(speakingMocks.createdAt))
       .limit(limit).offset(offset),

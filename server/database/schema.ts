@@ -1553,6 +1553,12 @@ export const speakingMocks = pgTable('speaking_mocks', {
   /** The teacher's mark out of 75 (Multilevel), and what they wrote for the candidate. */
   score: integer('score'),
   feedback: text('feedback'),
+  /** The AI examiner's marking of the answers (a free review owned by the teacher), as a suggestion. */
+  aiReviewId: uuid('ai_review_id').references(() => aiReviews.id, { onDelete: 'set null' }),
+  /** The candidate's link to their result (no sign-in: the token is the key); null when not shared. */
+  shareToken: text('share_token').unique(),
+  /** Whether the shared result shows the AI's detailed feedback too. */
+  shareAi: boolean('share_ai').notNull().default(true),
   createdAt: created(),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   gradedAt: timestamp('graded_at', { withTimezone: true })

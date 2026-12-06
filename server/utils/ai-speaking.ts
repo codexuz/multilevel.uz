@@ -127,8 +127,16 @@ function normalise(input: unknown): AiSpeakingPart[] {
 async function readRecording(audioRef: string) {
   const key = s3KeyFromUrl(audioRef)
   if (!key) throw new Error('A recording could not be found. Please record it again.')
-  const obj = await useS3Client().send(new GetObjectCommand({ Bucket: s3Bucket(), Key: key }))
-  const bytes = await obj.Body!.transformToByteArray()
+  let obj
+  let bytes: Uint8Array
+  try {
+    obj = await useS3Client().send(new GetObjectCommand({ Bucket: s3Bucket(), Key: key }))
+    bytes = await obj.Body!.transformToByteArray()
+  } catch (e) {
+    // Storage's own error means nothing to the reader: say what happened in plain words.
+    console.error('[ai-speaking] recording not read:', key, (e as Error)?.message)
+    throw new Error('A recording could not be read. Please try again in a minute.', { cause: e })
+  }
   if (bytes.byteLength > MAX_AUDIO_BYTES) throw new Error('A recording is too long to assess.')
   return { bytes, name: key.split('/').pop() || 'answer.webm', type: obj.ContentType || 'audio/webm' }
 }

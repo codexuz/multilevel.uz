@@ -1,6 +1,10 @@
-import { and, eq } from 'drizzle-orm'
+import { randomBytes } from 'node:crypto'
+import { and, eq, gt, isNull, ne } from 'drizzle-orm'
 import type { H3Event } from 'h3'
-import { classGroups, speakingMocks, users } from '../database/schema'
+import { aiReviews, classGroups, speakingMockResponses, speakingMocks, speakingParts, users } from '../database/schema'
+import { speakingAiEnabled, speakingPartsOf } from './ai-speaking'
+import { aiReviewView, startWritingReview } from './ai-writing'
+import { tashkentDayStart } from './words'
 
 /**
  * Speaking mock exams (Teacher panel): a Multilevel teacher runs a test's Speaking for a candidate in
@@ -69,3 +73,57 @@ export function mockPaging(query: Record<string, unknown>) {
   const limit = Math.min(50, Math.max(1, Math.floor(Number(query.limit) || 20)))
   return { page, limit, offset: (page - 1) * limit }
 }
+
+// ─── The AI examiner's marking, as a suggestion for the teacher ───
+
+/**
+ * How many mock exams a teacher may have marked by the AI in a day (Tashkent), 40 by default: the
+ * reviews are free (they do not use the teacher's own AI checks), so this keeps their cost bounded.
+ */
+const AI_LIMIT = () => Math.max(0, Number(process.env.AI_MOCK_MARKS_PER_DAY ?? 40) || 0)
+
+/** AI markings of mock exams left today for this teacher; null: no limit (admins). */
+export async function mockAiLeft(user: { id: string, role: string }) {
+  if (user.role === 'admin') return null
+  const rows = await useDb().select({ id: aiReviews.id }).from(aiReviews)
+    .where(and(eq(aiReviews.userId, user.id), eq(aiReviews.skill, 'SPEAKING'), eq(aiReviews.free, true), isNull(aiReviews.attemptId),
+      ne(aiReviews.status, 'FAILED'), gt(aiReviews.createdAt, tashkentDayStart())))
+  return Math.max(0, AI_LIMIT() - rows.length)
+}
+
+/** The mock's answers as the AI examiner hears them: parts in exam order, each answer with its question and time. */
+export async function mockAiParts(mockId: string) {
+  const rows = await useDb().select({ r: speakingMockResponses, p: speakingParts }).from(speakingMockResponses)
+    .innerJoin(speakingParts, eq(speakingParts.id, speakingMockResponses.partId)).where(eq(speakingMockResponses.mockId, mockId))
+  return speakingPartsOf(rows.map(({ r, p }) => ({ part: p, position: r.position, audioRef: r.audioRef, durationSeconds: r.durationSeconds })))
+}
+
+/** Where the AI's marking stands: none asked, being written, done (its score) or failed (why). */
+export async function mockAiState(mock: { aiReviewId: string | null }) {
+  if (!mock.aiReviewId) return null
+  const v = await aiReviewView(mock.aiReviewId)
+  return v ? { id: v.id, status: v.status as 'PENDING' | 'DONE' | 'FAILED', score: v.score, cefrLevel: v.cefrLevel, error: v.error } : null
+}
+
+/**
+ * Asks the AI examiner to mark a finished mock exam (in the background; the page polls). Refused
+ * when AI is off, when it is marked already or being marked, or past today's limit.
+ */
+export async function startMockAi(user: { id: string, role: string }, mock: typeof speakingMocks.$inferSelect, locale: string | null) {
+  if (!speakingAiEnabled()) throw createError({ statusCode: 503, message: 'AI marking is not set up on this server' })
+  if (mock.status !== 'DONE') throw createError({ statusCode: 409, message: 'Finish the exam first' })
+  const current = await mockAiState(mock)
+  if (current && current.status !== 'FAILED') throw createError({ statusCode: 409, message: 'The AI has marked this exam already' })
+  const left = await mockAiLeft(user)
+  if (left === 0) throw createError({ statusCode: 429, message: `You have used today's ${AI_LIMIT()} AI markings of mock exams. More tomorrow.`, data: { code: 'AI_LIMIT' } })
+  const parts = await mockAiParts(mock.id)
+  if (!parts.length) throw createError({ statusCode: 400, message: 'There are no answers to mark' })
+  // Owned by the teacher, free (not their own AI checks) and with no Telegram message to them.
+  const id = await startWritingReview(user, { testId: mock.testId, tasks: parts, skill: 'SPEAKING', ownerId: mock.teacherId, free: true, notify: false, locale })
+  await useDb().update(speakingMocks).set({ aiReviewId: id }).where(eq(speakingMocks.id, mock.id))
+  return mockAiState({ aiReviewId: id })
+}
+
+// ─── The candidate's link ───
+
+export const newShareToken = () => randomBytes(18).toString('base64url')

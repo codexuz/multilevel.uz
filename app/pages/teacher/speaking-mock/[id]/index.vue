@@ -13,12 +13,16 @@ const route = useRoute()
 const id = String(route.params.id)
 
 interface MockView {
-  mock: { id: string, candidateName: string, testTitle: string, testId: string | null, status: 'IN_PROGRESS' | 'DONE', score: number | null, feedback: string | null, createdAt: string, finishedAt: string | null, gradedAt: string | null }
+  mock: { id: string, candidateName: string, testTitle: string, testId: string | null, status: 'IN_PROGRESS' | 'DONE', score: number | null, feedback: string | null, createdAt: string, finishedAt: string | null, gradedAt: string | null, shareToken: string | null, shareAi: boolean }
   responses: { partId: string, position: number, audioUrl: string, durationSeconds: number }[]
   speaking: (SpeakingPart & { imageUrl?: string | null })[]
+  ai: { id: string, status: 'PENDING' | 'DONE' | 'FAILED', score: number | null, cefrLevel: string | null, error: string | null } | null
+  aiEnabled: boolean
+  aiLeft: number | null
 }
 const { data, error, refresh } = await useFetch<MockView>(`/api/teacher/speaking-mocks/${id}`)
 const mock = computed(() => data.value?.mock)
+const ai = computed(() => data.value?.ai ?? null)
 useSeoMeta({ title: () => (mock.value ? `${mock.value.candidateName} · ${t('speakingMock.title')}` : t('speakingMock.title')), robots: 'noindex' })
 
 const turns = computed(() => speakingSteps(data.value?.speaking ?? []).length)
@@ -68,6 +72,31 @@ async function saveName() {
   }
 }
 
+// ─── The AI examiner's marking: followed while it is written, then offered as a suggestion ───
+let aiTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => ai.value?.status, (s) => {
+  clearTimeout(aiTimer)
+  if (s === 'PENDING') aiTimer = setTimeout(() => refresh(), 4000)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(aiTimer))
+const askingAi = ref(false)
+async function askAi() {
+  askingAi.value = true
+  try {
+    await $fetch(`/api/teacher/speaking-mocks/${id}/ai`, { method: 'POST', body: { locale: locale.value } })
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('speakingMock.aiNotStarted'), description: errorMessage(e), color: (e as any)?.statusCode === 429 ? 'warning' : 'error' })
+  } finally {
+    askingAi.value = false
+  }
+}
+function useAiScore() {
+  if (ai.value?.score != null) score.value = ai.value.score
+}
+
+const shareOpen = ref(false)
+
 async function remove() {
   if (!mock.value) return
   if (!await confirm({ title: t('speakingMock.deleteTitle'), description: t('speakingMock.deleteText', { name: mock.value.candidateName }), confirmLabel: t('common.delete'), color: 'error' })) return
@@ -92,6 +121,15 @@ async function remove() {
         :to="`/teacher/speaking-mock/${id}/run`"
         :label="t('speakingMock.continue')"
         icon="i-lucide-play"
+      />
+      <UButton
+        v-if="mock?.status === 'DONE'"
+        :label="mock.shareToken ? t('speakingMock.shared') : t('speakingMock.share')"
+        :icon="mock.shareToken ? 'i-lucide-link' : 'i-lucide-share-2'"
+        :color="mock.shareToken ? 'success' : 'primary'"
+        :variant="mock.shareToken ? 'soft' : 'solid'"
+        data-testid="mock-share"
+        @click="shareOpen = true"
       />
       <UDropdownMenu
         v-if="mock"
@@ -200,6 +238,56 @@ async function remove() {
           :description="t('speakingMock.testGoneText')"
         />
 
+        <!-- The AI examiner -->
+        <template v-if="mock.status === 'DONE' && data?.aiEnabled && data.responses.length">
+          <AiWritingFeedback
+            v-if="ai?.status === 'DONE'"
+            :key="ai.id"
+            skill="SPEAKING"
+            exam="MULTILEVEL"
+            :review-id="ai.id"
+          />
+          <UCard
+            v-else
+            :ui="{ body: 'p-4 sm:p-5' }"
+            data-testid="mock-ai"
+          >
+            <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div class="size-11 shrink-0 rounded-xl bg-primary/10 text-primary grid place-items-center">
+                <UIcon
+                  :name="ai?.status === 'PENDING' ? 'i-lucide-loader-circle' : 'i-lucide-sparkles'"
+                  class="size-5"
+                  :class="ai?.status === 'PENDING' && 'animate-spin'"
+                />
+              </div>
+              <div class="flex-1 min-w-0">
+                <p class="font-semibold text-highlighted">
+                  {{ ai?.status === 'PENDING' ? t('speakingMock.aiListening') : t('speakingMock.aiTitle') }}
+                </p>
+                <p class="text-sm text-muted text-pretty">
+                  {{ ai?.status === 'PENDING' ? t('speakingMock.aiWait') : ai?.status === 'FAILED' ? ai.error : t('speakingMock.aiText') }}
+                </p>
+                <p
+                  v-if="!ai && data.aiLeft != null"
+                  class="text-xs text-dimmed mt-1"
+                >
+                  {{ t('speakingMock.aiLeft', { n: data.aiLeft }, data.aiLeft) }}
+                </p>
+              </div>
+              <UButton
+                v-if="ai?.status !== 'PENDING'"
+                :label="ai?.status === 'FAILED' ? t('common.tryAgain') : t('speakingMock.aiMark')"
+                icon="i-lucide-wand-sparkles"
+                :loading="askingAi"
+                :disabled="data.aiLeft === 0"
+                class="justify-center"
+                data-testid="mock-ai-start"
+                @click="askAi"
+              />
+            </div>
+          </UCard>
+        </template>
+
         <!-- The answers, part by part -->
         <UCard
           v-for="p in data?.speaking ?? []"
@@ -241,6 +329,29 @@ async function remove() {
             :label="cefrOf(score) ?? ''"
             :color="scoreColor(score)"
             variant="subtle"
+          />
+        </div>
+        <div
+          v-if="ai?.status === 'DONE' && ai.score != null"
+          class="flex items-center gap-3 rounded-lg bg-primary/8 ring ring-primary/20 px-3 py-2.5"
+          data-testid="mock-ai-suggestion"
+        >
+          <UIcon
+            name="i-lucide-sparkles"
+            class="size-4 shrink-0 text-primary"
+          />
+          <p class="flex-1 min-w-0 text-sm text-toned">
+            {{ t('speakingMock.aiSuggests') }}
+            <span class="font-semibold text-highlighted tabular-nums">{{ ai.score }} / 75</span>
+            <span class="text-muted"> · {{ cefrOf(ai.score) }}</span>
+          </p>
+          <UButton
+            v-if="score !== ai.score"
+            :label="t('speakingMock.aiUse')"
+            size="xs"
+            variant="soft"
+            data-testid="mock-ai-use"
+            @click="useAiScore"
           />
         </div>
         <UFormField
@@ -292,5 +403,16 @@ async function remove() {
         </p>
       </UCard>
     </div>
+    <TeacherSpeakingMockShare
+      v-if="mock"
+      v-model:open="shareOpen"
+      :mock-id="id"
+      :candidate-name="mock.candidateName"
+      :token="mock.shareToken"
+      :share-ai="mock.shareAi"
+      :ai-done="ai?.status === 'DONE'"
+      :score="mock.score"
+      @changed="refresh"
+    />
   </AppPage>
 </template>
