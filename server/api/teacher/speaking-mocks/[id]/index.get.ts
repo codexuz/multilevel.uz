@@ -13,10 +13,9 @@ export default defineEventHandler(async (event) => {
     durationSeconds: speakingMockResponses.durationSeconds
   }).from(speakingMockResponses).where(eq(speakingMockResponses.mockId, mock.id)).orderBy(asc(speakingMockResponses.createdAt))
   let speaking: ReturnType<typeof paperSection>['speaking'] = []
-  if (mock.testId) {
-    const found = await mockSpeakingOf(user, mock.testId).catch(() => null)
-    if (found) speaking = paperSection(found.section).speaking
-  }
+  // The test as it was opened when the mock started (no new access checks: the answers stay listenable).
+  const found = await mockPartsOf(mock.testId)
+  if (found) speaking = paperSection(found.section).speaking
   const [ai, aiLeft] = await Promise.all([mockAiState(mock), mockAiLeft(user)])
   return {
     mock,

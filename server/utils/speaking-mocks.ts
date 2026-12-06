@@ -58,6 +58,28 @@ export async function mockSpeakingOf(user: { id: string, role: string }, testId:
   return { test, section, parts }
 }
 
+/**
+ * A started mock's test Speaking, without the access checks of starting one (those were made then):
+ * an answer recorded must be kept whatever has changed since. Null when the test is gone.
+ */
+export async function mockPartsOf(testId: string | null) {
+  if (!testId) return null
+  const test = await loadTest({ id: testId }).catch(() => null)
+  const section = test?.sections.find((s: any) => s.skill === 'SPEAKING')
+  if (!section) return null
+  return { section, parts: (section.items ?? []).filter((i: any) => i.speakingPart).map((i: any) => i.speakingPart) as any[] }
+}
+
+/** Whether every turn of the mock has its answer (with the test gone: whether there is any). */
+export async function mockComplete(mock: { id: string, testId: string | null }) {
+  const rows = await useDb().select({ partId: speakingMockResponses.partId, position: speakingMockResponses.position })
+    .from(speakingMockResponses).where(eq(speakingMockResponses.mockId, mock.id))
+  const found = await mockPartsOf(mock.testId)
+  if (!found) return rows.length > 0
+  const have = new Set(rows.map(r => `${r.partId}:${r.position}`))
+  return [...mockTurns(found.parts)].every(k => have.has(k))
+}
+
 /** The turns of a test's Speaking (partId:position), each of which takes one recording. */
 export const mockTurns = (parts: any[]) => new Set(speakingSteps(parts).map(s => `${s.partId}:${s.position}`))
 

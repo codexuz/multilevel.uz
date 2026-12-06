@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SpeakingPart } from '~/types/ielts'
 
-definePageMeta({ guestLayout: true })
+// The public frame for everyone: inside the app's own panels (a signed-in teacher or student) the page would not scroll.
+definePageMeta({ layout: 'public' })
 
 /**
  * A Speaking mock exam's result, for the candidate: opened from the link their teacher sent, with no

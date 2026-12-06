@@ -28,7 +28,8 @@ export interface SpeakingRecording {
 const props = defineProps<{
   parts: (SpeakingPart & { imageUrl?: string | null })[]
   leaveTo?: string
-  upload?: (blob: Blob, step: SpeakingStep) => Promise<string>
+  /** Keeps an answer as soon as it is recorded (with how long it lasted); resolves to where it is kept. */
+  upload?: (blob: Blob, step: SpeakingStep, seconds: number) => Promise<string>
   /**
    * As in the real exam (a teacher's Speaking mock): the examiner's reading, the preparation and the
    * answer run their full time, with nothing to cut them short; only the start of each part waits for
@@ -285,7 +286,7 @@ async function run() {
     const rec: SpeakingRecording = { partId: s.partId, position: s.position, blob, url: URL.createObjectURL(blob), durationSeconds: Math.min(seconds, s.speakSeconds) }
     if (props.upload) {
       uploading.value++
-      rec.audioRef = props.upload(blob, s).catch(() => null).finally(() => uploading.value--)
+      rec.audioRef = props.upload(blob, s, rec.durationSeconds).catch(() => null).finally(() => uploading.value--)
     }
     recordings.value = [...recordings.value, rec]
   }

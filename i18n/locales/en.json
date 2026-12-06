@@ -4150,6 +4150,12 @@
     "resultNotMarked": "Your teacher hasn't marked this exam yet. Open this link again later.",
     "resultFromTeacher": "From your teacher",
     "resultAnswers": "Your answers",
-    "resultNotFound": "This result is not available"
+    "resultNotFound": "This result is not available",
+    "savingLeft": "{n} answer still uploading… | {n} answers still uploading…",
+    "waitingTitle": "{n} answer is waiting for the connection | {n} answers are waiting for the connection",
+    "waitingText": "Nothing is lost: the recordings are kept on this device and upload by themselves as soon as the connection is back. You can wait here or continue.",
+    "continueAnyway": "Continue",
+    "onDevice": "{n} answer is still on this device | {n} answers are still on this device",
+    "onDeviceText": "Recorded but not uploaded yet (no connection). Keep using Speaking mock on this device and they upload by themselves."
   }
 }

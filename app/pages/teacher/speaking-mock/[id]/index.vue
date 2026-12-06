@@ -26,7 +26,9 @@ const ai = computed(() => data.value?.ai ?? null)
 useSeoMeta({ title: () => (mock.value ? `${mock.value.candidateName} · ${t('speakingMock.title')}` : t('speakingMock.title')), robots: 'noindex' })
 
 const turns = computed(() => speakingSteps(data.value?.speaking ?? []).length)
-const missing = computed(() => Math.max(0, turns.value - (data.value?.responses.length ?? 0)))
+// Answers recorded on this device and not on the server yet: sent from here until they are in.
+const { pending: onDevice, busy: sending, flush: sendNow } = useMockOutbox(id, () => refresh())
+const missing = computed(() => Math.max(0, turns.value - (data.value?.responses.length ?? 0) - onDevice.value))
 const dateFmt = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
 const when = (iso: string | null | undefined) => (iso ? dateFmt.value.format(new Date(iso)) : '')
 
@@ -214,6 +216,16 @@ async function remove() {
           </dl>
         </div>
 
+        <UAlert
+          v-if="onDevice"
+          icon="i-lucide-cloud-upload"
+          color="info"
+          variant="subtle"
+          :title="t('speakingMock.onDevice', { n: onDevice }, onDevice)"
+          :description="t('speakingMock.onDeviceText')"
+          :actions="[{ label: t('common.tryAgain'), icon: 'i-lucide-refresh-cw', loading: sending, onClick: () => { sendNow() } }]"
+          data-testid="mock-on-device"
+        />
         <UAlert
           v-if="mock.status === 'IN_PROGRESS'"
           icon="i-lucide-circle-dashed"

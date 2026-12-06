@@ -57,8 +57,41 @@ export interface UploadOptions {
 
 export interface UploadedMedia { ref: string, url: string, name: string, mimeType: string, size: number }
 
-/** An audio file, picture or transcript, stored in the bucket; it is referred to by its public address. */
-export function uploadFile(file: File | Blob, opts: UploadOptions = {}): Promise<UploadedMedia> {
+let refreshing: Promise<boolean> | null = null
+let refreshedAt = 0
+
+/**
+ * Renews the sign-in (the access cookie lasts 15 minutes; the refresh cookie a month). Calls at the
+ * same time share one request. True when the session is still good.
+ */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+    .then((res) => {
+      if (res.ok) refreshedAt = Date.now()
+      return res.ok
+    })
+    .catch(() => false)
+    .finally(() => { refreshing = null })
+  return refreshing
+}
+
+/** When the sign-in was last renewed from this page (0: not yet). */
+export const lastRefresh = () => refreshedAt
+
+/**
+ * An audio file, picture or transcript, stored in the bucket; it is referred to by its public address.
+ * A sign-in that ran out on the way (a long exam) is renewed and the file sent again, once.
+ */
+export async function uploadFile(file: File | Blob, opts: UploadOptions = {}): Promise<UploadedMedia> {
+  try {
+    return await sendFile(file, opts)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401 && await refreshSession()) return sendFile(file, opts)
+    throw e
+  }
+}
+
+function sendFile(file: File | Blob, opts: UploadOptions): Promise<UploadedMedia> {
   const type = file.type || 'application/octet-stream'
   const purpose = opts.purpose ?? (type.startsWith('audio/') ? 'test-audio' : 'test-asset')
   const name = (file as File).name || 'file'
