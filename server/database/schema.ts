@@ -125,6 +125,10 @@ export const sections = pgTable('sections', {
   durationSeconds: integer('duration_seconds'),
   /** Listening: the full recording, played through the whole section. */
   audioRef: text('audio_ref'),
+  /** Listening: the full recording's timed transcript (WebVTT), when the parts have no recording of their own. */
+  transcriptRef: text('transcript_ref'),
+  /** Listening: the last whole-recording job (transcribe, find the parts, explain) and how far it got. */
+  transcriptJob: jsonb('transcript_job'),
   settings: jsonb('settings').notNull().default({}),
   createdAt: created(),
   updatedAt: updated()
@@ -241,6 +245,14 @@ export const sectionItems = pgTable('section_items', {
   partId: uuid('part_id').references(() => parts.id, { onDelete: 'cascade' }),
   writingTaskId: uuid('writing_task_id').references(() => writingTasks.id, { onDelete: 'cascade' }),
   speakingPartId: uuid('speaking_part_id').references(() => speakingParts.id, { onDelete: 'cascade' }),
+  /**
+   * Listening: where this part is in the section's full recording, in seconds. Kept here, not on the
+   * part, since a part can be in several tests. SUGGESTED (found by the AI) until a teacher CONFIRMS it;
+   * only a confirmed part can be played on its own.
+   */
+  audioStart: real('audio_start'),
+  audioEnd: real('audio_end'),
+  cutStatus: text('cut_status'),
   createdAt: created()
 }, t => [index('section_items_section_idx').on(t.sectionId, t.position)])
 

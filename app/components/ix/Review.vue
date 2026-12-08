@@ -62,7 +62,15 @@ const rubric = computed(() => {
   return t(skill.value === 'LISTENING' ? 'ixReview.rubricListening' : 'ixReview.rubricReading', { from: first, to: last, correct: correct.value, total: items.value.length })
 })
 const audioUrl = computed(() => mediaUrl(part.value?.audioUrl || section.value?.audioUrl) || null)
-const transcriptUrl = computed(() => mediaUrl(part.value?.transcriptUrl) || null)
+// A part heard only in the full recording: the full transcript, over its confirmed stretch when it has one.
+const ownAudio = computed(() => !!part.value?.audioUrl)
+const transcriptUrl = computed(() => mediaUrl(part.value?.transcriptUrl || (ownAudio.value ? null : section.value?.transcriptUrl)) || null)
+const audioRange = computed(() => (!ownAudio.value && !part.value?.transcriptUrl ? part.value?.audioRange ?? null : null))
+const transcriptPanel = ref<{ hear: (quote: string) => boolean } | null>(null)
+provide(HEAR_QUOTE, {
+  available: computed(() => skill.value === 'LISTENING' && !!transcriptUrl.value && !!audioUrl.value),
+  hear: quote => transcriptPanel.value?.hear(quote) ?? false
+})
 const split = computed(() => (skill.value === 'READING' && !!part.value?.passage) || (skill.value === 'LISTENING' && !!transcriptUrl.value))
 
 // The question picked in the bar is boxed in blue, as in the test.
@@ -181,9 +189,11 @@ const band = computed(() => props.view.band ?? section.value?.band ?? null)
                 class="h-full"
               >
                 <IxReviewTranscriptPanel
+                  ref="transcriptPanel"
                   :audio-url="audioUrl"
                   :transcript-url="transcriptUrl"
                   :title="part.title"
+                  :range="audioRange"
                 />
               </WordsPicker>
               <WordsPicker

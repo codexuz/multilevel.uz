@@ -2,6 +2,8 @@
 import type { QuestionGroup, QuestionItem } from '~/types/ielts'
 
 const { t } = useI18n()
+/** In a Listening review with a transcript: plays the moment the quote is heard. */
+const hear = inject(HEAR_QUOTE, null)
 
 /**
  * One marked question group, drawn the way the candidate saw it: the answers back in the gaps,
@@ -382,6 +384,17 @@ const notes = computed(() => (props.showKey ? items.value.filter(i => explanatio
             class="text-xs italic text-toned border-l-2 border-info/60 pl-2"
           >
             “{{ stripHtml(item.evidence) }}”
+            <UButton
+              v-if="hear?.available.value"
+              :label="t('review.hearIt')"
+              icon="i-lucide-volume-2"
+              size="xs"
+              color="info"
+              variant="link"
+              class="not-italic align-baseline p-0 ms-1"
+              data-testid="hear-it"
+              @click="hear.hear(stripHtml(item.evidence))"
+            />
           </p>
         </div>
       </div>
@@ -415,6 +428,17 @@ const notes = computed(() => (props.showKey ? items.value.filter(i => explanatio
             class="italic text-toned border-l-2 border-info/60 pl-2"
           >
             “{{ stripHtml(item.evidence) }}”
+            <UButton
+              v-if="hear?.available.value"
+              :label="t('review.hearIt')"
+              icon="i-lucide-volume-2"
+              size="xs"
+              color="info"
+              variant="link"
+              class="not-italic align-baseline p-0 ms-1"
+              data-testid="hear-it"
+              @click="hear.hear(stripHtml(item.evidence))"
+            />
           </p>
         </div>
       </div>

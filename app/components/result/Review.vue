@@ -63,7 +63,15 @@ const instruction = computed(() => {
   return t('review.questionsRange', { from: items.value[0]!.number, to: items.value[items.value.length - 1]!.number, correct: correct.value, total: items.value.length })
 })
 const audioUrl = computed(() => mediaUrl(part.value?.audioUrl || section.value?.audioUrl) || null)
-const transcriptUrl = computed(() => mediaUrl(part.value?.transcriptUrl) || null)
+// A part heard only in the full recording: the full transcript, over its confirmed stretch when it has one.
+const ownAudio = computed(() => !!part.value?.audioUrl)
+const transcriptUrl = computed(() => mediaUrl(part.value?.transcriptUrl || (ownAudio.value ? null : section.value?.transcriptUrl)) || null)
+const audioRange = computed(() => (!ownAudio.value && !part.value?.transcriptUrl ? part.value?.audioRange ?? null : null))
+const transcriptPanel = ref<{ hear: (quote: string) => boolean } | null>(null)
+provide(HEAR_QUOTE, {
+  available: computed(() => section.value?.skill === 'LISTENING' && !!transcriptUrl.value && !!audioUrl.value),
+  hear: quote => transcriptPanel.value?.hear(quote) ?? false
+})
 
 let pendingJump: number | null = null
 function jump(n: number) {
@@ -187,9 +195,11 @@ const skillMeta = computed(() => SKILL_META[(section.value?.skill ?? 'READING') 
             class="h-full"
           >
             <ReviewTranscriptPanel
+              ref="transcriptPanel"
               :audio-url="audioUrl"
               :transcript-url="transcriptUrl"
               :title="part.title"
+              :range="audioRange"
             />
           </WordsPicker>
           <div

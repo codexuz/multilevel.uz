@@ -185,7 +185,13 @@ export function paperSection(section: any, withKeys = false) {
     instructions: section.instructions ?? null,
     seconds: section.durationSeconds ?? officialSeconds(exam, section.skill),
     audioUrl: sign(section.audioRef),
-    parts: items.filter((i: any) => i.part).map((i: any) => partView(i.part, withKeys)),
+    /** The full recording's transcript (after the attempt), when its parts have none of their own. */
+    transcriptUrl: withKeys ? sign(section.transcriptRef) : null,
+    // A part heard only in the full recording: where it is in it, once a teacher confirmed the place.
+    parts: items.filter((i: any) => i.part).map((i: any) => ({
+      ...partView(i.part, withKeys),
+      audioRange: section.audioRef && !i.part.audioRef ? rangeOf(i) : null
+    })),
     tasks: items.filter((i: any) => i.writingTask).map((i: any) => ({ ...writingTaskView(i.writingTask), minWords: minimumWordsFor(i.writingTask) })),
     speaking: items.filter((i: any) => i.speakingPart).map((i: any) => speakingPartView(i.speakingPart, withKeys))
   }
@@ -259,12 +265,15 @@ export function readiness(test: any): Readiness {
 export const itemNumber = (item: any): number | null => item.part?.partNumber ?? item.writingTask?.taskNumber ?? item.speakingPart?.partNumber ?? null
 
 /**
- * The Listening parts of a section with no recording of their own: they are heard only in the
- * section's whole recording, so they are sat in the whole test, not on their own. Empty for other skills.
+ * The Listening parts of a section with no recording of their own and no confirmed place in the
+ * section's full recording (full-recording.ts): they are sat in the whole test, not on their own.
+ * Empty for other skills.
  */
 export function silentParts(section: any): number[] {
   if (section?.skill !== 'LISTENING') return []
-  return (section.items ?? []).filter((i: any) => i.part && !i.part.audioRef).map((i: any) => i.part.partNumber)
+  return (section.items ?? [])
+    .filter((i: any) => i.part && !i.part.audioRef && !(section.audioRef && rangeOf(i)))
+    .map((i: any) => i.part.partNumber)
 }
 
 /** Refuses part `n` of a section when it cannot be sat on its own (a Listening part with no recording of its own). */
@@ -301,9 +310,12 @@ export function partSeconds(section: any) {
   return section.durationSeconds ?? officialSeconds(exam, section.skill)
 }
 
-/** One part's paper: the part alone, its own recording rather than the whole section's, its time. */
+/**
+ * One part's paper: the part alone, its own recording rather than the whole section's (or, with
+ * none, its confirmed stretch of the whole section's: `audioRange`), its time.
+ */
 export function paperPart(section: any) {
   const paper = paperSection(section)
   const own = paper.parts[0]?.audioUrl
-  return { ...paper, seconds: partSeconds(section), audioUrl: own ? null : paper.audioUrl }
+  return { ...paper, seconds: partSeconds(section), audioUrl: own ? null : paper.audioUrl, audioRange: own ? null : paper.parts[0]?.audioRange ?? null }
 }

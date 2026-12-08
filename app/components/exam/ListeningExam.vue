@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AudioRange } from '#shared/utils/full-recording'
 import type { AnswerMap, PartData } from '~/types/exam'
 
 const { t } = useI18n()
@@ -8,6 +9,10 @@ const props = withDefaults(defineProps<{
   reviewMinutes?: number
   audioUrl?: string
   partAudioUrls?: Record<number, string>
+  /** A part sat on its own with no recording of its own: its stretch of the full recording. */
+  audioRange?: AudioRange | null
+  /** Each part's confirmed stretch of the full recording, by index (practice jumps to it). */
+  partRanges?: Record<number, AudioRange | null | undefined>
   /** Answers already saved, when coming back to an attempt. */
   initialAnswers?: AnswerMap
   leaveTo?: string
@@ -48,6 +53,7 @@ const notes = ref('')
 // The full recording, or each part's in turn with the paper following it; then review time.
 const playback = useListeningPlayback({
   fullUrl: () => props.audioUrl,
+  fullRange: () => props.audioRange,
   partUrls: () => props.partAudioUrls,
   partCount: () => props.parts.length,
   onPart: i => session.setPart(i),
@@ -160,6 +166,7 @@ function submit() {
       v-if="practice"
       :full-url="audioUrl"
       :part-urls="partAudioUrls"
+      :ranges="audioRange ? { 0: audioRange } : partRanges"
       :current-part="session.currentPart.value"
       :part-label="session.part.value.partLabel"
     />
