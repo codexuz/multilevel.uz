@@ -81,9 +81,9 @@ export function checkUnsubscribe(userId: string, token: string) {
 
 const FOOTER = {
   why: {
-    en: 'You get this email because you study on Mockmee.',
-    uz: 'Bu xat sizga Mockmee’da o‘qiganingiz uchun keldi.',
-    ru: 'Вы получили это письмо, потому что занимаетесь на Mockmee.'
+    en: 'You get this email because you have a Mockmee account.',
+    uz: 'Bu xat sizga Mockmee’da hisobingiz borligi uchun keldi.',
+    ru: 'Вы получили это письмо, потому что у вас есть аккаунт на Mockmee.'
   },
   off: { en: 'Turn off emails', uz: 'Xatlarni o‘chirish', ru: 'Отключить письма' },
   telegram: {
@@ -111,7 +111,15 @@ export function subjectOf(html: string) {
   return first.length > 110 ? `${first.slice(0, 107)}…` : first
 }
 
-export function renderNotification(l: Locale, m: { text: string, url: string | null, button: string }, site: string, unsubscribeUrl: string) {
+export interface EmailContent {
+  /** Telegram-style HTML: the first line is the subject. */
+  text: string
+  url: string | null
+  button: string
+  imageUrl?: string | null
+}
+
+export function renderNotification(l: Locale, m: EmailContent, site: string, unsubscribeUrl: string) {
   const html = `<!doctype html>
 <html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${attr(subjectOf(m.text))}</title></head>
 <body style="margin:0;padding:0;background:#f4f5fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
@@ -119,7 +127,7 @@ export function renderNotification(l: Locale, m: { text: string, url: string | n
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
 <tr><td style="padding:0 4px 16px"><a href="${attr(site)}" style="text-decoration:none;color:#4f46e5;font-weight:700;font-size:18px">Mockmee</a></td></tr>
 <tr><td style="background:#ffffff;border-radius:16px;padding:28px 24px;border:1px solid #e5e7f0;font-size:15px;line-height:1.6">
-${body(m.text)}
+${m.imageUrl ? `<img src="${attr(m.imageUrl)}" alt="" width="472" style="display:block;width:100%;max-width:472px;height:auto;border-radius:12px;margin:0 0 18px">` : ''}${body(m.text)}
 ${m.url ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:22px"><tr><td style="background:#4f46e5;border-radius:12px"><a href="${attr(m.url)}" style="display:inline-block;padding:12px 22px;color:#ffffff;text-decoration:none;font-weight:600">${plain(m.button)}</a></td></tr></table>` : ''}
 </td></tr>
 <tr><td style="padding:16px 4px;font-size:12px;line-height:1.6;color:#64748b">
@@ -128,4 +136,15 @@ ${FOOTER.why[l]} ${FOOTER.telegram[l]}<br><a href="${attr(unsubscribeUrl)}" styl
 </table></td></tr></table></body></html>`
   const text = `${plain(m.text)}${m.url ? `\n\n${plain(m.button)}: ${m.url}` : ''}\n\n—\n${FOOTER.why[l]}\n${FOOTER.off[l]}: ${unsubscribeUrl}`
   return { subject: subjectOf(m.text), html, text }
+}
+
+// ---------- one user ----------
+
+const siteUrl = () => String(useRuntimeConfig().public.siteUrl || 'https://mockmee.uz').replace(/\/$/, '')
+export const unsubscribeUrl = (userId: string) => `${siteUrl()}/api/email/unsubscribe?u=${userId}&t=${unsubscribeToken(userId)}`
+
+/** Sends one user an email in their language, with their own "Turn off emails" link. */
+export function emailUser(user: { id: string, email: string }, l: Locale, m: EmailContent) {
+  const off = unsubscribeUrl(user.id)
+  return sendEmail({ to: user.email, ...renderNotification(l, m, siteUrl(), off), unsubscribeUrl: off })
 }
