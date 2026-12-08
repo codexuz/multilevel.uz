@@ -4392,7 +4392,7 @@
   },
   "emailNotify": {
     "title": "Email bildirishnomalar",
-    "text": "Yangi vazifalar, muddat eslatmalari, baholar va onlayn darslar: Telegram botimiz sizga yetib bora olmasa, emailga yuboriladi.",
+    "text": "Telegram botimiz sizga yetib bora olmasa: yangi vazifalar, muddat eslatmalari, baholar va onlayn darslar; hamda Mockmee yangiliklari.",
     "noEmail": "Hisobingizda email manzili yo‘q. Email olish uchun Google orqali kiring."
   }
 }

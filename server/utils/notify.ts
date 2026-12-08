@@ -3,7 +3,7 @@ import { users } from '../database/schema'
 import { telegramApi, telegramBotToken } from './telegram'
 import { sendPush } from './firebase'
 import { MSG, asLocale, criterionLabel, typeLabel, type Locale, type Offer } from './messages'
-import { emailEnabled, renderNotification, sendEmail, unsubscribeToken } from './email'
+import { emailEnabled, emailUser } from './email'
 
 /**
  * Messages from the Telegram bot to a user who signed in with Telegram (they allowed the bot to
@@ -49,9 +49,7 @@ export async function notifyEmail(userId: string, message: Message | ((l: Locale
   if (!u?.email || !u.notify) return false
   const l = asLocale(u.locale)
   const m = typeof message === 'function' ? message(l) : message
-  const off = `${siteUrl()}/api/email/unsubscribe?u=${userId}&t=${unsubscribeToken(userId)}`
-  const mail = renderNotification(l, { text: m.text, url: m.path ? `${siteUrl()}${m.path}` : null, button: m.button || MSG.open[l] }, siteUrl(), off)
-  return sendEmail({ to: u.email, ...mail, unsubscribeUrl: off })
+  return emailUser({ id: userId, email: u.email }, l, { text: m.text, url: m.path ? `${siteUrl()}${m.path}` : null, button: m.button || MSG.open[l] })
 }
 
 /**

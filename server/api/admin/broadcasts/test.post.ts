@@ -1,5 +1,6 @@
-// Sends the draft to the admin's own Telegram only.
+// Sends the draft to the admin alone: their Telegram and/or inbox, as `via` says.
 export default defineEventHandler(async (event) => {
   const admin = await requireAdmin(event)
-  return await sendTestBroadcast(admin.id, draftOf(await readBody(event)))
+  const body = (await readBody(event)) ?? {}
+  return await sendTestBroadcast(admin.id, draftOf(body), broadcastVia(body.via))
 })

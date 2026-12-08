@@ -296,7 +296,7 @@ export const telegramChannels = pgTable('telegram_channels', {
   createdAt: created()
 })
 
-// ---------- broadcasts: news and updates the bot sends users (admins) ----------
+// ---------- broadcasts: news and updates sent to users by Telegram and/or email (admins) ----------
 export const broadcasts = pgTable('broadcasts', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** The message in each language written ({ uz, ru, en }); each user gets theirs, else the first written. */
@@ -308,11 +308,18 @@ export const broadcasts = pgTable('broadcasts', {
   audience: jsonb('audience').notNull().default({}),
   /** Telegram channels it was also posted to (telegram_channels ids, or 'default'). */
   channelIds: text('channel_ids').array(),
+  /** How it goes: TELEGRAM, EMAIL, or BOTH (Telegram, and email to those the bot cannot reach). */
+  via: text('via').notNull().default('TELEGRAM'),
   /** SENDING | DONE */
   status: text('status').notNull().default('SENDING'),
+  /** Telegram: readers, delivered, refused. */
   total: integer('total').notNull().default(0),
   sent: integer('sent').notNull().default(0),
   failed: integer('failed').notNull().default(0),
+  /** Email: recipients, sent, refused. */
+  emailTotal: integer('email_total').notNull().default(0),
+  emailSent: integer('email_sent').notNull().default(0),
+  emailFailed: integer('email_failed').notNull().default(0),
   createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: created(),
   finishedAt: timestamp('finished_at', { withTimezone: true })

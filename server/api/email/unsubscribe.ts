@@ -11,9 +11,9 @@ import { asLocale, type Locale } from '../../utils/messages'
 const T = {
   ask: { en: 'Turn off Mockmee emails?', uz: 'Mockmee xatlari o‘chirilsinmi?', ru: 'Отключить письма Mockmee?' },
   askText: {
-    en: 'You will stop getting emails about homework, marks and lessons. You can turn them on again in Settings.',
-    uz: 'Vazifalar, baholar va darslar haqidagi xatlar kelmaydi. Ularni Sozlamalarda qayta yoqishingiz mumkin.',
-    ru: 'Вы перестанете получать письма о заданиях, оценках и уроках. Их можно снова включить в настройках.'
+    en: 'You will stop getting emails about homework, marks and lessons, and news from Mockmee. You can turn them on again in Settings.',
+    uz: 'Vazifalar, baholar, darslar haqidagi xatlar va Mockmee yangiliklari kelmaydi. Ularni Sozlamalarda qayta yoqishingiz mumkin.',
+    ru: 'Вы перестанете получать письма о заданиях, оценках и уроках, а также новости Mockmee. Их можно снова включить в настройках.'
   },
   button: { en: 'Turn off emails', uz: 'Xatlarni o‘chirish', ru: 'Отключить письма' },
   done: { en: 'Emails are off', uz: 'Xatlar o‘chirildi', ru: 'Письма отключены' },

@@ -4392,7 +4392,7 @@
   },
   "emailNotify": {
     "title": "Email notifications",
-    "text": "New homework, due-date reminders, marks and online lessons, emailed when our Telegram bot cannot reach you.",
+    "text": "New homework, due-date reminders, marks and online lessons when our Telegram bot cannot reach you, and news from Mockmee.",
     "noEmail": "Your account has no email address. Sign in with Google to get emails."
   }
 }
