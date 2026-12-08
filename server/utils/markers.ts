@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import type { SQL } from 'drizzle-orm'
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { attempts, classGroups, classMembers, users } from '../database/schema'
-import { notifyTelegram } from './notify'
+import { notifyUser } from './notify'
 import { MSG } from './messages'
 import { sendPush } from './firebase'
 
@@ -79,7 +79,7 @@ export async function tellTeachersToMark(attempt: { id: string, userId: string, 
   const [u] = await useDb().select({ name: users.name, email: users.email }).from(users).where(eq(users.id, attempt.userId)).limit(1)
   const name = u?.name || u?.email || 'A student'
   const path = `/marking/${attempt.id}`
-  await Promise.all(teacherIds.map(id => notifyTelegram(id, l => ({ text: MSG.toMark(l, name, attempt.skill), path, button: MSG.toMarkButton[l] }))))
+  await Promise.all(teacherIds.map(id => notifyUser(id, l => ({ text: MSG.toMark(l, name, attempt.skill), path, button: MSG.toMarkButton[l] }))))
   await sendPush(teacherIds, { title: 'New script to mark', body: `${name} handed in ${attempt.skill === 'WRITING' ? 'Writing' : 'Speaking'}.`, data: { url: path } }).catch(() => {})
 }
 
@@ -98,7 +98,7 @@ export async function sendMarkingReminders() {
   for (const a of due) for (const t of await teachersOf(a.userId)) waiting.set(t, (waiting.get(t) ?? 0) + 1)
   await db.update(attempts).set({ markRemindedAt: new Date() }).where(inArray(attempts.id, due.map(a => a.id)))
   for (const [teacherId, n] of waiting) {
-    await notifyTelegram(teacherId, l => ({ text: MSG.toMarkWaiting(l, n), path: '/marking', button: MSG.toMarkButton[l] })).catch(() => {})
+    await notifyUser(teacherId, l => ({ text: MSG.toMarkWaiting(l, n), path: '/marking', button: MSG.toMarkButton[l] })).catch(() => {})
   }
   await sendPush([...waiting.keys()], { title: 'Scripts waiting', body: 'Some of your students\' scripts have waited over two days for a mark.', data: { url: '/marking' } }).catch(() => {})
   return { scripts: due.length, teachers: waiting.size }

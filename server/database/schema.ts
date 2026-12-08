@@ -17,6 +17,8 @@ export const users = pgTable('users', {
   telegramUsername: text('telegram_username'),
   /** Telegram messages from the bot: marking done, AI feedback ready, an invite paid off. */
   telegramNotify: boolean('telegram_notify').notNull().default(true),
+  /** Emails with the same messages when Telegram cannot reach them (Google accounts have an email). */
+  emailNotify: boolean('email_notify').notNull().default(true),
   /** Pressed Start in the bot (and has not blocked it since): the bot can always write to them. */
   telegramBotJoined: boolean('telegram_bot_joined').notNull().default(false),
   /** The interface language they chose (en, uz, ru): the bot writes to them in it. */

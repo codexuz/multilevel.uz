@@ -503,6 +503,7 @@ const accountLinks = computed(() => [
       <!-- On a phone: settings, staff pages and logging out, which the sidebar holds elsewhere -->
       <div class="lg:hidden flex flex-col gap-4">
         <TelegramNotifySettings />
+        <EmailNotifySettings />
 
         <UCard :ui="{ body: 'p-0 sm:p-0' }">
           <div class="divide-y divide-default">

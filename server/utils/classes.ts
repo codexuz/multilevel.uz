@@ -444,7 +444,7 @@ export async function sendWorkDueReminders(now = new Date()) {
     // One test piece opens in its test; anything else in the group, where each piece has its own start.
     const path = pieces.length === 1 && first.kind === 'TEST' ? first.to : `/groups/${a.groupId}`
     for (const id of members.filter(m => !done.has(m))) {
-      if (await notifyTelegram(id, l => ({ text: MSG.workDue(l, group, MSG.workList(l, pieces), a.dueAt!), path, button: MSG.start[l] })).catch(() => false)) sent++
+      if (await notifyUser(id, l => ({ text: MSG.workDue(l, group, MSG.workList(l, pieces), a.dueAt!), path, button: MSG.start[l] })).catch(() => false)) sent++
     }
   }
   return { assignments: due.length, sent }

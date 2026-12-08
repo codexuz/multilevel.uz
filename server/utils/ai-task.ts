@@ -230,7 +230,7 @@ export async function tellStudent(submissionId: string, what: 'MARKED' | 'RETURN
   if (!r) return
   const marking = r.task.marking as TaskMarking
   const mark = formatMark(r.sub.finalPercent, marking.scale, marking.passMark)
-  await notifyTelegram(r.sub.userId, l => ({
+  await notifyUser(r.sub.userId, l => ({
     text: what === 'MARKED' ? MSG.taskMarked(l, r.task.title, mark, r.group) : MSG.taskReturned(l, r.task.title, r.group, r.sub.teacherComment),
     path: `/work/${r.sub.pieceId}`,
     button: MSG.markedButton[l]

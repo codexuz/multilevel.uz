@@ -42,8 +42,11 @@ export async function createGroupWork(user: { id: string }, group: typeof classG
   const members = await db.select({ userId: classMembers.userId }).from(classMembers).where(eq(classMembers.groupId, group.id))
   const path = pieces.length > 1 ? `/groups/${group.id}` : pieceStart(first, a.firstPieceId)
   const listed = pieces.map(p => ({ kind: p.kind, skill: p.skill, partNumber: p.partNumber, test: { title: p.title }, title: p.title }))
-  for (const m of members) {
-    await notifyTelegram(m.userId, l => ({ text: MSG.newWork(l, group.name, MSG.workList(l, listed), dueAt, note), path, button: MSG.start[l] })).catch(() => false)
-  }
+  // In the background: with email a large group takes a few seconds, and the teacher need not wait.
+  void (async () => {
+    for (const m of members) {
+      await notifyUser(m.userId, l => ({ text: MSG.newWork(l, group.name, MSG.workList(l, listed), dueAt, note), path, button: MSG.start[l] })).catch(() => false)
+    }
+  })()
   return { ...a, pieces: pieces.length }
 }

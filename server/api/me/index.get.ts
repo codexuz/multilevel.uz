@@ -14,6 +14,9 @@ export default defineEventHandler(async (event) => {
     telegramUsername: u.telegramUsername,
     telegram: !!u.telegramId,
     telegramNotify: u.telegramNotify,
+    emailNotify: u.emailNotify,
+    /** Whether the site can send email at all (an SMTP service is set up). */
+    emailAvailable: emailEnabled(),
     telegramBot: u.telegramBotJoined,
     locale: u.locale,
     name: u.name,

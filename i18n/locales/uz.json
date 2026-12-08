@@ -4389,5 +4389,10 @@
     "youWrote": "Siz yozdingiz: “{text}”",
     "editNote": "Fikrni tahrirlash",
     "leaveNote": "Fikr qoldirish"
+  },
+  "emailNotify": {
+    "title": "Email bildirishnomalar",
+    "text": "Yangi vazifalar, muddat eslatmalari, baholar va onlayn darslar: Telegram botimiz sizga yetib bora olmasa, emailga yuboriladi.",
+    "noEmail": "Hisobingizda email manzili yo‘q. Email olish uchun Google orqali kiring."
   }
 }

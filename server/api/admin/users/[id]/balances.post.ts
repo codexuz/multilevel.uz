@@ -41,7 +41,7 @@ export default defineEventHandler(async (event) => {
     return { testCredits: testNow + test, aiReviews: u.bonus + ai, mockCredits: mockNow + mock }
   })
   if (test > 0 || ai > 0) {
-    await notifyTelegram(id, l => ({ text: MSG.gift(l, Math.max(0, test), Math.max(0, ai), 0), path: test > 0 ? '/earn' : '/tests', button: MSG.open[l] })).catch(() => {})
+    await notifyUser(id, l => ({ text: MSG.gift(l, Math.max(0, test), Math.max(0, ai), 0), path: test > 0 ? '/earn' : '/tests', button: MSG.open[l] })).catch(() => {})
   }
   return result
 })

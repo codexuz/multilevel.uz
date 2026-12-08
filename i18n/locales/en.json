@@ -4389,5 +4389,10 @@
     "youWrote": "You wrote: “{text}”",
     "editNote": "Edit your note",
     "leaveNote": "Leave a note"
+  },
+  "emailNotify": {
+    "title": "Email notifications",
+    "text": "New homework, due-date reminders, marks and online lessons, emailed when our Telegram bot cannot reach you.",
+    "noEmail": "Your account has no email address. Sign in with Google to get emails."
   }
 }
