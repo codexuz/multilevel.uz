@@ -19,7 +19,7 @@ const toast = useToast()
 const { confirm } = useDialogs()
 const id = computed(() => String(route.params.id))
 
-const { data: test, status, error } = useAsyncData<Test>(() => `test:${id.value}`, () => libraryAPI.test(id.value), { watch: [id] })
+const { data: test, status, error, refresh: refreshTest } = useAsyncData<Test>(() => `test:${id.value}`, () => libraryAPI.test(id.value), { watch: [id] })
 useSeoMeta({ title: () => `${test.value?.title ?? 'Test'} — Builder`, robots: 'noindex' })
 
 const isPrivate = computed(() => test.value?.visibility === 'PRIVATE' || !!test.value?.teacherId)
@@ -446,6 +446,12 @@ const readiness = computed(() => test.value?.readiness ?? { errors: [], warnings
               />
             </li>
           </ul>
+          <BuilderFullRecording
+            v-if="s.skill === 'LISTENING' && s.audioUrl"
+            :key="`${s.id}:${s.audioUrl}`"
+            :test-id="id"
+            @changed="refreshTest()"
+          />
           <template #footer>
             <div class="flex flex-wrap gap-2">
               <UButton

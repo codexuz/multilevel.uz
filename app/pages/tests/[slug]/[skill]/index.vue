@@ -38,6 +38,8 @@ const section = computed(() => data.value?.section ?? null)
 const parts = computed(() => (section.value?.parts ?? []).map(skill === 'LISTENING' ? transformListeningPart : transformReadingPart))
 const writingParts = computed(() => (section.value?.tasks ?? []).map(transformWritingTask))
 const partAudio = computed(() => Object.fromEntries(parts.value.map((p, i) => [i, p.audioUrl]).filter(([, url]) => url)))
+// Parts heard only in the full recording, each with its confirmed stretch of it (practice plays just that).
+const partRanges = computed(() => Object.fromEntries((section.value?.parts ?? []).map((p, i) => [i, p.audioRange ?? null])))
 const seconds = computed(() => section.value?.seconds ?? 3600)
 const ielts = computed(() => section.value?.exam === 'IELTS')
 
@@ -480,6 +482,8 @@ const pageError = computed(() => {
           :parts="parts"
           :audio-url="mediaUrl(section.audioUrl) || undefined"
           :part-audio-urls="partAudio"
+          :audio-range="section.audioRange"
+          :part-ranges="partRanges"
           :initial-answers="answers"
           :leave-to="leaveTo"
           :practice="practiceMode"
@@ -516,6 +520,8 @@ const pageError = computed(() => {
           :parts="parts"
           :audio-url="mediaUrl(section.audioUrl) || undefined"
           :part-audio-urls="partAudio"
+          :audio-range="section.audioRange"
+          :part-ranges="partRanges"
           :initial-answers="answers"
           :leave-to="leaveTo"
           :practice="practiceMode"

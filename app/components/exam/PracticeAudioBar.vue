@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import type { AudioRange } from '#shared/utils/full-recording'
 /**
  * Interactive Listening audio player shown in Practice Mode (no timers, full playback control):
  * play/pause, -10s / +10s seek, scrubber bar, speed toggle (0.75×–1.5×), and mute toggle.
- * Automatically picks the current part's recording when available, or falls back to the full test recording.
+ * Automatically picks the current part's recording when available, or falls back to the full test recording;
+ * a part with a confirmed place in the full recording (`ranges`, by part index) plays only its stretch of it.
  */
 const props = defineProps<{
   fullUrl?: string | null
   partUrls?: Record<number, string>
+  ranges?: Record<number, AudioRange | null | undefined>
   currentPart: number
   partLabel?: string
 }>()
@@ -28,6 +31,13 @@ const rate = ref(1)
 const failed = ref(false)
 const RATES = [0.75, 1, 1.25, 1.5]
 
+/** The current part's stretch of the full recording, when it has one: the bar shows and plays only that. */
+const range = computed(() => (usingPartAudio.value ? null : props.ranges?.[props.currentPart] ?? null))
+const offset = computed(() => range.value?.start ?? 0)
+const span = computed(() => (range.value ? range.value.end - range.value.start : duration.value))
+const lo = () => range.value?.start ?? 0
+const hi = () => range.value?.end ?? (duration.value || audioEl.value?.duration || 0)
+
 const fmt = (sec: number) => {
   if (!Number.isFinite(sec) || sec < 0) return '0:00'
   const m = Math.floor(sec / 60)
@@ -47,6 +57,31 @@ watch(activeUrl, () => {
   failed.value = false
 })
 
+// Another part of the same recording: go to its start.
+watch(() => [range.value?.start, range.value?.end], () => {
+  const a = audioEl.value
+  if (!a) return
+  a.pause()
+  if (range.value && a.readyState > 0) a.currentTime = range.value.start
+  current.value = range.value?.start ?? 0
+})
+
+function onLoaded(e: Event) {
+  const a = e.target as HTMLAudioElement
+  duration.value = a.duration || 0
+  if (range.value && (a.currentTime < range.value.start || a.currentTime >= range.value.end)) a.currentTime = range.value.start
+}
+
+function onTime(e: Event) {
+  const a = e.target as HTMLAudioElement
+  current.value = a.currentTime || 0
+  if (range.value && a.currentTime >= range.value.end) {
+    a.pause()
+    a.currentTime = range.value.end
+    current.value = range.value.end
+  }
+}
+
 async function togglePlay() {
   const a = audioEl.value
   if (!a || !activeUrl.value) return
@@ -55,6 +90,7 @@ async function togglePlay() {
     return
   }
   failed.value = false
+  if (range.value && (a.currentTime < range.value.start || a.currentTime >= range.value.end - 0.2)) a.currentTime = range.value.start
   try {
     a.playbackRate = rate.value
     await a.play()
@@ -66,7 +102,7 @@ async function togglePlay() {
 function skip(delta: number) {
   const a = audioEl.value
   if (!a) return
-  const target = Math.max(0, Math.min(duration.value || a.duration || 0, a.currentTime + delta))
+  const target = Math.max(lo(), Math.min(hi(), a.currentTime + delta))
   a.currentTime = target
   current.value = target
 }
@@ -74,10 +110,10 @@ function skip(delta: number) {
 function onSeek(e: Event) {
   const a = audioEl.value
   if (!a) return
-  const val = Number((e.target as HTMLInputElement).value)
+  const val = Number((e.target as HTMLInputElement).value) + offset.value
   if (!Number.isFinite(val)) return
-  a.currentTime = val
-  current.value = val
+  a.currentTime = Math.max(lo(), Math.min(hi(), val))
+  current.value = a.currentTime
 }
 
 function cycleRate() {
@@ -110,8 +146,8 @@ onBeforeUnmount(() => {
       @pause="playing = false"
       @ended="playing = false"
       @error="failed = true; playing = false"
-      @loadedmetadata="duration = ($event.target as HTMLAudioElement).duration || 0"
-      @timeupdate="current = ($event.target as HTMLAudioElement).currentTime || 0"
+      @loadedmetadata="onLoaded"
+      @timeupdate="onTime"
     />
 
     <!-- Transport Controls -->
@@ -146,24 +182,24 @@ onBeforeUnmount(() => {
 
     <!-- Scrubber & Time -->
     <div class="flex-1 min-w-44 flex items-center gap-2.5">
-      <span class="text-xs font-semibold tabular-nums text-toned shrink-0">{{ fmt(current) }}</span>
+      <span class="text-xs font-semibold tabular-nums text-toned shrink-0">{{ fmt(current - offset) }}</span>
       <input
         type="range"
         :min="0"
-        :max="duration || 100"
+        :max="span || 100"
         :step="0.25"
-        :value="current"
+        :value="Math.max(0, current - offset)"
         :aria-label="t('practiceMode.seekAudio')"
         class="flex-1 h-1.5 accent-primary cursor-pointer"
         @input="onSeek"
       >
-      <span class="text-xs font-semibold tabular-nums text-muted shrink-0">{{ fmt(duration) }}</span>
+      <span class="text-xs font-semibold tabular-nums text-muted shrink-0">{{ fmt(span) }}</span>
     </div>
 
     <!-- Speed, Mute & Source Indicator -->
     <div class="flex items-center gap-1.5">
       <UBadge
-        v-if="usingPartAudio && partLabel"
+        v-if="(usingPartAudio || range) && partLabel"
         :label="partLabel"
         color="neutral"
         variant="subtle"

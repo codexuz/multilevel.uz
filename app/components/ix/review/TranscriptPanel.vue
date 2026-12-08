@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import type { Cue } from '~/utils/review'
+import type { AudioRange, Cue } from '#shared/utils/full-recording'
+import { cueOfQuote, cuesIn } from '#shared/utils/full-recording'
 
 /**
  * The recording with its transcript. A timed transcript (WebVTT or SRT) follows the audio and a
  * line can be clicked to hear it; a plain text one is shown as it is; a PDF or Word file opens
- * in a new tab.
+ * in a new tab. With `range` (a part heard only in the section's full recording) it plays and shows
+ * only that stretch of the recording; `hear(quote)` plays the line a quoted piece of evidence is in.
  */
-const props = defineProps<{ audioUrl?: string | null, transcriptUrl?: string | null, title?: string | null }>()
+const props = defineProps<{ audioUrl?: string | null, transcriptUrl?: string | null, title?: string | null, range?: AudioRange | null }>()
 
 const audio = ref<HTMLAudioElement>()
 const scroller = ref<HTMLElement>()
-const cues = ref<Cue[]>([])
+const all = ref<Cue[]>([])
+const cues = computed(() => cuesIn(all.value, props.range))
+const offset = computed(() => props.range?.start ?? 0)
 const text = ref('')
 const loading = ref(false)
 const failed = ref(false)
@@ -24,7 +28,7 @@ let userTimer: ReturnType<typeof setTimeout> | undefined
 const readable = ref(true)
 
 watch(() => props.transcriptUrl, async (url) => {
-  cues.value = []
+  all.value = []
   text.value = ''
   failed.value = false
   readable.value = true
@@ -39,8 +43,8 @@ watch(() => props.transcriptUrl, async (url) => {
       return
     }
     const raw = await res.text()
-    cues.value = parseCues(raw)
-    if (!cues.value.length) text.value = raw.trim()
+    all.value = parseCues(raw)
+    if (!all.value.length) text.value = raw.trim()
   } catch {
     failed.value = true
   } finally {
@@ -48,10 +52,26 @@ watch(() => props.transcriptUrl, async (url) => {
   }
 }, { immediate: true })
 
-watch(() => props.audioUrl, () => {
+watch(() => [props.audioUrl, props.range?.start], () => {
+  audio.value?.pause()
   playing.value = false
-  currentTime.value = 0
+  currentTime.value = offset.value
+  if (audio.value && audio.value.readyState > 0) audio.value.currentTime = offset.value
 })
+
+/** How long the recording (or its stretch) runs. */
+const span = computed(() => (props.range ? props.range.end - props.range.start : duration.value))
+
+function onLoaded() {
+  duration.value = audio.value?.duration || 0
+  if (props.range && audio.value && (audio.value.currentTime < props.range.start || audio.value.currentTime >= props.range.end)) audio.value.currentTime = props.range.start
+}
+
+function onTime() {
+  if (!audio.value) return
+  currentTime.value = audio.value.currentTime
+  if (props.range && audio.value.currentTime >= props.range.end) audio.value.pause()
+}
 
 const activeIndex = computed(() => cues.value.findIndex(c => currentTime.value >= c.start && currentTime.value < c.end))
 
@@ -69,20 +89,34 @@ onBeforeUnmount(() => clearTimeout(userTimer))
 
 function toggle() {
   if (!audio.value) return
-  if (playing.value) audio.value.pause()
-  else audio.value.play().catch(() => {})
+  if (playing.value) return audio.value.pause()
+  if (props.range && (audio.value.currentTime < props.range.start || audio.value.currentTime >= props.range.end - 0.2)) seek(0)
+  audio.value.play().catch(() => {})
 }
 
+/** Goes to `t` seconds into the recording (into its stretch, with a range). */
 function seek(t?: number) {
   if (!audio.value || t == null) return
-  audio.value.currentTime = t
-  currentTime.value = t
+  const at = Math.max(offset.value, Math.min(props.range?.end ?? Number.POSITIVE_INFINITY, offset.value + t))
+  audio.value.currentTime = at
+  currentTime.value = at
 }
 
-function playFrom(t: number) {
-  seek(t)
+function playFrom(at: number) {
+  seek(at - offset.value)
   audio.value?.play().catch(() => {})
 }
+
+/** Plays the line a quote is heard in (a moment before it); false when the quote is not in the transcript. */
+function hear(quote: string) {
+  const i = cueOfQuote(cues.value, quote)
+  if (i < 0) return false
+  userScrolling = false
+  playFrom(Math.max(offset.value, cues.value[i]!.start - 1))
+  nextTick(() => scroller.value?.querySelector(`[data-cue="${i}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  return true
+}
+defineExpose({ hear })
 
 function fmt(s: number) {
   if (!Number.isFinite(s) || s < 0) return '0:00'
@@ -98,8 +132,8 @@ function fmt(s: number) {
       :src="audioUrl"
       preload="metadata"
       class="hidden"
-      @timeupdate="currentTime = audio?.currentTime || 0"
-      @loadedmetadata="duration = audio?.duration || 0"
+      @timeupdate="onTime"
+      @loadedmetadata="onLoaded"
       @play="playing = true"
       @pause="playing = false"
       @ended="playing = false"
@@ -107,8 +141,8 @@ function fmt(s: number) {
     <div v-if="audioUrl" class="shrink-0 flex items-center gap-2 px-4 py-2.5 border-b border-default bg-muted">
       <UButton :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'" :aria-label="playing ? 'Pause' : 'Play'" variant="ghost" size="sm" square @click="toggle" />
       <UButton icon="i-lucide-rotate-ccw" aria-label="Back to the start" color="neutral" variant="ghost" size="sm" square @click="seek(0)" />
-      <USlider :model-value="currentTime" :max="duration || 1" :step="0.1" size="sm" class="flex-1" @update:model-value="seek" />
-      <span class="text-xs text-muted tabular-nums shrink-0">{{ fmt(currentTime) }} / {{ fmt(duration) }}</span>
+      <USlider :model-value="Math.max(0, currentTime - offset)" :max="span || 1" :step="0.1" size="sm" class="flex-1" @update:model-value="seek" />
+      <span class="text-xs text-muted tabular-nums shrink-0">{{ fmt(currentTime - offset) }} / {{ fmt(span) }}</span>
     </div>
 
     <div ref="scroller" class="flex-1 overflow-y-auto px-4 md:px-5 py-4" @wheel.passive="markUserScroll" @touchmove.passive="markUserScroll">
@@ -145,7 +179,7 @@ function fmt(s: number) {
         class="w-full flex items-start gap-3 text-left rounded-md px-2 py-1.5 hover:bg-elevated/60"
         @click="playFrom(cue.start)"
       >
-        <span class="font-mono text-[10px] min-w-10 mt-1 shrink-0" :class="idx === activeIndex ? 'text-primary' : 'text-dimmed'">{{ fmt(cue.start) }}</span>
+        <span class="font-mono text-[10px] min-w-10 mt-1 shrink-0" :class="idx === activeIndex ? 'text-primary' : 'text-dimmed'">{{ fmt(cue.start - offset) }}</span>
         <span
           class="text-sm leading-relaxed rounded-sm transition-colors duration-300"
           :class="idx === activeIndex ? 'bg-yellow-200 dark:bg-yellow-800/60 font-semibold px-1 text-highlighted' : activeIndex >= 0 && idx < activeIndex ? 'text-muted' : 'text-default'"

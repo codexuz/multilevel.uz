@@ -45,6 +45,7 @@ export async function keepEmbedded(ref: unknown, name: string): Promise<string |
 async function keepEmbeddedMedia(test: any) {
   for (const [s, section] of (test.sections ?? []).entries()) {
     if (section.audioRef) section.audioRef = await keepEmbedded(section.audioRef, `section-${s + 1}-audio`)
+    if (section.transcriptRef) section.transcriptRef = await keepEmbedded(section.transcriptRef, `section-${s + 1}-transcript`)
     for (const [i, item] of (section.items ?? []).entries()) {
       const where = `${String(section.skill ?? '').toLowerCase()}-${i + 1}`
       if (item.part) {
@@ -81,8 +82,10 @@ export function exportTest(test: any) {
       title: test.title, description: test.description, mode: test.mode, access: test.access, category: test.category, module: test.module, source: test.source,
       sections: (test.sections ?? []).map((section: any) => ({
         skill: section.skill, title: section.title, instructions: section.instructions, durationSeconds: section.durationSeconds,
-        audioRef: section.audioRef, settings: section.settings,
+        audioRef: section.audioRef, transcriptRef: section.transcriptRef ?? undefined, settings: section.settings,
         items: (section.items ?? []).map((item: any) => ({
+          // Where the part is in the section's full recording (full-recording.ts).
+          ...(item.cutStatus ? { audioStart: item.audioStart, audioEnd: item.audioEnd, cutStatus: item.cutStatus } : {}),
           part: item.part ? { ...strip(item.part), isActive: undefined, groups: item.part.groups.map((group: any) => ({ ...strip(group), items: group.items.map(strip) })) } : undefined,
           writingTask: item.writingTask ? strip(item.writingTask) : undefined,
           speakingPart: item.speakingPart ? { ...strip(item.speakingPart), questions: item.speakingPart.questions.map(questionOut) } : undefined
@@ -120,10 +123,13 @@ export async function importTest(payload: any, userId: string | null, opts: { te
     for (const section of source.sections ?? []) {
       const [created] = await tx.insert(sections).values({
         testId: test!.id, skill: section.skill, position: SECTION_ORDER[section.skill as Skill], title: section.title ?? null,
-        instructions: section.instructions ?? null, durationSeconds: section.durationSeconds ?? null, audioRef: section.audioRef ?? null, settings: section.settings ?? {}
+        instructions: section.instructions ?? null, durationSeconds: section.durationSeconds ?? null, audioRef: section.audioRef ?? null,
+        transcriptRef: section.audioRef && typeof section.transcriptRef === 'string' ? section.transcriptRef : null, settings: section.settings ?? {}
       }).returning({ id: sections.id })
       for (const [index, item] of (section.items ?? []).entries()) {
         const link: any = { sectionId: created!.id, position: index + 1 }
+        const cut = rangeOf(item, false)
+        if (section.audioRef && cut && CUT_STATUSES.includes(item.cutStatus)) Object.assign(link, { audioStart: cut.start, audioEnd: cut.end, cutStatus: item.cutStatus })
         if (item.part) {
           const [part] = await tx.insert(parts).values({
             exam, skill: section.skill, partNumber: Number(item.part.partNumber) || index + 1, title: item.part.title ?? null, passage: item.part.passage ?? null,

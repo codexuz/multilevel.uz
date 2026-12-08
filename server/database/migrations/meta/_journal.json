@@ -400,6 +400,13 @@
       "when": 1796539433783,
       "tag": "0056_speaking_mock_ai_share",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796706940436,
+      "tag": "0057_full_recording",
+      "breakpoints": true
     }
   ]
 }

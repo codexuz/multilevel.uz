@@ -219,30 +219,6 @@ export function highlightPassage(passageHtml: string, items: QuestionItem[]): { 
 
 // ─── Transcripts ─────────────────────────────────────────────────────────
 
-export interface Cue { start: number, end: number, text: string }
-
-function cueTime(s: string) {
-  const parts = s.trim().replace(',', '.').split(':')
-  if (parts.length === 3) return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number.parseFloat(parts[2]!)
-  if (parts.length === 2) return Number(parts[0]) * 60 + Number.parseFloat(parts[1]!)
-  return Number.parseFloat(s) || 0
-}
-
-/** Timed cues from a WebVTT or SRT file; none when the file is plain text. */
-export function parseCues(raw: string): Cue[] {
-  const cues: Cue[] = []
-  const lines = raw.replace(/\r\n?/g, '\n').split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
-    if (!line.includes('-->')) continue
-    const [a, b] = line.split('-->')
-    const text: string[] = []
-    while (i + 1 < lines.length && lines[i + 1]!.trim() !== '') text.push(lines[++i]!.replace(/<[^>]*>/g, '').trim())
-    if (text.length) cues.push({ start: cueTime(a!), end: cueTime((b ?? '').trim().split(/\s+/)[0]!), text: text.join(' ') })
-  }
-  return cues
-}
-
 /** A transcript the page can read itself — a text file — by its type or its file name. PDFs and Word files open in a new tab. */
 export function readableTranscript(contentType?: string | null, disposition?: string | null) {
   if (/^text\/|subrip|vtt/i.test(contentType ?? '')) return true

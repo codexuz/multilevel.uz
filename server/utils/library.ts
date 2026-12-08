@@ -901,7 +901,8 @@ async function upsertSection(testId: string, skill: Skill, values: Body = {}) {
 export async function saveSection(testId: string, skillName: string, body: Body) {
   const skill = checkSkill(skillName)
   const test = await loadTest({ id: testId })
-  const prevAudio = test.sections.find((s: any) => s.skill === 'LISTENING')?.audioRef
+  const prev = test.sections.find((s: any) => s.skill === 'LISTENING')
+  const prevAudio = prev?.audioRef
   await upsertSection(testId, skill, {
     title: body.title ?? null, instructions: body.instructions ?? null, durationSeconds: body.durationSeconds ?? null,
     audioRef: skill === 'LISTENING' ? body.audioRef ?? null : null, settings: body.settings ?? {}
@@ -909,6 +910,8 @@ export async function saveSection(testId: string, skillName: string, body: Body)
   if (skill === 'LISTENING') {
     invalidateAudioHealth(prevAudio)
     invalidateAudioHealth(body.audioRef)
+    // Another recording: its transcript and the parts' places in it no longer hold.
+    if (prev && (prevAudio ?? null) !== (body.audioRef ?? null) && (prev.transcriptRef || prev.items?.some((i: any) => i.cutStatus))) await resetRecording(prev.id)
   }
   return getTest(testId)
 }

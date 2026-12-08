@@ -87,6 +87,7 @@ export function reviewSection(section: any, opts: {
     skill: paper.skill,
     title: paper.title,
     audioUrl: paper.audioUrl,
+    transcriptUrl: paper.transcriptUrl,
     exam: paper.exam,
     correct: opts.correct,
     total: opts.total,

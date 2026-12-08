@@ -553,7 +553,8 @@
     "transcriptDoc": "The transcript is a document",
     "transcriptOpen": "Open it in a new tab to read along.",
     "openTranscript": "Open transcript",
-    "backToResult": "Back to the result"
+    "backToResult": "Back to the result",
+    "hearIt": "Hear it"
   },
   "share": {
     "cannot": "Cannot share this yet",

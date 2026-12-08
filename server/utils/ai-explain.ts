@@ -78,8 +78,9 @@ async function sourceOf(part: LoadedPart) {
     const { transcriptRef } = await transcribePart(part.id)
     part.transcriptRef = transcriptRef
   }
+  // A part heard only in its section's full recording: its stretch of that transcript (full-recording.ts).
   const text = part.skill === 'LISTENING'
-    ? (part.transcriptRef ? await readTranscript(part.transcriptRef) : '')
+    ? (part.transcriptRef ? await readTranscript(part.transcriptRef) : await partSliceText(part.id))
     : plain(part.passage)
   return text.slice(0, MAX_SOURCE)
 }

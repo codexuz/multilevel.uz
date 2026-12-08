@@ -16,6 +16,9 @@ const props = defineProps<{
   skill?: 'LISTENING' | 'READING' | null
 }>()
 
+const { t } = useI18n()
+/** In a Listening review with a transcript: plays the moment the quote is heard. */
+const hear = inject(HEAR_QUOTE, null)
 const question = computed(() => toRenderQuestion(props.group, props.skill))
 const items = computed(() => sortedItems(props.group))
 
@@ -39,6 +42,17 @@ const notes = computed(() => (props.showKey ? items.value.filter(i => explanatio
           <div v-if="explanationOf(item)" class="ix-why-text" v-html="explanationOf(item)" />
           <p v-if="showEvidence(item)" class="ix-why-quote">
             “{{ stripHtml(item.evidence) }}”
+            <UButton
+              v-if="hear?.available.value"
+              :label="t('review.hearIt')"
+              icon="i-lucide-volume-2"
+              size="xs"
+              color="info"
+              variant="link"
+              class="not-italic align-baseline p-0 ms-1"
+              data-testid="hear-it"
+              @click="hear.hear(stripHtml(item.evidence))"
+            />
           </p>
         </div>
       </div>

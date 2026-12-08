@@ -2,6 +2,8 @@
 // question components draw from. Multilevel numbers writing tasks 1–3 (Task 1.1, 1.2, 2) and speaking
 // parts 1–4 (Part 1.1, 1.2, 2, 3).
 
+import type { AudioRange, CutStatus } from '#shared/utils/full-recording'
+
 export type IELTSQuestionType
   = | 'NOTE_COMPLETION'
     | 'TRUE_FALSE_NOT_GIVEN'
@@ -86,6 +88,8 @@ export interface Part {
   audioUrl?: string | null
   transcriptRef?: string | null
   transcriptUrl?: string | null
+  /** In a paper or a review: where the part is heard in the section's full recording (once confirmed). */
+  audioRange?: AudioRange | null
   difficulty?: Difficulty | null
   timeLimitMinutes?: number | null
   isActive?: boolean
@@ -160,6 +164,10 @@ export interface SectionItem {
   part: Part | null
   writingTask: WritingTask | null
   speakingPart: SpeakingPart | null
+  /** Listening: the part's place in the section's full recording (full-recording.ts). */
+  audioStart?: number | null
+  audioEnd?: number | null
+  cutStatus?: CutStatus | null
 }
 
 export interface Section {
@@ -172,6 +180,7 @@ export interface Section {
   officialSeconds: number
   audioRef?: string | null
   audioUrl?: string | null
+  transcriptRef?: string | null
   settings?: Record<string, unknown>
   items: SectionItem[]
 }
@@ -277,6 +286,8 @@ export interface PaperSection {
   instructions: string | null
   seconds: number
   audioUrl: string | null
+  /** One part sat on its own with no recording of its own: its stretch of `audioUrl`. */
+  audioRange?: AudioRange | null
   parts: Part[]
   tasks: (WritingTask & { minWords: number })[]
 }
@@ -300,6 +311,8 @@ export interface ReviewSection {
   exam?: string | null
   title: string | null
   audioUrl: string | null
+  /** The full recording's transcript, when the parts have none of their own. */
+  transcriptUrl?: string | null
   correct: number | null
   total: number | null
   band: number | null
