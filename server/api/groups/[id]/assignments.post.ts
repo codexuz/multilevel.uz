@@ -11,8 +11,8 @@ const none = { deckId: null, grammarTopicId: null }
 // Sets the class work: one or more pieces, each a whole skill of a test or one of its parts (from any
 // published tests the teacher may set that match the group's exam), one of the teacher's tasks, or a
 // quiz from one of their courses, or a vocabulary deck or grammar topic (theirs, or a public one); with an
-// optional due date and note. Each student hears of it on
-// Telegram. ({ testId, skill, partNumber } sets one test piece.)
+// optional due date and note. Each student hears of it on Telegram, or by email when the bot cannot
+// reach them. ({ testId, skill, partNumber } sets one test piece.)
 export default defineEventHandler(async (event) => {
   const { user, group } = await requireClassTeacher(event, String(getRouterParam(event, 'id')))
   const body = (await readBody<PieceBody & { pieces?: PieceBody[], dueAt?: string | null, note?: string }>(event)) ?? {}

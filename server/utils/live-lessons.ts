@@ -44,7 +44,7 @@ async function whereOf(lesson: Pick<Row, 'groupId' | 'courseId'>) {
 
 async function tell(lesson: Row, text: (l: 'en' | 'uz' | 'ru') => string) {
   const ids = await audienceOf(lesson)
-  for (const id of ids) await notifyTelegram(id, l => ({ text: text(l), path: '/online', button: MSG.lessonJoin[l] })).catch(() => false)
+  for (const id of ids) await notifyUser(id, l => ({ text: text(l), path: '/online', button: MSG.lessonJoin[l] })).catch(() => false)
 }
 
 export interface LiveInput { title?: string, description?: string | null, startsAt?: string, durationMinutes?: number }

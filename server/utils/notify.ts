@@ -3,6 +3,7 @@ import { users } from '../database/schema'
 import { telegramApi, telegramBotToken } from './telegram'
 import { sendPush } from './firebase'
 import { MSG, asLocale, criterionLabel, typeLabel, type Locale, type Offer } from './messages'
+import { emailEnabled, renderNotification, sendEmail, unsubscribeToken } from './email'
 
 /**
  * Messages from the Telegram bot to a user who signed in with Telegram (they allowed the bot to
@@ -41,6 +42,28 @@ export async function notifyTelegram(userId: string, message: Message | ((l: Loc
   return res.ok
 }
 
+/** Emails the message to a user with an email address who has not turned notification emails off. */
+export async function notifyEmail(userId: string, message: Message | ((l: Locale) => Message)) {
+  if (!emailEnabled()) return false
+  const [u] = await useDb().select({ email: users.email, notify: users.emailNotify, locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1)
+  if (!u?.email || !u.notify) return false
+  const l = asLocale(u.locale)
+  const m = typeof message === 'function' ? message(l) : message
+  const off = `${siteUrl()}/api/email/unsubscribe?u=${userId}&t=${unsubscribeToken(userId)}`
+  const mail = renderNotification(l, { text: m.text, url: m.path ? `${siteUrl()}${m.path}` : null, button: m.button || MSG.open[l] }, siteUrl(), off)
+  return sendEmail({ to: u.email, ...mail, unsubscribeUrl: off })
+}
+
+/**
+ * A message to one user: on Telegram when the bot can reach them, otherwise by email (so students
+ * who signed in with Google and never joined the bot still hear about new homework, marks and
+ * lessons). True when either got through.
+ */
+export async function notifyUser(userId: string, message: Message | ((l: Locale) => Message)) {
+  if (await notifyTelegram(userId, message).catch(() => false)) return true
+  return notifyEmail(userId, message).catch(() => false)
+}
+
 /**
  * Sends an admin alert via the Telegram bot to TELEGRAM_ADMIN_CHAT_ID (if set) and all admin users
  * who have a linked Telegram account. Returns the number of chats successfully notified.
@@ -76,7 +99,7 @@ export async function notifyAdminsTelegram(message: Message): Promise<number> {
   return sent
 }
 
-export const notifyMarked = (userId: string, attemptId: string, skill: string, score: number, cefr: string, band = false) => notifyTelegram(userId, l => ({
+export const notifyMarked = (userId: string, attemptId: string, skill: string, score: number, cefr: string, band = false) => notifyUser(userId, l => ({
   text: MSG.marked(l, skill, score, cefr, band), path: `/results/${attemptId}`, button: MSG.markedButton[l]
 }))
 
@@ -87,7 +110,7 @@ export const notifyAiReview = async (userId: string, reviewId: string, attemptId
     body: `Estimated ${skill === 'SPEAKING' ? 'Speaking' : 'Writing'} ${band ? `band ${Number(score).toFixed(1)}` : `${score}/75`} (${cefr}).`,
     data: { url: path }
   }).catch(() => {})
-  return notifyTelegram(userId, l => ({
+  return notifyUser(userId, l => ({
     text: MSG.aiReview(l, skill, score, cefr, band), path, button: MSG.aiReviewButton[l]
   }))
 }
@@ -98,7 +121,7 @@ export const notifyInviteReward = async (userId: string, credits: number) => {
     body: 'A friend you invited finished their first test.',
     data: { url: '/earn' }
   }).catch(() => {})
-  return notifyTelegram(userId, l => ({
+  return notifyUser(userId, l => ({
     text: MSG.inviteReward(l, credits), path: '/earn', button: MSG.inviteRewardButton[l]
   }))
 }
@@ -106,11 +129,11 @@ export const notifyInviteReward = async (userId: string, credits: number) => {
 /** A promo offer is worded in the user's language when it is sent. */
 type OfferOf = ((l: Locale) => Offer) | null
 
-export const notifyPremiumEnding = (userId: string, endsAt: Date, offer: OfferOf) => notifyTelegram(userId, l => ({
+export const notifyPremiumEnding = (userId: string, endsAt: Date, offer: OfferOf) => notifyUser(userId, l => ({
   text: MSG.premiumEnding(l, endsAt, offer?.(l) ?? null), path: `/pricing${offer ? `?promo=${offer(l).code}` : ''}`, button: MSG.premiumEndingButton[l]
 }))
 
-export const notifyPremiumEnded = (userId: string, offer: OfferOf) => notifyTelegram(userId, l => ({
+export const notifyPremiumEnded = (userId: string, offer: OfferOf) => notifyUser(userId, l => ({
   text: MSG.premiumEnded(l, offer?.(l) ?? null), path: `/pricing${offer ? `?promo=${offer(l).code}` : ''}`, button: MSG.premiumEndedButton[l]
 }))
 

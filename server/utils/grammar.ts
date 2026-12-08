@@ -588,7 +588,7 @@ export async function reviewGrammarTopic(admin: { id: string }, topicId: string,
   }
   if (t.authorId && t.authorId !== admin.id) {
     const ok = body.action === 'APPROVE'
-    void notifyTelegram(t.authorId, {
+    void notifyUser(t.authorId, {
       text: ok
         ? `✅ Grammar: <b>${escapeTelegramHtml(t.title)}</b> (${t.level}) is featured on Discover.`
         : `✏️ Grammar: <b>${escapeTelegramHtml(t.title)}</b> needs changes.\n\n${escapeTelegramHtml(note ?? '')}`,

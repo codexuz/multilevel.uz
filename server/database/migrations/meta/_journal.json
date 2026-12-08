@@ -414,6 +414,13 @@
       "when": 1796709891459,
       "tag": "0058_live_speaking",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796724999902,
+      "tag": "0059_email_notify",
+      "breakpoints": true
     }
   ]
 }
