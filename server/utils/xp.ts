@@ -12,7 +12,7 @@ export const XP = { test: 20, testPart: 10, lesson: 10, quiz: 15, word: 1, card:
 const PRACTICE_CAP = 150
 export const DAILY_GOALS = [10, 30, 50, 100] as const
 
-type Source = 'test' | 'lesson' | 'quiz' | 'words' | 'deck'
+type Source = 'test' | 'lesson' | 'quiz' | 'words' | 'deck' | 'speaking'
 
 /** Gives XP; with a reference key, only once for it. Returns the XP given (0 if none). */
 export async function awardXp(userId: string, source: Source, amount: number, refKey: string | null = null) {
