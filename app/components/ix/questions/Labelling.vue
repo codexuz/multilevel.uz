@@ -26,6 +26,44 @@ const options = computed(() => [...(props.question.options ?? [])].sort((a, b) =
 const unique = computed(() => props.mode === 'map' && props.question.skill === 'LISTENING'
   && !choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: options.value.length, questionCount: (props.question.questions ?? []).length }))
 const rows = computed(() => (props.question.questions ?? []).map(s => ({ n: s.questionNumber ?? 0, text: s.questionText ?? '', correct: s.correctAnswer ?? '' })))
+
+// A picture with a box of described choices ("A fresh air is removed", "B …"): drag (or click) a
+// choice into each label's gap, as the computer-delivered IELTS does. Letters on a map alone stay a grid.
+const described = computed(() => options.value.some(o => (o.optionText ?? '').trim() && o.optionText!.trim().toUpperCase() !== o.optionKey.toUpperCase()))
+const { focus } = useQuestionFocus()
+const boxTextFor = (key?: string) => {
+  const o = options.value.find(x => x.optionKey.toUpperCase() === (key ?? '').toUpperCase())
+  return o ? `${o.optionKey}  ${o.optionText ?? ''}`.trim() : (key ?? '')
+}
+const dnd = useTokenDrop({
+  nums: () => rows.value.map(r => r.n),
+  answers: () => props.answers,
+  disabled: () => props.disabled,
+  emit: (n, v) => emit('answer', n, v),
+  // Each choice once, unless the task says choices may repeat or there are fewer of them than labels.
+  reuse: () => choicesReusable({ reuse: props.question.reuse, type: props.question.type, skill: props.question.skill, instruction: props.question.instruction, optionCount: options.value.length, questionCount: rows.value.length })
+})
+const review = useReviewMarks()
+const sameKey = (a?: string, b?: string) => (a ?? '').toUpperCase() === (b ?? '').toUpperCase()
+const boxKeyText = (n: number, correct?: string) => {
+  if (review.marks) return review.keyFor(n).map(boxTextFor).join(' / ')
+  return props.showResults && correct && !sameKey(props.answers[n], correct) ? boxTextFor(correct) : ''
+}
+function boxState(n: number, correct?: string) {
+  if (review.marks) return review.gapState(n)
+  const v = props.answers[n]
+  if (props.showResults && (v || correct)) return sameKey(v, correct) ? 'is-correct' : 'is-wrong'
+  return ''
+}
+const gapBind = (n: number, correct?: string) => ({ n, text: props.answers[n] ? boxTextFor(props.answers[n]) : '', state: boxState(n, correct), over: dnd.over.value === n, disabled: props.disabled })
+const gapOn = (n: number) => ({
+  focus: () => focus(n),
+  pick: () => dnd.clickGap(n),
+  take: (e: DragEvent) => dnd.dragToken(props.answers[n]!, e, n),
+  enter: () => { dnd.over.value = n },
+  leave: () => { dnd.over.value = null },
+  drop: (e: DragEvent) => dnd.dropOnGap(n, e)
+})
 // Each label's sentence split at its gap ("___" or "{n}"); one without a gap has its box after it.
 const labels = computed(() => (props.question.questions ?? []).map((sub, idx) => ({ sub, text: gapSentences.value[idx] ?? sub.questionText ?? '', gaps: promptGaps(gapSentences.value[idx] ?? sub.questionText ?? '', sub.questionNumber ?? 0) })))
 
@@ -113,7 +151,59 @@ function nudge(delta: number) {
         :class="imageSrc ? 'md:pl-3' : ''"
         data-testid="ix-labelling-questions-pane"
       >
-        <template v-if="mode === 'map'">
+        <!-- A box of described choices: drag (or click) one into each label's gap. -->
+        <div
+          v-if="described"
+          data-testid="ix-labelling-box"
+        >
+          <div
+            class="ix-tokens"
+            :class="{ 'is-over': dnd.over.value === 'list', 'is-listening': question.skill === 'LISTENING' }"
+            @dragover.prevent="dnd.over.value = 'list'"
+            @dragleave="dnd.over.value = null"
+            @drop.prevent="dnd.dropOnList($event)"
+          >
+            <button
+              v-for="o in options"
+              :key="o.optionKey"
+              type="button"
+              class="ix-token"
+              :class="{ 'is-used': dnd.used(o.optionKey), 'is-picked': dnd.picked.value === o.optionKey }"
+              :draggable="!disabled"
+              :disabled="disabled"
+              @click="dnd.clickToken(o.optionKey)"
+              @dragstart="dnd.dragToken(o.optionKey, $event)"
+            >
+              {{ boxTextFor(o.optionKey) }}
+            </button>
+          </div>
+          <div style="margin-top: 20px">
+            <div
+              v-for="r in rows"
+              :key="r.n"
+              class="ix-item"
+            >
+              <div
+                class="ix-prompt"
+                style="margin-bottom: 6px"
+              >
+                <IxQuestionsNum :n="r.n" />
+                <span>{{ r.text }}</span>
+              </div>
+              <IxQuestionsDropGap
+                v-bind="gapBind(r.n, r.correct)"
+                block
+                v-on="gapOn(r.n)"
+              />
+              <span
+                v-if="boxKeyText(r.n, r.correct)"
+                class="ix-key"
+              >{{ boxKeyText(r.n, r.correct) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <template v-else-if="mode === 'map'">
           <div
             v-if="remainingText"
             class="ix-instruction"
