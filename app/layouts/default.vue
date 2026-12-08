@@ -17,6 +17,7 @@ const mainNav = computed<NavigationMenuItem[]>(() => [
   ...(loggedIn.value ? [{ label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/dashboard' }] : []),
   { label: t('nav.tests'), icon: 'i-lucide-clipboard-list', to: '/tests' },
   { label: t('nav.live'), icon: 'i-lucide-trophy', to: '/live', badge: live.value ? { label: t('nav.liveBadge'), color: 'error' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined },
+  ...(loggedIn.value ? [{ label: t('arena.nav'), icon: 'i-lucide-audio-lines', to: '/speaking' }] : []),
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' },
   { label: t('discover.nav'), icon: 'i-lucide-sparkles', to: '/discover' },
   ...(loggedIn.value ? [{ label: t('nav.groups'), icon: 'i-lucide-users', to: '/groups' }] : []),

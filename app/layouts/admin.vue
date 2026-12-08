@@ -40,6 +40,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
     ]
   },
   { label: t('panel.feedback'), icon: 'i-lucide-inbox', to: '/admin/feedback' },
+  { label: 'Live Speaking', icon: 'i-lucide-audio-lines', to: '/admin/speaking' },
   { label: t('panel.platform'), icon: 'i-lucide-sliders-horizontal', to: '/admin/settings' }
 ])
 </script>

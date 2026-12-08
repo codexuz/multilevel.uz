@@ -52,6 +52,10 @@ export const users = pgTable('users', {
   lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
   /** When the pre-purge Telegram warning was sent for inactivity; cleared on return. */
   inactivityWarnedAt: timestamp('inactivity_warned_at', { withTimezone: true }),
+  /** Live Speaking: when they agreed to the community guidelines (asked once, before the first room). */
+  speakingGuidelinesAt: timestamp('speaking_guidelines_at', { withTimezone: true }),
+  /** Live Speaking: kept out of rooms, matches and the daily wall until then (a moderator's decision). */
+  speakingBannedUntil: timestamp('speaking_banned_until', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 })
@@ -1589,3 +1593,194 @@ export const speakingMockResponses = pgTable('speaking_mock_responses', {
 }, t => [
   uniqueIndex('speaking_mock_responses_turn_uq').on(t.mockId, t.partId, t.position)
 ])
+
+// ---------- Live Speaking (server/utils/speaking-arena.ts) ----------
+// Students find a partner (Quick Match), open small voice rooms of their own and answer a daily topic,
+// with no teacher needed. Voice goes browser to browser (WebRTC); the server keeps who is where.
+
+/** A question to talk about: IELTS parts, everyday discussion, debate, picture, vocabulary. */
+export const speakingTopics = pgTable('speaking_topics', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  title: text('title').notNull(),
+  /** The question or statement, as shown on the topic card. */
+  prompt: text('prompt').notNull(),
+  /** IELTS | DISCUSSION | DEBATE | PODCAST | PICTURE | VOCABULARY */
+  category: text('category').notNull(),
+  /** A2 | B1 | B2 | C1 */
+  level: text('level').notNull().default('B1'),
+  /** More questions to carry the talk on, one at a time. */
+  followUps: jsonb('follow_ups').$type<string[]>().notNull().default([]),
+  /** Words to try to use (vocabulary rooms). */
+  words: jsonb('words').$type<string[]>().notNull().default([]),
+  imageUrl: text('image_url'),
+  /** The day it is the Daily Topic (Tashkent date), when a moderator chose one. */
+  dailyOn: date('daily_on', { mode: 'string' }),
+  active: boolean('active').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('speaking_topics_cat_level_idx').on(t.category, t.level),
+  uniqueIndex('speaking_topics_daily_uq').on(t.dailyOn).where(sql`daily_on is not null`)
+])
+
+/** A voice room: one a student opened, or a Quick Match's private room for two. */
+export const speakingRooms = pgTable('speaking_rooms', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** ROOM (a student opened it) | MATCH (Quick Match) */
+  kind: text('kind').notNull().default('ROOM'),
+  creatorId: uuid('creator_id').references(() => users.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  category: text('category').notNull(),
+  topicId: uuid('topic_id').references(() => speakingTopics.id, { onDelete: 'set null' }),
+  level: text('level').notNull(),
+  maxMembers: integer('max_members').notNull().default(4),
+  durationMinutes: integer('duration_minutes').notNull().default(15),
+  /** FREE (talk freely, raise a hand) | TURNS (one speaker at a time, in turn) */
+  format: text('format').notNull().default('FREE'),
+  turnSeconds: integer('turn_seconds').notNull().default(90),
+  isPrivate: boolean('is_private').notNull().default(false),
+  /** Private rooms are joined with the link carrying this code. */
+  inviteCode: text('invite_code').notNull(),
+  /** OPEN (waiting for people) | ACTIVE | COMPLETED | CANCELLED | EXPIRED */
+  status: text('status').notNull().default('OPEN'),
+  locked: boolean('locked').notNull().default(false),
+  /** The talk as it goes: whose turn, until when, which question, raised hands. */
+  state: jsonb('state').$type<Record<string, unknown>>().notNull().default({}),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('speaking_rooms_status_idx').on(t.status, t.createdAt),
+  index('speaking_rooms_creator_idx').on(t.creatorId, t.createdAt)
+])
+
+export const speakingRoomMembers = pgTable('speaking_room_members', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  roomId: uuid('room_id').notNull().references(() => speakingRooms.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** HOST | MEMBER */
+  role: text('role').notNull().default('MEMBER'),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Set when they leave; cleared when they come back. */
+  leftAt: timestamp('left_at', { withTimezone: true }),
+  /** Seconds they were in the room while it was active (for rewards and stats). */
+  activeSeconds: integer('active_seconds').notNull().default(0),
+  /** Removed by the host: cannot come back. */
+  removed: boolean('removed').notNull().default(false)
+}, t => [
+  uniqueIndex('speaking_room_members_uq').on(t.roomId, t.userId),
+  index('speaking_room_members_user_idx').on(t.userId)
+])
+
+/** Students waiting for Quick Match (one row each while they wait). */
+export const speakingQueue = pgTable('speaking_queue', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  level: text('level').notNull(),
+  /** RANDOM | IELTS | DAILY | EDUCATION */
+  topic: text('topic').notNull().default('RANDOM'),
+  durationMinutes: integer('duration_minutes').notNull().default(10),
+  /** Only similar levels (the same, then next to it after a wait), or any level. */
+  similarLevel: boolean('similar_level').notNull().default(true),
+  /** WAITING | PROPOSED */
+  status: text('status').notNull().default('WAITING'),
+  matchId: uuid('match_id'),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Their page asked for news lately: still online and waiting. */
+  seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow()
+}, t => [index('speaking_queue_status_idx').on(t.status, t.joinedAt)])
+
+/** A proposed pair: both accept within the time, and a room opens. */
+export const speakingMatches = pgTable('speaking_matches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userA: uuid('user_a').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  userB: uuid('user_b').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** PROPOSED | ACCEPTED | DECLINED | EXPIRED */
+  status: text('status').notNull().default('PROPOSED'),
+  acceptedA: boolean('accepted_a').notNull().default(false),
+  acceptedB: boolean('accepted_b').notNull().default(false),
+  roomId: uuid('room_id').references(() => speakingRooms.id, { onDelete: 'set null' }),
+  topic: text('topic').notNull().default('RANDOM'),
+  level: text('level').notNull(),
+  durationMinutes: integer('duration_minutes').notNull().default(10),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: created()
+}, t => [
+  index('speaking_matches_a_idx').on(t.userA, t.createdAt),
+  index('speaking_matches_b_idx').on(t.userB, t.createdAt)
+])
+
+/** What one student thought of another's speaking after a room: a rating, a strength and a tip. */
+export const speakingFeedback = pgTable('speaking_feedback', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  roomId: uuid('room_id').notNull().references(() => speakingRooms.id, { onDelete: 'cascade' }),
+  reviewerId: uuid('reviewer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  targetId: uuid('target_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  rating: integer('rating').notNull(),
+  strength: text('strength'),
+  tip: text('tip'),
+  createdAt: created()
+}, t => [
+  uniqueIndex('speaking_feedback_uq').on(t.roomId, t.reviewerId, t.targetId),
+  index('speaking_feedback_target_idx').on(t.targetId)
+])
+
+/** Someone a student never wants to be matched or roomed with. */
+export const speakingBlocks = pgTable('speaking_blocks', {
+  blockerId: uuid('blocker_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  blockedId: uuid('blocked_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: created()
+}, t => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index('speaking_blocks_blocked_idx').on(t.blockedId)])
+
+/** A report about a student (in a room, or a shared daily answer), for the moderators. */
+export const speakingReports = pgTable('speaking_reports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  reporterId: uuid('reporter_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reportedId: uuid('reported_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  roomId: uuid('room_id').references(() => speakingRooms.id, { onDelete: 'set null' }),
+  entryId: uuid('entry_id'),
+  /** RUDE | HARASSMENT | INAPPROPRIATE | SPAM | NOT_ENGLISH | OTHER */
+  reason: text('reason').notNull(),
+  details: text('details'),
+  /** OPEN | DISMISSED | ACTIONED */
+  status: text('status').notNull().default('OPEN'),
+  /** What the moderator did: a note, a ban's length. */
+  resolution: text('resolution'),
+  resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  createdAt: created()
+}, t => [index('speaking_reports_status_idx').on(t.status, t.createdAt), index('speaking_reports_reported_idx').on(t.reportedId)])
+
+/** A student's answer to the Daily Topic: private unless they share it. */
+export const speakingDailyEntries = pgTable('speaking_daily_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  topicId: uuid('topic_id').references(() => speakingTopics.id, { onDelete: 'set null' }),
+  /** The Tashkent day it answers. */
+  day: date('day', { mode: 'string' }).notNull(),
+  audioRef: text('audio_ref').notNull(),
+  durationSeconds: integer('duration_seconds').notNull().default(0),
+  shared: boolean('shared').notNull().default(false),
+  /** Hidden by a moderator. */
+  hidden: boolean('hidden').notNull().default(false),
+  /** The AI's practice estimate, when they asked for one. */
+  ai: jsonb('ai'),
+  /** NONE | PENDING | DONE | FAILED */
+  aiStatus: text('ai_status').notNull().default('NONE'),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  uniqueIndex('speaking_daily_entries_user_day_uq').on(t.userId, t.day),
+  index('speaking_daily_entries_day_idx').on(t.day, t.shared)
+])
+
+export const speakingDailyFeedback = pgTable('speaking_daily_feedback', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entryId: uuid('entry_id').notNull().references(() => speakingDailyEntries.id, { onDelete: 'cascade' }),
+  reviewerId: uuid('reviewer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  strength: text('strength').notNull(),
+  tip: text('tip'),
+  createdAt: created()
+}, t => [uniqueIndex('speaking_daily_feedback_uq').on(t.entryId, t.reviewerId)])

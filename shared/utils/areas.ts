@@ -27,7 +27,7 @@ export function areaOfPath(path: string): Area | 'staff' | 'shared' {
   // The list of results is the student's; a single result (and its review) is shared, as teachers and admins open their students'.
   if (path === '/dashboard' || path === '/results' || under(path, '/words') || path === '/online' || path === '/earn'
     || path === '/live' || path === '/seat' || under(path, '/join') || under(path, '/groups') || path === '/profile' || under(path, '/packs')
-    || under(path, '/feedback') || under(path, '/billing')) return 'student'
+    || under(path, '/feedback') || under(path, '/billing') || under(path, '/speaking')) return 'student'
   return 'shared'
 }
 

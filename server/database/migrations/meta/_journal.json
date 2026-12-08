@@ -407,6 +407,13 @@
       "when": 1796706940436,
       "tag": "0057_full_recording",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796709891459,
+      "tag": "0058_live_speaking",
+      "breakpoints": true
     }
   ]
 }
