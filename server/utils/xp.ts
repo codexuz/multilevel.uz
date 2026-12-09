@@ -41,6 +41,17 @@ export function awardXpQuietly(userId: string, source: Source, amount: number, r
 export const levelOf = (total: number) => 1 + Math.floor(Math.sqrt(total / 40))
 export const xpForLevel = (level: number) => 40 * (level - 1) ** 2
 
+/**
+ * Monday 00:00 in Tashkent: the start of "this week" for the class and speaking tables. A calendar
+ * week only grows until it starts again on Monday; a rolling seven days dropped a day's XP every
+ * night, which read to students as XP being taken away.
+ */
+export function tashkentWeekStart(now = new Date()) {
+  const day = tashkentDayStart(now)
+  const weekday = new Date(day.getTime() + 5 * 3_600_000).getUTCDay() // 0 Sunday … 6 Saturday, in Tashkent
+  return new Date(day.getTime() - ((weekday + 6) % 7) * 86_400_000)
+}
+
 const dayKey = (d: Date) => new Date(tashkentDayStart(d).getTime() + 5 * 3_600_000).toISOString().slice(0, 10)
 
 /** Today's XP against the goal, the streak, the last seven days, the total and the level. */
@@ -87,10 +98,10 @@ export async function xpSummary(userId: string) {
   }
 }
 
-/** A class's last seven days of XP, best first (members only; the teacher is left out). */
+/** A class's XP this week (since Monday, Tashkent), best first (members only; the teacher is left out). */
 export async function classXpTable(groupId: string) {
   const db = useDb()
-  const since = new Date(Date.now() - 7 * 86_400_000)
+  const since = tashkentWeekStart()
   const members = await db.select({ id: users.id }).from(classMembers).innerJoin(users, eq(users.id, classMembers.userId)).where(eq(classMembers.groupId, groupId))
   const ids = members.map(m => m.id)
   if (!ids.length) return new Map<string, number>()
