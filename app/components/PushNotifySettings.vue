@@ -69,9 +69,9 @@ async function toggle(on: boolean) {
 async function sendTest() {
   testing.value = true
   try {
-    const res = await $fetch<{ configured: boolean, tokens: number, sent: number, failed: number }>('/api/me/fcm-test', { method: 'POST' })
+    const res = await $fetch<{ configured: boolean, problem?: string, tokens: number, sent: number, failed: number }>('/api/me/fcm-test', { method: 'POST' })
     if (!res.configured) {
-      toast.add({ title: t('pushNotify.serverNotConfigured'), color: 'warning' })
+      toast.add({ title: t('pushNotify.serverNotConfigured'), description: res.problem, color: 'warning', duration: 12000 })
     } else if (res.sent > 0) {
       toast.add({ title: t('pushNotify.testSent'), color: 'success' })
     } else {
