@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { MarkScale } from '#shared/utils/tasks'
+// Imported by hand: the auto-import scanner misreads `a < MIN_DECK_CARDS : b < …` below and skips it.
+import { MIN_DECK_CARDS, MIN_GRAMMAR_QUESTIONS } from '#shared/utils/authoring'
 
 /**
  * One class for its teacher: the join link, each student's level per skill and activity (opening
