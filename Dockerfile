@@ -14,8 +14,10 @@ RUN npm ci
 # `~/types/question-props`. Prepare again with the sources in place, then build.
 COPY . .
 ENV NODE_ENV=production
-# A fixed heap for the build (it fits in 3 GB with the icon and sourcemap settings in nuxt.config.ts).
-ENV NODE_OPTIONS=--max-old-space-size=4096
+# A fixed heap for the build. Nuxt keeps the client and SSR builds in memory while Nitro bundles
+# the server, so the peak is at the end: about 4.5 GB now (4 GB ran out), hence 6 GB with room to
+# grow. The build host needs that much free memory (RAM, or RAM plus swap).
+ENV NODE_OPTIONS=--max-old-space-size=6144
 RUN npx nuxt prepare && npm run build
 
 # ---------- Runtime stage ----------
