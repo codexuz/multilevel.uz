@@ -581,12 +581,13 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
     <UModal
       :open="!!form"
       :title="t('centre.setWork')"
+      :ui="{ content: 'sm:max-w-3xl' }"
       @update:open="v => !v && (form = null)"
     >
       <template #body>
         <form
           v-if="form"
-          class="grid gap-4"
+          class="grid grid-cols-1 gap-4"
           @submit.prevent="assign"
         >
           <UTabs
@@ -595,6 +596,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
             :content="false"
             size="sm"
             class="w-full"
+            :ui="{ list: 'overflow-x-auto', trigger: 'flex-none sm:flex-1' }"
             data-testid="assign-kind"
           />
           <template v-if="form.kind === 'TASK'">
