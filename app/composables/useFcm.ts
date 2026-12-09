@@ -17,28 +17,48 @@ let configPromise: Promise<FcmClientConfig | null> | null = null
 let appPromise: Promise<FirebaseApp | null> | null = null
 let foregroundBound = false
 
+/**
+ * The Web Push (VAPID) public key, cleaned of stray quotes and spaces; null unless it is a real one:
+ * base64url of a 65-byte P-256 point starting with 0x04 (about 87 characters). A cut-off key or the
+ * private key (43 characters) makes the browser refuse with "applicationServerKey is not valid", so
+ * such a server counts as not set up.
+ */
+function vapidKeyOf(raw?: string) {
+  const key = String(raw ?? '').trim().replace(/^['"]|['"]$/g, '')
+  try {
+    const bin = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (key.length % 4)) % 4))
+    if (bin.length === 65 && bin.charCodeAt(0) === 4) return key
+  } catch {}
+  if (key) console.warn(`[fcm] NUXT_PUBLIC_FIREBASE_VAPID_KEY is not a valid Web Push public key (${key.length} characters; it should be about 87). Copy the "Key pair" from Firebase → Project settings → Cloud Messaging → Web Push certificates.`)
+  return null
+}
+
 async function loadFcmConfig(): Promise<FcmClientConfig | null> {
   const pub = (useRuntimeConfig().public.firebase ?? {}) as Partial<FcmClientConfig>
   if (pub.apiKey && pub.projectId && pub.messagingSenderId && pub.appId && pub.vapidKey) {
+    const vapidKey = vapidKeyOf(pub.vapidKey)
+    if (!vapidKey) return null
     return {
       apiKey: pub.apiKey,
       authDomain: pub.authDomain || '',
       projectId: pub.projectId,
       messagingSenderId: pub.messagingSenderId,
       appId: pub.appId,
-      vapidKey: pub.vapidKey
+      vapidKey
     }
   }
   // Fallback to runtime endpoint (reads live container NUXT_PUBLIC_FIREBASE_* env vars).
   const remote = await $fetch<Partial<FcmClientConfig> & { configured?: boolean }>('/api/fcm-config').catch(() => null)
   if (remote?.apiKey && remote.projectId && remote.messagingSenderId && remote.appId && remote.vapidKey) {
+    const vapidKey = vapidKeyOf(remote.vapidKey)
+    if (!vapidKey) return null
     return {
       apiKey: remote.apiKey,
       authDomain: remote.authDomain || '',
       projectId: remote.projectId,
       messagingSenderId: remote.messagingSenderId,
       appId: remote.appId,
-      vapidKey: remote.vapidKey
+      vapidKey
     }
   }
   return null
