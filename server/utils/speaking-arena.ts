@@ -643,7 +643,11 @@ export async function myBlocks(userId: string) {
 const AUTO_BAN_REPORTERS = 3
 const AUTO_BAN_HOURS = 24
 
-export async function report(reporterId: string, input: { reportedId: string, reason: string, details?: string, roomId?: string | null, entryId?: string | null, alsoBlock?: boolean }) {
+/**
+ * A student reports another in Live Speaking. Named apart from the mock sessions' `report` (the
+ * public result of a token): server utils are auto-imported by name, so two `report`s would clash.
+ */
+export async function reportSpeaker(reporterId: string, input: { reportedId: string, reason: string, details?: string, roomId?: string | null, entryId?: string | null, alsoBlock?: boolean }) {
   const db = useDb()
   if (input.reportedId === reporterId) throw fail(400, 'Not yourself')
   if (!(REPORT_REASONS as readonly string[]).includes(input.reason)) throw fail(400, 'Choose a reason')
