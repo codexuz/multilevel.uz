@@ -2598,19 +2598,21 @@
     "back": "Course page"
   },
   "xp": {
-    "chipsLabel": "Streak {streak} days, {today} XP today",
+    "chipsLabel": "Streak {streak} days, {total} XP in all, {today} XP today",
     "streakDays": "{n} day streak | {n} day streak",
     "streakKept": "Today counts: well done.",
     "streakAtRisk": "Earn some XP today to keep your streak.",
     "streakStart": "Earn XP today to start a streak.",
     "dayXp": "{n} XP",
-    "dailyGoal": "Daily goal",
+    "dailyGoal": "Today's goal",
     "goalMet": "Goal reached today!",
     "goalLeft": "{n} XP to go today",
     "level": "Level {n}",
     "toNext": "{n} XP to the next level",
     "changeGoal": "Daily goal (XP)",
-    "earned": "+{n} XP"
+    "earned": "+{n} XP",
+    "total": "{n} XP in all",
+    "totalHint": "Never goes down"
   },
   "game": {
     "title": "Word games",
@@ -2706,7 +2708,7 @@
     "details": "Details",
     "description": "Description",
     "classTab": "Vocabulary",
-    "classIntro": "Each student’s progress in this class’s decks, ranked by XP this week.",
+    "classIntro": "Each student’s progress in this class’s decks, ranked by XP this week (since Monday).",
     "manageDecks": "Manage decks",
     "classNoDecks": "No decks set to this class",
     "classNoDecksText": "Open Vocabulary, make a deck and set it to this class.",
@@ -2814,7 +2816,7 @@
     "handedInOf": "{n} of {total} assignments handed in",
     "noResults": "No results in this group yet",
     "noOnlineText": "When your teacher schedules an online class for this group, it shows here with a Join button.",
-    "leagueText": "Everyone in the group by XP earned this week. Tests, lessons and word games all count.",
+    "leagueText": "Everyone in the group by XP earned this week, since Monday. Tests, lessons and word games all count; it starts again each Monday.",
     "you": "you",
     "leave": "Leave group",
     "leaveTitle": "Leave {name}?",

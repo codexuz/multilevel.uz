@@ -2598,19 +2598,21 @@
     "back": "Kurs sahifasi"
   },
   "xp": {
-    "chipsLabel": "Ketma-ket {streak} kun, bugun {today} XP",
+    "chipsLabel": "Ketma-ket {streak} kun, jami {total} XP, bugun {today} XP",
     "streakDays": "{n} kunlik seriya",
     "streakKept": "Bugun hisoblandi: barakalla.",
     "streakAtRisk": "Seriyani saqlash uchun bugun XP to‘plang.",
     "streakStart": "Seriyani boshlash uchun bugun XP to‘plang.",
     "dayXp": "{n} XP",
-    "dailyGoal": "Kunlik maqsad",
+    "dailyGoal": "Bugungi maqsad",
     "goalMet": "Bugungi maqsad bajarildi!",
     "goalLeft": "Bugun yana {n} XP",
     "level": "{n}-daraja",
     "toNext": "Keyingi darajagacha {n} XP",
     "changeGoal": "Kunlik maqsad (XP)",
-    "earned": "+{n} XP"
+    "earned": "+{n} XP",
+    "total": "Jami {n} XP",
+    "totalHint": "Hech qachon kamaymaydi"
   },
   "game": {
     "title": "So‘z o‘yinlari",
@@ -2706,7 +2708,7 @@
     "details": "Ma’lumotlar",
     "description": "Tavsif",
     "classTab": "Lug‘at",
-    "classIntro": "Har bir o‘quvchining guruh to‘plamlaridagi natijasi, shu haftadagi XP bo‘yicha.",
+    "classIntro": "Har bir o‘quvchining guruh to‘plamlaridagi natijasi, shu haftadagi (dushanbadan beri) XP bo‘yicha.",
     "manageDecks": "To‘plamlarni boshqarish",
     "classNoDecks": "Bu guruhga to‘plam biriktirilmagan",
     "classNoDecksText": "«Lug‘at» bo‘limini oching, to‘plam yarating va shu guruhga biriktiring.",
@@ -2814,7 +2816,7 @@
     "handedInOf": "{total} ta topshiriqdan {n} tasi topshirildi",
     "noResults": "Bu guruhda hali natijalar yo‘q",
     "noOnlineText": "O‘qituvchingiz bu guruhga onlayn dars belgilaganda, u shu yerda «Qo‘shilish» tugmasi bilan chiqadi.",
-    "leagueText": "Guruhdagilar shu haftada to‘plagan XP bo‘yicha. Testlar, darslar va so‘z o‘yinlari hisobga olinadi.",
+    "leagueText": "Guruhdagilar shu hafta, dushanbadan beri to‘plagan XP bo‘yicha. Testlar, darslar va so‘z o‘yinlari hisobga olinadi; har dushanba qaytadan boshlanadi.",
     "you": "siz",
     "leave": "Guruhdan chiqish",
     "leaveTitle": "{name} guruhidan chiqasizmi?",

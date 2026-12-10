@@ -740,11 +740,11 @@ export function streakOf(days: string[]) {
   return n
 }
 
-/** This week's most active speakers (by speaking XP). */
+/** This week's most active speakers (by speaking XP since Monday, Tashkent). */
 export async function topSpeakers(limit = 5) {
   const rows = await useDb().select({ id: users.id, name: users.name, level: users.currentLevel, xp: sql<number>`sum(${xpEvents.amount})::int` })
     .from(xpEvents).innerJoin(users, eq(users.id, xpEvents.userId))
-    .where(and(eq(xpEvents.source, 'speaking'), gte(xpEvents.createdAt, new Date(Date.now() - 7 * 86_400_000))))
+    .where(and(eq(xpEvents.source, 'speaking'), gte(xpEvents.createdAt, tashkentWeekStart())))
     .groupBy(users.id).orderBy(desc(sql`4`)).limit(limit)
   return rows.map(r => ({ id: r.id, name: arenaName(r.name), level: arenaLevel(r.level), xp: r.xp }))
 }

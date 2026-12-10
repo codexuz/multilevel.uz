@@ -2,8 +2,8 @@
 import type { XpSummary } from '~/composables/useXp'
 
 /**
- * The daily goal: today's XP against it, the streak with the last seven days (a flame for each day
- * with XP), the level with what is left to the next, and the goal to change (10, 30, 50 or 100 XP).
+ * The daily goal: today's XP against it (starts again each night), the streak with the last seven
+ * days (a flame for each day with XP), all the XP earned with the level, and the goal to change.
  */
 const props = defineProps<{ xp: XpSummary, compact?: boolean }>()
 const { t, locale } = useI18n()
@@ -74,7 +74,7 @@ async function choose(g: number) {
       <div class="flex items-baseline justify-between gap-2">
         <p class="font-extrabold text-highlighted flex items-center gap-1.5">
           <UIcon
-            name="i-lucide-zap"
+            name="i-lucide-target"
             class="size-5 text-xp"
           />{{ t('xp.dailyGoal') }}
         </p>
@@ -94,15 +94,22 @@ async function choose(g: number) {
       </p>
     </div>
 
-    <div v-if="!compact">
-      <div class="flex items-baseline justify-between text-sm">
-        <span class="font-extrabold text-highlighted">{{ t('xp.level', { n: xp.level }) }}</span>
-        <span class="text-muted tabular-nums">{{ t('xp.toNext', { n: xp.levelTo - xp.total }) }}</span>
+    <div data-testid="xp-total">
+      <div class="flex items-baseline justify-between gap-2">
+        <p class="font-extrabold text-highlighted flex items-center gap-1.5 tabular-nums">
+          <UIcon
+            name="i-lucide-zap"
+            class="size-5 text-xp"
+          />{{ t('xp.total', { n: xp.total }) }}
+        </p>
+        <span class="text-sm font-bold text-toned">{{ t('xp.level', { n: xp.level }) }}</span>
       </div>
+      <p class="text-xs text-muted mt-1 mb-2">
+        {{ t('xp.totalHint') }} · {{ t('xp.toNext', { n: xp.levelTo - xp.total }) }}
+      </p>
       <UProgress
         :model-value="levelPct"
         size="md"
-        class="mt-2"
       />
     </div>
 

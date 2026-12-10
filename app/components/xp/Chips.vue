@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * The streak and today's XP in the top bar (students): a flame with the days in a row (lit once today
- * counts) and a bolt with today's XP. Opening it shows the week, the daily goal and the level.
+ * The streak and XP in the top bar (students): a flame with the days in a row (lit once today counts)
+ * and a bolt with all the XP earned, which only ever grows (today's XP, shown here before, fell to 0
+ * every night and read as XP lost). Opening it shows today against the goal, the week and the level.
  */
 const { t } = useI18n()
 const { xp, student, refresh } = useXp()
@@ -20,7 +21,7 @@ watch(() => route.path, () => {
     <button
       type="button"
       class="flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-elevated font-extrabold tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-      :aria-label="t('xp.chipsLabel', { streak: xp.streak, today: xp.today })"
+      :aria-label="t('xp.chipsLabel', { streak: xp.streak, total: xp.total, today: xp.today })"
       data-testid="xp-chips"
     >
       <span
@@ -36,7 +37,7 @@ watch(() => route.path, () => {
         <UIcon
           name="i-lucide-zap"
           class="size-5"
-        />{{ xp.today }}
+        />{{ xp.total }}
       </span>
     </button>
     <template #content>
