@@ -4537,6 +4537,8 @@
     "resume": "Go on",
     "back5": "Back 5 seconds",
     "backLine": "Back one part",
+    "forward5": "Forward 5 seconds",
+    "forwardLine": "On one part",
     "position": "Position in the recording",
     "listensLeft": "{n} listen left | {n} listens left",
     "listensAny": "Listen as often as you like",

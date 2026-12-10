@@ -48,6 +48,7 @@ interface CheckResult {
 interface MediaApi {
   play: (a: number, b: number, r?: number) => Promise<void>
   stop: () => void
+  setRate: (r: number) => void
   seek: (s: number) => Promise<void>
   now: number
   length: number
@@ -68,6 +69,8 @@ const rate = ref(1)
 const plays = ref<Record<string, number>>({})
 const playing = ref<string | null>(null)
 const media = ref<MediaApi | null>(null)
+// A new speed takes effect at once on a recording; the computer voice takes it from its next piece.
+watch(rate, r => media.value?.setRate(r))
 const isTts = computed(() => dict.value.source === 'TTS')
 const whole = computed(() => dict.value.playback === 'WHOLE')
 
@@ -159,18 +162,25 @@ function wholeEnded() {
     media.value?.seek(0)
   }
 }
+/** For the computer voice: go `by` pieces back or on, and carry on if it was speaking. */
+function stepTts(by: number) {
+  const wasPlaying = wholeState.value === 'playing'
+  stop()
+  ttsIndex.value = Math.min(Math.max(0, ttsIndex.value + by), Math.max(0, dict.value.segments.length - 1))
+  if (wholeState.value === 'idle') wholeState.value = 'paused'
+  if (wasPlaying) startWhole()
+}
 /** Back a little: 5 seconds, or for the computer voice the piece before. */
 function back() {
   if (!free.value) return
-  if (isTts.value) {
-    const wasPlaying = wholeState.value === 'playing'
-    stop()
-    ttsIndex.value = Math.max(0, ttsIndex.value - 1)
-    if (wholeState.value === 'idle') wholeState.value = 'paused'
-    if (wasPlaying) startWhole()
-    return
-  }
+  if (isTts.value) return stepTts(-1)
   seekTo((media.value?.now ?? 0) - 5)
+}
+/** On a little: 5 seconds, or for the computer voice the next piece. */
+function forward() {
+  if (!free.value) return
+  if (isTts.value) return stepTts(1)
+  seekTo((media.value?.now ?? 0) + 5)
 }
 function seekTo(sec: number) {
   if (!free.value || !media.value) return
@@ -178,6 +188,17 @@ function seekTo(sec: number) {
   media.value.seek(Math.max(0, sec))
   if (wholeState.value === 'idle') wholeState.value = 'paused'
   if (wasPlaying) media.value.play(Math.max(0, sec), Infinity, rate.value)
+}
+/**
+ * Where the seek bar's thumb is while it is being dragged. The bar otherwise follows the playback
+ * position, which moves every tick while playing and would pull the thumb back from under the
+ * finger; the seek happens on release.
+ */
+const scrub = ref<number | null>(null)
+function endScrub(e: Event) {
+  const sec = Number((e.target as HTMLInputElement).value)
+  scrub.value = null
+  if (Number.isFinite(sec)) seekTo(sec)
 }
 const position = computed(() => (isTts.value ? ttsIndex.value : media.value?.now ?? 0))
 const length = computed(() => (isTts.value ? dict.value.segments.length : media.value?.length ?? 0))
@@ -381,37 +402,53 @@ const reading = (si: number) => whole.value && isTts.value && wholeState.value !
           <!-- Played through: one bar for the whole recording -->
           <div
             v-if="whole"
-            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl ring-1 ring-default bg-elevated/40 p-2.5"
+            class="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2.5 rounded-xl ring-1 ring-default bg-elevated/40 p-3 sm:p-2.5"
             data-testid="dictation-whole"
           >
-            <button
-              type="button"
-              class="grid place-items-center size-11 rounded-full bg-primary text-inverted shrink-0 cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              :disabled="!canStart"
-              :aria-label="wholeState === 'playing' ? t('dictation.pause') : wholeState === 'paused' ? t('dictation.resume') : t('dictation.playRecording')"
-              data-testid="dictation-whole-play"
-              @click="startWhole"
-            >
-              <UIcon
-                :name="wholeState === 'playing' ? 'i-lucide-pause' : 'i-lucide-play'"
-                class="size-5"
+            <div class="order-2 sm:order-none w-full sm:w-auto flex items-center justify-center sm:justify-start gap-3 sm:gap-2">
+              <UButton
+                v-if="free"
+                icon="i-lucide-rotate-ccw"
+                :label="isTts ? undefined : '5s'"
+                color="neutral"
+                variant="ghost"
+                size="md"
+                :aria-label="isTts ? t('dictation.backLine') : t('dictation.back5')"
+                :disabled="isTts ? position === 0 : wholeState === 'idle' && position === 0"
+                data-testid="dictation-back"
+                @click="back"
               />
-            </button>
-            <UButton
-              v-if="free"
-              icon="i-lucide-rotate-ccw"
-              :label="isTts ? undefined : '5s'"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              :aria-label="isTts ? t('dictation.backLine') : t('dictation.back5')"
-              :disabled="isTts ? position === 0 : wholeState === 'idle' && position === 0"
-              data-testid="dictation-back"
-              @click="back"
-            />
-            <div class="flex-1 min-w-40 flex items-center gap-2.5">
+              <button
+                type="button"
+                class="grid place-items-center size-12 sm:size-11 rounded-full bg-primary text-inverted shrink-0 cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                :disabled="!canStart"
+                :aria-label="wholeState === 'playing' ? t('dictation.pause') : wholeState === 'paused' ? t('dictation.resume') : t('dictation.playRecording')"
+                data-testid="dictation-whole-play"
+                @click="startWhole"
+              >
+                <UIcon
+                  :name="wholeState === 'playing' ? 'i-lucide-pause' : 'i-lucide-play'"
+                  class="size-5"
+                />
+              </button>
+              <UButton
+                v-if="free"
+                icon="i-lucide-rotate-cw"
+                :label="isTts ? undefined : '5s'"
+                trailing
+                color="neutral"
+                variant="ghost"
+                size="md"
+                :aria-label="isTts ? t('dictation.forwardLine') : t('dictation.forward5')"
+                :disabled="isTts ? position >= length - 1 : !length || position >= length - 0.5"
+                data-testid="dictation-forward"
+                @click="forward"
+              />
+            </div>
+            <!-- On a phone the bar takes a row of its own, above the buttons. -->
+            <div class="order-1 sm:order-none basis-full sm:basis-auto flex-1 sm:min-w-40 flex items-center gap-2.5">
               <span class="text-xs font-bold tabular-nums text-muted w-10 text-end">
-                {{ isTts ? `${Math.min(position + 1, length)}` : fmt(position) }}
+                {{ isTts ? `${Math.min(position + 1, length)}` : fmt(scrub ?? position) }}
               </span>
               <input
                 v-if="!isTts && free && length"
@@ -419,11 +456,13 @@ const reading = (si: number) => whole.value && isTts.value && wholeState.value !
                 min="0"
                 :max="length"
                 step="0.5"
-                :value="position"
-                class="flex-1 accent-(--ui-primary) cursor-pointer"
+                :value="scrub ?? position"
+                class="flex-1 min-w-0 h-6 accent-(--ui-primary) cursor-pointer touch-pan-y"
                 :aria-label="t('dictation.position')"
                 data-testid="dictation-seek"
-                @change="seekTo(Number(($event.target as HTMLInputElement).value))"
+                @input="scrub = Number(($event.target as HTMLInputElement).value)"
+                @change="endScrub"
+                @blur="scrub = null"
               >
               <div
                 v-else
@@ -441,26 +480,13 @@ const reading = (si: number) => whole.value && isTts.value && wholeState.value !
                 {{ isTts ? length : (length ? fmt(length) : '–:––') }}
               </span>
             </div>
-            <div
-              class="inline-flex items-center gap-1 rounded-lg ring-1 ring-default p-0.5"
-              role="radiogroup"
-              :aria-label="t('quiz.speed')"
-            >
-              <button
-                v-for="r in [0.75, 1]"
-                :key="r"
-                type="button"
-                role="radio"
-                :aria-checked="rate === r"
-                class="rounded-md px-2.5 py-1 text-xs font-extrabold tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                :class="rate === r ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-                @click="rate = r"
-              >
-                {{ r === 0.75 ? '0.75×' : '1×' }}
-              </button>
-            </div>
+            <LmsSpeedSlider
+              v-model="rate"
+              wide
+              class="order-3 sm:order-none"
+            />
             <span
-              class="basis-full sm:basis-auto text-xs font-bold"
+              class="order-4 sm:order-none basis-full sm:basis-auto text-xs font-bold"
               :class="listensLeft === 0 && wholeState === 'idle' && !result ? 'text-error' : 'text-muted'"
               data-testid="dictation-listens"
             >
@@ -483,24 +509,7 @@ const reading = (si: number) => whole.value && isTts.value && wholeState.value !
               data-testid="dictation-play-all"
               @click="playAll"
             />
-            <div
-              class="inline-flex items-center gap-1 rounded-lg ring-1 ring-default p-0.5"
-              role="radiogroup"
-              :aria-label="t('quiz.speed')"
-            >
-              <button
-                v-for="r in [0.75, 1]"
-                :key="r"
-                type="button"
-                role="radio"
-                :aria-checked="rate === r"
-                class="rounded-md px-2.5 py-1 text-xs font-extrabold tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                :class="rate === r ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-                @click="rate = r"
-              >
-                {{ r === 0.75 ? '0.75×' : '1×' }}
-              </button>
-            </div>
+            <LmsSpeedSlider v-model="rate" />
             <span class="ms-auto text-xs font-bold text-muted">
               {{ dict.maxPlays ? t('dictation.playsEach', { n: dict.maxPlays }, dict.maxPlays) : t('dictation.playsAny') }}
             </span>

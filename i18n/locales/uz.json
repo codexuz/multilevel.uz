@@ -4537,6 +4537,8 @@
     "resume": "Davom ettirish",
     "back5": "5 soniya orqaga",
     "backLine": "Bir qism orqaga",
+    "forward5": "5 soniya oldinga",
+    "forwardLine": "Bir qism oldinga",
     "position": "Yozuvdagi joy",
     "listensLeft": "{n} marta tinglash qoldi | {n} marta tinglash qoldi",
     "listensAny": "Xohlagancha tinglang",
