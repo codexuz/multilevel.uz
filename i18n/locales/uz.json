@@ -4472,9 +4472,6 @@
     "pastePlaceholder": "The museum opens at nine. Tickets cost five pounds…",
     "pasteFound": "{n} ta gap topildi | {n} ta gap topildi",
     "useSentences": "{n} ta gapni olish | {n} ta gapni olish",
-    "onDiscover": "Discover’da",
-    "onlyYou": "Faqat siz ko‘rasiz",
-    "play": "O‘ynash",
     "begin": "Diktantni boshlash",
     "howItWorks": "Qanday ishlaydi",
     "segmentsLabel": "Qismlar",
@@ -4505,8 +4502,9 @@
     "verdictGreat": "A’lo darajada tingladingiz!",
     "verdictGood": "Yaxshi, oz qoldi",
     "verdictKeep": "Mashq qilishda davom eting va qayta urinib ko‘ring",
-    "privateHint": "Faqat siz: ulashishdan oldin sinab ko‘ring va tugating.",
-    "publicHint": "Tizimga kirgan har bir o‘quvchi uni Discover’da topadi.",
-    "playsPerPart": "Har bir qismni tinglash soni"
+    "playsPerPart": "Har bir qismni tinglash soni",
+    "finishFirst": "Avval uni tugating: matni va bo‘shliqlar uchun belgilar.",
+    "pickOne": "Diktantni tanlang",
+    "spellingsHelp": "So‘zning boshqa yozilishini ham qabul qilish uchun ikkalasini qavsda chiziq bilan yozing: [colour{'|'}color]. O‘quvchi istalganini yozishi mumkin."
   }
 }

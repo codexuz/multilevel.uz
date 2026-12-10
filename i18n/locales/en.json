@@ -4472,9 +4472,6 @@
     "pastePlaceholder": "The museum opens at nine. Tickets cost five pounds…",
     "pasteFound": "{n} sentence found | {n} sentences found",
     "useSentences": "Use {n} sentence | Use {n} sentences",
-    "onDiscover": "On Discover",
-    "onlyYou": "Only you can see it",
-    "play": "Play",
     "begin": "Start the dictation",
     "howItWorks": "How it works",
     "segmentsLabel": "Parts",
@@ -4505,8 +4502,9 @@
     "verdictGreat": "Excellent listening!",
     "verdictGood": "Good work, nearly there",
     "verdictKeep": "Keep practising, then try again",
-    "privateHint": "Only you: try it and finish it before sharing.",
-    "publicHint": "Every signed-in learner finds it on Discover.",
-    "playsPerPart": "Plays of each part"
+    "playsPerPart": "Plays of each part",
+    "finishFirst": "Finish it first: its text and, for gaps, the blanks.",
+    "pickOne": "Pick a dictation",
+    "spellingsHelp": "To accept another spelling of a word, write both in brackets with a bar: [colour{'|'}color]. Learners may write either."
   }
 }

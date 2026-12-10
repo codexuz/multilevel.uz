@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  countGaps, dictationItemCount, dictationPlainText, dictationReady, gapAnswers, gapIsRight, gapTokens, gapTokensToText,
+  countGaps, dictationItemCount, dictationPlainText, dictationReady, dictationTextFor, gapAnswers, gapIsRight, gapTokens, gapTokensToText,
   splitSentences, toggleGap
 } from '../shared/utils/dictation'
 import { markDictation } from '../server/utils/dictation'
@@ -44,6 +44,15 @@ describe('shared/utils/dictation (blanks in a script)', () => {
     assert.ok(!gapIsRight('buss stop', 'bus stop'))
   })
 
+  it('marks a whole sentence against the spelling the learner chose', () => {
+    const text = 'My [favourite|favorite] [colour|color] is grey.'
+    assert.equal(dictationTextFor(text, 'my favorite color is grey'), 'My favorite color is grey.')
+    assert.equal(dictationTextFor(text, 'my favourite colour is grey'), 'My favourite colour is grey.')
+    // Neither written: the first.
+    assert.equal(dictationTextFor(text, 'my best hue'), 'My favourite colour is grey.')
+    assert.equal(dictationTextFor('Use [OK|okay] here.', 'use okay here'), 'Use okay here.')
+  })
+
   it('splits a pasted text into sentences', () => {
     assert.deepEqual(splitSentences('The museum opens at nine. Tickets cost £5!  Is it far? "Yes," she said.'), [
       'The museum opens at nine.', 'Tickets cost £5!', 'Is it far?', '"Yes," she said.'
@@ -81,5 +90,11 @@ describe('markDictation', () => {
     // (1 + 2/3) / 2
     assert.equal(r.percent, 83)
     assert.equal(markDictation('FULL', segs, {}).percent, 0)
+  })
+
+  it('accepts any of the spellings in brackets (FULL)', () => {
+    const r = markDictation('FULL', [{ id: 'a', start: 0, end: 1, text: 'My [colour|color] is grey.' }], { a: 'My color is grey.' })
+    assert.equal(r.segments!.a!.exact, true)
+    assert.equal(r.percent, 100)
   })
 })

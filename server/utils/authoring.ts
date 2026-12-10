@@ -1,9 +1,9 @@
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import {
-  assignmentPieces, assignments, classGroups, classMembers, grammarGames, grammarPlays, grammarQuestions,
+  assignmentPieces, assignments, classGroups, classMembers, dictations, grammarGames, grammarPlays, grammarQuestions,
   grammarTopics, vocabCards, vocabDecks
 } from '../database/schema'
-import { dictationItemCount, normalizeDictationMode } from '../../shared/utils/dictation'
+import { dictationItemCount, dictationReady, normalizeDictationMode } from '../../shared/utils/dictation'
 import { CONTENT_KINDS, MIN_DECK_CARDS, MIN_GRAMMAR_QUESTIONS, type ContentKind } from '../../shared/utils/authoring'
 
 /**
@@ -22,9 +22,13 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]
 
 export const isContentKind = (v: unknown): v is ContentKind => CONTENT_KINDS.includes(v as ContentKind)
 
+/** The assignment pieces' column that holds this kind. */
+const pieceColumn = (kind: ContentKind) =>
+  kind === 'DECK' ? assignmentPieces.deckId : kind === 'DICTATION' ? assignmentPieces.dictationId : assignmentPieces.grammarTopicId
+
 /** Whether it is set as homework to a group this user is in or teaches. */
 export async function setToMyGroup(userId: string, kind: ContentKind, id: string) {
-  const column = kind === 'DECK' ? assignmentPieces.deckId : assignmentPieces.grammarTopicId
+  const column = pieceColumn(kind)
   const [hit] = await useDb().select({ one: sql<number>`1` }).from(assignmentPieces)
     .innerJoin(assignments, eq(assignments.id, assignmentPieces.assignmentId))
     .innerJoin(classGroups, eq(classGroups.id, assignments.groupId))
@@ -46,10 +50,18 @@ export async function mayViewContent(viewer: Viewer, kind: ContentKind, row: { i
 export const maySetContent = (user: { id: string, role: string }, row: { ownerId: string | null, visibility: string }) =>
   user.role === 'admin' || row.ownerId === user.id || row.visibility === 'PUBLIC'
 
-/** A deck or topic as a piece of homework: checked that the teacher may set it and that it has enough in it. */
+/** A deck, topic or dictation as a piece of homework: checked that the teacher may set it and that it is ready. */
 export async function contentPiece(user: { id: string, role: string }, kind: ContentKind, id: unknown) {
   const db = useDb()
-  if (!isUuid(id)) throw createError({ statusCode: 400, message: kind === 'DECK' ? 'Pick a deck' : 'Pick a grammar topic' })
+  if (!isUuid(id)) throw createError({ statusCode: 400, message: kind === 'DECK' ? 'Pick a deck' : kind === 'DICTATION' ? 'Pick a dictation' : 'Pick a grammar topic' })
+  if (kind === 'DICTATION') {
+    const [d] = await db.select({
+      id: dictations.id, title: dictations.title, ownerId: dictations.authorId, visibility: dictations.visibility, mode: dictations.mode, segments: dictations.segments
+    }).from(dictations).where(eq(dictations.id, id)).limit(1)
+    if (!d || !maySetContent(user, d)) throw createError({ statusCode: 400, message: 'Pick one of your dictations, or a public one' })
+    if (!dictationReady(normalizeDictationMode(d.mode), d.segments)) throw createError({ statusCode: 400, message: `"${d.title}" is not finished yet` })
+    return { kind, deckId: null, grammarTopicId: null, dictationId: d.id, title: d.title, slug: null as string | null }
+  }
   if (kind === 'DECK') {
     const [d] = await db.select({
       id: vocabDecks.id, title: vocabDecks.title, ownerId: vocabDecks.teacherId, visibility: vocabDecks.visibility,
@@ -57,7 +69,7 @@ export async function contentPiece(user: { id: string, role: string }, kind: Con
     }).from(vocabDecks).where(eq(vocabDecks.id, id)).limit(1)
     if (!d || !maySetContent(user, d)) throw createError({ statusCode: 400, message: 'Pick one of your decks, or a public one' })
     if (d.cards < MIN_DECK_CARDS) throw createError({ statusCode: 400, message: `"${d.title}" needs at least ${MIN_DECK_CARDS} cards first` })
-    return { kind, deckId: d.id, grammarTopicId: null, title: d.title, slug: null as string | null }
+    return { kind, deckId: d.id, grammarTopicId: null, dictationId: null, title: d.title, slug: null as string | null }
   }
   const [g] = await db.select({
     id: grammarTopics.id, title: grammarTopics.title, slug: grammarTopics.slug, ownerId: grammarTopics.authorId, visibility: grammarTopics.visibility,
@@ -65,7 +77,7 @@ export async function contentPiece(user: { id: string, role: string }, kind: Con
   }).from(grammarTopics).where(eq(grammarTopics.id, id)).limit(1)
   if (!g || !maySetContent(user, g)) throw createError({ statusCode: 400, message: 'Pick one of your grammar topics, or a public one' })
   if (g.questions < MIN_GRAMMAR_QUESTIONS) throw createError({ statusCode: 400, message: `"${g.title}" needs at least ${MIN_GRAMMAR_QUESTIONS} questions first` })
-  return { kind, deckId: null, grammarTopicId: g.id, title: g.title, slug: g.slug as string | null }
+  return { kind, deckId: null, grammarTopicId: g.id, dictationId: null, title: g.title, slug: g.slug as string | null }
 }
 
 /**
@@ -73,7 +85,7 @@ export async function contentPiece(user: { id: string, role: string }, kind: Con
  * with the same due date and note; their students hear of it on Telegram.
  */
 export async function assignContent(user: { id: string, role: string }, body: { kind?: unknown, id?: unknown, groupIds?: unknown, dueAt?: unknown, note?: unknown }) {
-  if (!isContentKind(body.kind)) throw createError({ statusCode: 400, message: 'Pick a deck or a grammar topic' })
+  if (!isContentKind(body.kind)) throw createError({ statusCode: 400, message: 'Pick a deck, a grammar topic or a dictation' })
   const piece = await contentPiece(user, body.kind, body.id)
   const ids = Array.isArray(body.groupIds) ? [...new Set(body.groupIds.filter(isUuid))].slice(0, 30) : []
   if (!ids.length) throw createError({ statusCode: 400, message: 'Pick at least one group' })
@@ -93,7 +105,7 @@ export async function assignContent(user: { id: string, role: string }, body: { 
 export async function contentHomework(user: { id: string, role: string }, kind: ContentKind, id: string) {
   if (!isUuid(id)) return []
   const db = useDb()
-  const column = kind === 'DECK' ? assignmentPieces.deckId : assignmentPieces.grammarTopicId
+  const column = pieceColumn(kind)
   const rows = await db.select({ a: assignments, groupName: classGroups.name })
     .from(assignmentPieces)
     .innerJoin(assignments, eq(assignments.id, assignmentPieces.assignmentId))
@@ -147,7 +159,7 @@ export async function studentDeckIds(userId: string) {
 /** The groups each of these decks or topics is set to (for library cards). */
 export async function contentGroups(kind: ContentKind, ids: string[], teacherId?: string) {
   if (!ids.length) return new Map<string, { id: string, name: string }[]>()
-  const column = kind === 'DECK' ? assignmentPieces.deckId : assignmentPieces.grammarTopicId
+  const column = pieceColumn(kind)
   const rows = await useDb().selectDistinct({ itemId: column, id: classGroups.id, name: classGroups.name }).from(assignmentPieces)
     .innerJoin(assignments, eq(assignments.id, assignmentPieces.assignmentId))
     .innerJoin(classGroups, eq(classGroups.id, assignments.groupId))
@@ -180,9 +192,10 @@ export async function teacherLibrary(user: { id: string, role: string }) {
     contentGroups('GRAMMAR', topics.map(t => t.id), user.id)
   ])
   const dictationRows = await teacherDictations(user.id)
+  const dictationGroups = await contentGroups('DICTATION', dictationRows.map(d => d.id), user.id)
   return [
     ...dictationRows.map(({ segments, mode, ...d }) => ({
-      ...d, kind: 'DICTATION' as const, slug: null, topic: null, featured: false, islandStatus: null, reviewNote: null, groups: [],
+      ...d, kind: 'DICTATION' as const, slug: null, topic: null, featured: false, islandStatus: null, reviewNote: null, groups: dictationGroups.get(d.id) ?? [],
       mode: normalizeDictationMode(mode), items: dictationItemCount(normalizeDictationMode(mode), segments)
     })),
     ...decks.map(d => ({ ...d, kind: 'DECK' as const, slug: null, category: d.category, featured: false, islandStatus: null, reviewNote: null, groups: deckGroups.get(d.id) ?? [] })),

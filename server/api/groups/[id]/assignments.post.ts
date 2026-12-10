@@ -4,13 +4,13 @@ import { courseLessons, courses, lessonExercises, teacherTasks } from '../../../
 const SKILL_WORD: Record<string, string> = { LISTENING: 'Listening', READING: 'Reading', WRITING: 'Writing', SPEAKING: 'Speaking' }
 const MAX_PIECES = 12
 
-interface PieceBody { kind?: string, testId?: string, skill?: string, partNumber?: number | null, taskId?: string, exerciseId?: string, deckId?: string, grammarTopicId?: string }
+interface PieceBody { kind?: string, testId?: string, skill?: string, partNumber?: number | null, taskId?: string, exerciseId?: string, deckId?: string, grammarTopicId?: string, dictationId?: string }
 type Piece = NewPiece
 const none = { deckId: null, grammarTopicId: null }
 
 // Sets the class work: one or more pieces, each a whole skill of a test or one of its parts (from any
 // published tests the teacher may set that match the group's exam), one of the teacher's tasks, or a
-// quiz from one of their courses, or a vocabulary deck or grammar topic (theirs, or a public one); with an
+// quiz from one of their courses, or a vocabulary deck, grammar topic or dictation (theirs, or a public one); with an
 // optional due date and note. Each student hears of it on Telegram, or by email when the bot cannot
 // reach them. ({ testId, skill, partNumber } sets one test piece.)
 export default defineEventHandler(async (event) => {
@@ -41,9 +41,9 @@ export default defineEventHandler(async (event) => {
       if (!pieces.some(p => p.exerciseId === q.id)) pieces.push({ kind: 'EXERCISE', testId: null, skill: null, partNumber: null, taskId: null, exerciseId: q.id, ...none, title: q.title, slug: null })
       continue
     }
-    if (raw?.kind === 'DECK' || raw?.kind === 'GRAMMAR') {
-      const c = await contentPiece(user, raw.kind, raw.kind === 'DECK' ? raw.deckId : raw.grammarTopicId)
-      if (!pieces.some(p => (c.deckId && p.deckId === c.deckId) || (c.grammarTopicId && p.grammarTopicId === c.grammarTopicId))) {
+    if (raw?.kind === 'DECK' || raw?.kind === 'GRAMMAR' || raw?.kind === 'DICTATION') {
+      const c = await contentPiece(user, raw.kind, raw.kind === 'DECK' ? raw.deckId : raw.kind === 'DICTATION' ? raw.dictationId : raw.grammarTopicId)
+      if (!pieces.some(p => (c.deckId && p.deckId === c.deckId) || (c.grammarTopicId && p.grammarTopicId === c.grammarTopicId) || (c.dictationId && p.dictationId === c.dictationId))) {
         pieces.push({ ...c, testId: null, skill: null, partNumber: null, taskId: null, exerciseId: null })
       }
       continue

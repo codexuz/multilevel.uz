@@ -224,10 +224,7 @@ async function create() {
         </UFormField>
         <div class="flex flex-col gap-2">
           <span class="text-sm font-medium text-default">{{ t('authoring.visibility') }}</span>
-          <AuthoringVisibilityChoice
-            v-model="form.visibility"
-            :hints="kind === 'DICTATION' ? { PRIVATE: t('dictation.privateHint'), PUBLIC: t('dictation.publicHint') } : undefined"
-          />
+          <AuthoringVisibilityChoice v-model="form.visibility" />
         </div>
       </form>
     </template>

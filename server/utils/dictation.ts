@@ -2,7 +2,7 @@ import { and, avg, count, countDistinct, desc, eq, max, sql } from 'drizzle-orm'
 import { dictationAttempts, dictations, users } from '../database/schema'
 import { CEFR_LEVELS, DESCRIPTION_MAX, TITLE_MAX, normalizeVisibility } from '../../shared/utils/authoring'
 import {
-  DICTATION_MAX_SEGMENTS, DICTATION_SEGMENT_MAX, dictationItemCount, dictationPlainText, dictationReady, gapAnswers, gapId,
+  DICTATION_MAX_SEGMENTS, DICTATION_SEGMENT_MAX, dictationItemCount, dictationPlainText, dictationReady, dictationTextFor, gapAnswers, gapId,
   gapIsRight, gapTokens, normalizeDictationMode, normalizeDictationSource, type DictationSegment
 } from '../../shared/utils/dictation'
 import { diffDictationWords } from '../../shared/utils/lms'
@@ -10,8 +10,8 @@ import { normalizeKahootTheme } from '../../shared/utils/kahoot-themes'
 
 /**
  * Dictations (shared/utils/dictation.ts): made by teachers in the library, played on Discover.
- * Who may open one is as for decks: its author and admins, and every signed-in user once it is
- * PUBLIC. Until a segment is checked, what it says stays on the server, unless the computer's voice
+ * Who may open one is as for decks: its author and admins, every signed-in user once it is PUBLIC,
+ * and the students of the groups it is set to as homework. Until a segment is checked, what it says stays on the server, unless the computer's voice
  * has to read it out.
  */
 
@@ -139,9 +139,12 @@ export async function publicDictations() {
   return rows.filter(r => dictationReady(normalizeDictationMode(r.d.mode), r.d.segments))
 }
 
+/** One a viewer may play: theirs, a public one, or one set as homework to a group they are in or teach. */
 async function viewable(viewer: Viewer, id: string) {
   const row = await dictationRow(id)
-  if (!row || !(mayEdit(viewer, row) || row.visibility === 'PUBLIC')) throw createError({ statusCode: 404, message: 'Dictation not found' })
+  if (!row || !(await mayViewContent(viewer, 'DICTATION', { id: row.id, ownerId: row.authorId, visibility: row.visibility }))) {
+    throw createError({ statusCode: 404, message: 'Dictation not found' })
+  }
   return row
 }
 
@@ -207,8 +210,8 @@ export function markDictation(mode: 'FULL' | 'GAPS', segments: readonly Dictatio
     let sum = 0
     const list = segments.filter(s => s.text.trim())
     for (const seg of list) {
-      const expected = dictationPlainText(seg.text)
       const typed = given(seg.id)
+      const expected = dictationTextFor(seg.text, typed)
       const diff = diffDictationWords(expected, typed)
       const total = diff.filter(d => d.status !== 'extra').length
       const matched = diff.filter(d => d.status === 'match').length

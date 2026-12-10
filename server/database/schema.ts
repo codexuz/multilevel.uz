@@ -479,7 +479,7 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   id: uuid('id').primaryKey().defaultRandom(),
   assignmentId: uuid('assignment_id').notNull().references(() => assignments.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(1),
-  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz) | DECK | GRAMMAR. */
+  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz) | DECK | GRAMMAR | DICTATION. */
   kind: text('kind').notNull().default('TEST'),
   testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }),
   skill: text('skill'),
@@ -489,14 +489,17 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   /** DECK: a vocabulary deck (shared/utils/authoring.ts). */
   deckId: uuid('deck_id').references((): AnyPgColumn => vocabDecks.id, { onDelete: 'cascade' }),
   /** GRAMMAR: a grammar topic. */
-  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' })
+  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' }),
+  /** DICTATION: a dictation (shared/utils/dictation.ts). */
+  dictationId: uuid('dictation_id').references((): AnyPgColumn => dictations.id, { onDelete: 'cascade' })
 }, t => [
   index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position),
   index('assignment_pieces_test_idx').on(t.testId),
   index('assignment_pieces_task_idx').on(t.taskId),
   index('assignment_pieces_exercise_idx').on(t.exerciseId),
   index('assignment_pieces_deck_idx').on(t.deckId),
-  index('assignment_pieces_grammar_idx').on(t.grammarTopicId)
+  index('assignment_pieces_grammar_idx').on(t.grammarTopicId),
+  index('assignment_pieces_dictation_idx').on(t.dictationId)
 ])
 
 /**

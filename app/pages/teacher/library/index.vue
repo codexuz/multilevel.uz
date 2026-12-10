@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ContentKind, LibraryKind } from '#shared/utils/authoring'
+import type { LibraryKind } from '#shared/utils/authoring'
 import type { LibraryItem } from '~/components/authoring/ContentCard.vue'
 
 /**
@@ -66,7 +66,6 @@ if (LIBRARY_KINDS.includes(route.query.new as LibraryKind) || route.query.new ==
 const assignItem = ref<LibraryItem | null>(null)
 const assignOpen = ref(false)
 function assign(i: LibraryItem) {
-  if (i.kind === 'DICTATION') return
   assignItem.value = i
   assignOpen.value = true
 }
@@ -75,6 +74,7 @@ const blocked = computed(() => {
   if (!i) return null
   if (i.kind === 'DECK' && i.items < MIN_DECK_CARDS) return t('authoring.needCards', { n: MIN_DECK_CARDS })
   if (i.kind === 'GRAMMAR' && i.items < MIN_GRAMMAR_QUESTIONS) return t('authoring.needQuestions', { n: MIN_GRAMMAR_QUESTIONS })
+  if (i.kind === 'DICTATION' && !i.items) return t('dictation.finishFirst')
   return null
 })
 const liveItem = ref<LibraryItem | null>(null)
@@ -212,10 +212,10 @@ function live(i: LibraryItem) {
       :kind="createKind"
     />
     <AuthoringAssignModal
-      v-if="assignItem && assignItem.kind !== 'DICTATION'"
+      v-if="assignItem"
       :id="assignItem.id"
       v-model:open="assignOpen"
-      :kind="assignItem.kind as ContentKind"
+      :kind="assignItem.kind"
       :title="assignItem.title"
       :blocked="blocked"
       @assigned="refresh()"

@@ -1,23 +1,20 @@
 /**
- * One way of making things to learn, whatever they are: a vocabulary deck (word cards) or a grammar
- * topic (its rule and games of questions). Both are made in the same studio, have the same settings
- * (title, description, level, theme, cover and background pictures) and are shared the same way:
+ * One way of making things to learn, whatever they are: a vocabulary deck (word cards), a grammar
+ * topic (its rule and games of questions) or a dictation (shared/utils/dictation.ts). They have the
+ * same settings (title, description, level, cover) and are shared the same way:
  *
  * - PRIVATE: its author, and the students of the groups it is set to as homework;
  * - PUBLIC: every signed-in user too, on Discover (guests see nothing).
  *
- * Either is set to groups as homework (a DECK or GRAMMAR piece of an assignment), with a due date,
- * and tracked like tests, tasks and course quizzes. A teacher may set their own, or anyone's public one.
- * Admins may also feature a public grammar topic on the Grammar Island.
+ * Each is set to groups as homework (a DECK, GRAMMAR or DICTATION piece of an assignment), with a due
+ * date, and tracked like tests, tasks and course quizzes. A teacher may set their own, or anyone's
+ * public one. Admins may also feature a public grammar topic on the Grammar Island.
  */
-export const CONTENT_KINDS = ['DECK', 'GRAMMAR'] as const
+export const CONTENT_KINDS = ['DECK', 'GRAMMAR', 'DICTATION'] as const
 export type ContentKind = (typeof CONTENT_KINDS)[number]
-/**
- * Everything a teacher's library holds: decks and grammar topics, and dictations
- * (shared/utils/dictation.ts), which are played on Discover but not set as homework.
- */
-export const LIBRARY_KINDS = [...CONTENT_KINDS, 'DICTATION'] as const
-export type LibraryKind = (typeof LIBRARY_KINDS)[number]
+/** Everything a teacher's library holds (the same kinds). */
+export const LIBRARY_KINDS = CONTENT_KINDS
+export type LibraryKind = ContentKind
 
 export const VISIBILITIES = ['PRIVATE', 'PUBLIC'] as const
 export type Visibility = (typeof VISIBILITIES)[number]
@@ -38,7 +35,7 @@ export const CONTENT_META: Record<LibraryKind, { icon: string, color: string, ti
   DICTATION: { icon: 'i-lucide-ear', color: 'text-amber-600 dark:text-amber-400', tile: 'bg-amber-500', tint: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' }
 }
 
-/** The fewest items a deck or topic needs before it can be set as homework or played. */
+/** The fewest items a deck or topic needs before it can be set as homework or played (a dictation: ready, see dictationReady). */
 export const MIN_DECK_CARDS = 4
 export const MIN_GRAMMAR_QUESTIONS = 3
 
@@ -59,6 +56,12 @@ export function deckHomeworkResult(cardIds: readonly string[], answers: Readonly
   if (seen.length < cardIds.length) return { done: false, seen: seen.length, total: cardIds.length, percent: null as number | null }
   const right = cardIds.filter(id => last.get(id)).length
   return { done: true, seen: seen.length, total: cardIds.length, percent: Math.round((right / cardIds.length) * 100) }
+}
+
+/** A dictation's mark as homework: done with the first go since it was set; the best go counts. */
+export function dictationHomeworkResult(percents: readonly number[]) {
+  if (!percents.length) return { done: false, seen: 0, total: 1, percent: null as number | null }
+  return { done: true, seen: 1, total: 1, percent: Math.max(...percents) }
 }
 
 export function grammarHomeworkResult(gameIds: readonly string[], best: Readonly<Record<string, number>>) {

@@ -1,0 +1,3 @@
+ALTER TABLE "assignment_pieces" ADD COLUMN "dictation_id" uuid;--> statement-breakpoint
+ALTER TABLE "assignment_pieces" ADD CONSTRAINT "assignment_pieces_dictation_id_dictations_id_fk" FOREIGN KEY ("dictation_id") REFERENCES "public"."dictations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "assignment_pieces_dictation_idx" ON "assignment_pieces" USING btree ("dictation_id");

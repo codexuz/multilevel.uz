@@ -259,6 +259,13 @@ async function openPreview() {
   await save()
   await navigateTo(playTo)
 }
+// Homework: set it to groups (saved first, so the groups get what is on screen).
+const assignOpen = ref(false)
+async function openAssign() {
+  clearTimeout(saveTimer)
+  await save()
+  assignOpen.value = true
+}
 </script>
 
 <template>
@@ -364,6 +371,14 @@ async function openPreview() {
             @click="openPreview"
           />
         </UTooltip>
+        <UButton
+          :label="t('authoring.assign.button')"
+          icon="i-lucide-send"
+          size="sm"
+          :disabled="!ready"
+          data-testid="dictation-assign"
+          @click="openAssign"
+        />
         <UDropdownMenu
           :items="menu"
           :content="{ align: 'end' }"
@@ -520,7 +535,16 @@ async function openPreview() {
               />
             </div>
             <p
-              v-if="form.mode === 'GAPS' && form.segments.length"
+              v-if="form.mode === 'FULL' && form.segments.length"
+              class="text-sm text-muted flex items-start gap-2"
+            >
+              <UIcon
+                name="i-lucide-spell-check"
+                class="size-4 mt-0.5 shrink-0 text-primary"
+              />{{ t('dictation.spellingsHelp') }}
+            </p>
+            <p
+              v-else-if="form.mode === 'GAPS' && form.segments.length"
               class="text-sm text-muted flex items-start gap-2"
             >
               <UIcon
@@ -736,7 +760,6 @@ async function openPreview() {
           <AuthoringVisibilityChoice
             v-model="form.visibility"
             compact
-            :hints="{ PRIVATE: t('dictation.privateHint'), PUBLIC: t('dictation.publicHint') }"
           />
         </section>
 
@@ -777,6 +800,13 @@ async function openPreview() {
       </aside>
     </div>
 
+    <AuthoringAssignModal
+      :id="id"
+      v-model:open="assignOpen"
+      kind="DICTATION"
+      :title="form.title"
+      :blocked="notReady"
+    />
     <UModal
       v-model:open="pasteOpen"
       :title="t('dictation.pasteText')"

@@ -6,7 +6,8 @@
  * - GAPS: the script is shown with blanks of one or two words, filled in while listening.
  *
  * A blank is written in a segment's text in square brackets: "I [went] to the [bus stop]."; other
- * spellings that also count follow a bar: "[colour|color]".
+ * spellings that also count follow a bar: "[colour|color]". In FULL mode brackets only give other
+ * spellings: the learner may write any of them.
  */
 export const DICTATION_MODES = ['FULL', 'GAPS'] as const
 export type DictationMode = (typeof DICTATION_MODES)[number]
@@ -57,6 +58,22 @@ export const wordCount = (s: string) => (s.trim().match(/\S+/g) ?? []).length
 /** The text as it is spoken: each blank's first answer in its place. */
 export const dictationPlainText = (text: string) =>
   gapTokens(text).map(k => (k.t === 'gap' ? gapAnswers(k.s)[0] ?? '' : k.s)).join('').replace(/\s+/g, ' ').trim()
+
+/**
+ * The text a learner's whole sentence is marked against (FULL): where a bracket gives other spellings
+ * ("[colour|color]"), the one they wrote counts; with none of them written, the first.
+ */
+export function dictationTextFor(text: string, given: string) {
+  const words = (s: string) => normalizeGapAnswer(s).split(/[^\p{L}\p{N}']+/u).filter(Boolean)
+  const typed = new Set(words(given))
+  return gapTokens(text).map((k) => {
+    if (k.t !== 'gap') return k.s
+    const answers = gapAnswers(k.s)
+    const hits = answers.map(a => words(a).filter(w => typed.has(w)).length / Math.max(1, words(a).length))
+    const best = hits.indexOf(Math.max(...hits))
+    return answers[best > 0 && hits[best]! > hits[0]! ? best : 0] ?? ''
+  }).join('').replace(/\s+/g, ' ').trim()
+}
 
 /** How many blanks a segment's text has. */
 export const countGaps = (text: string) => gapTokens(text).filter(k => k.t === 'gap').length

@@ -12,7 +12,7 @@ const { confirm, prompt } = useDialogs()
 useSeoMeta({ title: () => t('classes.class'), robots: 'noindex' })
 
 interface Student { id: string, name: string, avatarUrl: string | null, joinedAt: string, attempts: number, lastActive: string | null, level: Record<string, number | null>, bands?: string[] }
-interface Piece { id: string, kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR', testId: string | null, skill: string | null, partNumber: number | null, title: string | null, course: string | null, test: { slug: string, title: string } | null, to: string | null, done: number }
+interface Piece { id: string, kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR' | 'DICTATION', testId: string | null, skill: string | null, partNumber: number | null, title: string | null, course: string | null, test: { slug: string, title: string } | null, to: string | null, done: number }
 interface AssignmentRow { id: string, skill: string | null, partNumber: number | null, note: string | null, dueAt: string | null, createdAt: string, test: { slug: string, title: string } | null, to: string | null, exam: string, done: number, of: number, average: number | null, pieces: Piece[] }
 interface GroupView { id: string, name: string, exam: 'IELTS' | 'MULTILEVEL', level?: string | null, joinCode: string, archived: boolean, students: Student[], assignments: AssignmentRow[] }
 interface HandIn { attemptId: string, score: number | null, band: number | null, status: string, at: string, to?: string | null }
@@ -93,7 +93,7 @@ async function removeStudent(s: Student) {
 const testQuery = computed(() => ({ limit: 100, exam: groupExam.value, includeOwn: '1' }))
 const { data: testList } = await useFetch<{ items: { id: string, title: string, visibility?: string, sections: { skill: string, items: number, silentParts?: number[] }[] }[] }>('/api/tests', { query: testQuery, lazy: true })
 /** The pieces to set (each a whole skill of a test or one part), and the one being picked. */
-interface Pick { kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR', testId?: string, skill?: string, partNumber?: number | null, taskId?: string, exerciseId?: string, deckId?: string, grammarTopicId?: string }
+interface Pick { kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR' | 'DICTATION', testId?: string, skill?: string, partNumber?: number | null, taskId?: string, exerciseId?: string, deckId?: string, grammarTopicId?: string, dictationId?: string }
 type PickKind = Pick['kind']
 const form = ref<{ kind: PickKind, testId: string | undefined, skill: string, part: number | 0, taskId: string | undefined, exerciseId: string | undefined, contentId: string | undefined, dueAt: string, note: string, pieces: Pick[] } | null>(null)
 // The teacher's tasks (for this group's exam, or any exam) and their courses' quizzes, once Set work opens.
@@ -101,26 +101,28 @@ interface TaskItem { id: string, title: string, exam: string | null }
 interface QuizItem { id: string, title: string, course: string, lesson: string, type: string }
 const { data: myTasks, execute: loadTasks } = useLazyFetch<TaskItem[]>('/api/tasks', { immediate: false, default: () => [] })
 const { data: myQuizzes, execute: loadQuizzes } = useLazyFetch<QuizItem[]>('/api/teacher/quizzes', { immediate: false, default: () => [] })
-// The teacher's vocabulary decks and grammar topics (their library), ready to set once they have enough in them.
-interface LibraryPick { kind: 'DECK' | 'GRAMMAR', id: string, title: string, level: string | null, items: number }
+// The teacher's vocabulary decks, grammar topics and dictations (their library), ready to set once they have enough in them.
+interface LibraryPick { kind: 'DECK' | 'GRAMMAR' | 'DICTATION', id: string, title: string, level: string | null, items: number, mode?: 'FULL' | 'GAPS' }
 const { data: myLibrary, execute: loadLibrary } = useLazyFetch<{ items: LibraryPick[] }>('/api/teacher/library', { immediate: false, default: () => ({ items: [] }) })
 const contentItems = computed(() => myLibrary.value.items.filter(x => x.kind === form.value?.kind).map((x) => {
-  const few = x.kind === 'DECK' ? x.items < MIN_DECK_CARDS : x.items < MIN_GRAMMAR_QUESTIONS
+  const few = x.kind === 'DECK' ? x.items < MIN_DECK_CARDS : x.kind === 'DICTATION' ? !x.items : x.items < MIN_GRAMMAR_QUESTIONS
+  const countKey = x.kind === 'DICTATION' && x.mode === 'GAPS' ? 'DICTATION_GAPS' : x.kind
   return {
     label: x.title,
     value: x.id,
-    description: `${t(`authoring.count.${x.kind}`, { n: x.items }, x.items)}${x.level ? ` · ${x.level}` : ''}${few ? ` · ${t('authoring.tooFewShort')}` : ''}`,
+    description: `${t(`authoring.count.${countKey}`, { n: x.items }, x.items)}${x.level ? ` · ${x.level}` : ''}${few ? ` · ${t('authoring.tooFewShort')}` : ''}`,
     disabled: few
   }
 }))
 const contentTitle = (kind: string, cid?: string) => myLibrary.value.items.find(x => x.kind === kind && x.id === cid)?.title ?? ''
-const KIND_ICON: Record<string, string> = { TASK: 'i-lucide-clipboard-pen-line', EXERCISE: 'i-lucide-puzzle', DECK: CONTENT_META.DECK.icon, GRAMMAR: CONTENT_META.GRAMMAR.icon }
+const KIND_ICON: Record<string, string> = { TASK: 'i-lucide-clipboard-pen-line', EXERCISE: 'i-lucide-puzzle', DECK: CONTENT_META.DECK.icon, GRAMMAR: CONTENT_META.GRAMMAR.icon, DICTATION: CONTENT_META.DICTATION.icon }
 const kindItems = computed(() => [
   { label: t('tasks.kindTest'), value: 'TEST', icon: 'i-lucide-file-check-2' },
   { label: t('tasks.kindTask'), value: 'TASK', icon: 'i-lucide-clipboard-pen-line' },
   { label: t('tasks.kindQuiz'), value: 'EXERCISE', icon: 'i-lucide-puzzle' },
   { label: t('authoring.kindPlural.DECK'), value: 'DECK', icon: CONTENT_META.DECK.icon },
-  { label: t('authoring.kind.GRAMMAR'), value: 'GRAMMAR', icon: CONTENT_META.GRAMMAR.icon }
+  { label: t('authoring.kind.GRAMMAR'), value: 'GRAMMAR', icon: CONTENT_META.GRAMMAR.icon },
+  { label: t('authoring.kind.DICTATION'), value: 'DICTATION', icon: CONTENT_META.DICTATION.icon }
 ])
 const taskItems = computed(() => myTasks.value.filter(x => !x.exam || x.exam === groupExam.value).map(x => ({ label: x.title, value: x.id })))
 const quizItems = computed(() => myQuizzes.value.map(x => ({ label: x.title, description: `${x.course} · ${x.lesson}`, value: x.id })))
@@ -158,14 +160,14 @@ function startAssign() {
 const testTitle = (testId: string) => testList.value?.items.find(x => x.id === testId)?.title ?? ''
 const pickLabel = (p: Pick) => (p.kind === 'TASK'
   ? t('tasks.kindTask')
-  : p.kind === 'DECK' || p.kind === 'GRAMMAR'
+  : p.kind === 'DECK' || p.kind === 'GRAMMAR' || p.kind === 'DICTATION'
     ? t(`authoring.kind.${p.kind}`)
     : p.kind === 'EXERCISE'
       ? t('tasks.kindQuiz')
       : `${skillLabel(p.skill!)}${p.partNumber ? ` ${partName(p.skill!, p.partNumber, groupExam.value)}` : ''}`)
-const pickWhat = (p: Pick) => (p.kind === 'TASK' ? taskTitle(p.taskId) : p.kind === 'DECK' ? contentTitle('DECK', p.deckId) : p.kind === 'GRAMMAR' ? contentTitle('GRAMMAR', p.grammarTopicId) : p.kind === 'EXERCISE' ? quiz(p.exerciseId)?.title ?? '' : testTitle(p.testId!))
+const pickWhat = (p: Pick) => (p.kind === 'TASK' ? taskTitle(p.taskId) : p.kind === 'DECK' ? contentTitle('DECK', p.deckId) : p.kind === 'GRAMMAR' ? contentTitle('GRAMMAR', p.grammarTopicId) : p.kind === 'DICTATION' ? contentTitle('DICTATION', p.dictationId) : p.kind === 'EXERCISE' ? quiz(p.exerciseId)?.title ?? '' : testTitle(p.testId!))
 const pickArt = (p: Pick) => (p.kind === 'TEST' ? SKILL_ART[p.skill!] : null)
-const pickKey = (p: Pick) => `${p.kind}-${p.testId ?? p.taskId ?? p.exerciseId ?? p.deckId ?? p.grammarTopicId}-${p.skill}-${p.partNumber}`
+const pickKey = (p: Pick) => `${p.kind}-${p.testId ?? p.taskId ?? p.exerciseId ?? p.deckId ?? p.grammarTopicId ?? p.dictationId}-${p.skill}-${p.partNumber}`
 const current = computed<Pick | null>(() => {
   const f = form.value
   if (!f) return null
@@ -173,6 +175,7 @@ const current = computed<Pick | null>(() => {
   if (f.kind === 'EXERCISE') return f.exerciseId ? { kind: 'EXERCISE', exerciseId: f.exerciseId } : null
   if (f.kind === 'DECK') return f.contentId ? { kind: 'DECK', deckId: f.contentId } : null
   if (f.kind === 'GRAMMAR') return f.contentId ? { kind: 'GRAMMAR', grammarTopicId: f.contentId } : null
+  if (f.kind === 'DICTATION') return f.contentId ? { kind: 'DICTATION', dictationId: f.contentId } : null
   return f.testId ? { kind: 'TEST', testId: f.testId, skill: f.skill, partNumber: f.part || null } : null
 })
 /** Whether the piece being picked is already on the list (or inside a whole skill on it). */
@@ -185,9 +188,11 @@ const alreadyIn = computed(() => {
       ? p.deckId === c.deckId
       : c.kind === 'GRAMMAR'
         ? p.grammarTopicId === c.grammarTopicId
-        : c.kind === 'EXERCISE'
-          ? p.exerciseId === c.exerciseId
-          : p.testId === c.testId && p.skill === c.skill && (p.partNumber == null || p.partNumber === c.partNumber)))
+        : c.kind === 'DICTATION'
+          ? p.dictationId === c.dictationId
+          : c.kind === 'EXERCISE'
+            ? p.exerciseId === c.exerciseId
+            : p.testId === c.testId && p.skill === c.skill && (p.partNumber == null || p.partNumber === c.partNumber)))
 })
 function addPiece() {
   const f = form.value
@@ -247,7 +252,7 @@ async function removeAssignment(a: AssignmentRow) {
 /** A piece's kind in a word: the skill (and part) of a test, a task, or a course quiz. */
 const pieceWhat = (p: { kind?: string, skill: string | null, partNumber: number | null }, exam: string) => (p.kind === 'TASK'
   ? t('tasks.kindTask')
-  : p.kind === 'DECK' || p.kind === 'GRAMMAR'
+  : p.kind === 'DECK' || p.kind === 'GRAMMAR' || p.kind === 'DICTATION'
     ? t(`authoring.kind.${p.kind}`)
     : p.kind === 'EXERCISE'
       ? t('tasks.kindQuiz')
@@ -659,7 +664,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               @click="addPiece"
             />
           </template>
-          <template v-else-if="form.kind === 'DECK' || form.kind === 'GRAMMAR'">
+          <template v-else-if="form.kind === 'DECK' || form.kind === 'GRAMMAR' || form.kind === 'DICTATION'">
             <UFormField
               :label="t(`authoring.kind.${form.kind}`)"
               :help="contentItems.length ? t('authoring.assign.pickHelp') : t('authoring.assign.noneYet')"
@@ -668,7 +673,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
                 v-model="form.contentId"
                 :items="contentItems"
                 value-key="value"
-                :placeholder="form.kind === 'DECK' ? t('authoring.assign.pickDeck') : t('authoring.assign.pickTopic')"
+                :placeholder="form.kind === 'DECK' ? t('authoring.assign.pickDeck') : form.kind === 'DICTATION' ? t('dictation.pickOne') : t('authoring.assign.pickTopic')"
                 class="w-full"
                 data-testid="assign-content"
               />
@@ -686,7 +691,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
               <UButton
                 :to="`/teacher/library?new=${form.kind}`"
                 target="_blank"
-                :label="form.kind === 'DECK' ? t('authoring.create.titleDECK') : t('authoring.create.titleGRAMMAR')"
+                :label="t(`authoring.create.title${form.kind}`)"
                 icon="i-lucide-external-link"
                 size="sm"
                 color="neutral"
@@ -904,7 +909,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
                   @click="reviewing = s.handIn.attemptId"
                 />
                 <UButton
-                  v-else-if="detail.pieces.length === 1 && ['EXERCISE', 'DECK', 'GRAMMAR'].includes(detail.pieces[0]!.kind)"
+                  v-else-if="detail.pieces.length === 1 && ['EXERCISE', 'DECK', 'GRAMMAR', 'DICTATION'].includes(detail.pieces[0]!.kind)"
                   :label="handInLabel(s.handIn)"
                   size="xs"
                   color="neutral"

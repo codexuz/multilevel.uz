@@ -118,10 +118,7 @@ const menu = computed(() => [[
       />
       <div class="mt-auto flex items-center gap-1.5 pt-1 min-h-7">
         <p class="text-xs text-muted truncate flex-1 min-w-0">
-          <template v-if="item.kind === 'DICTATION'">
-            <span class="text-dimmed">{{ item.visibility === 'PUBLIC' ? t('dictation.onDiscover') : t('dictation.onlyYou') }}</span>
-          </template>
-          <template v-else-if="item.groups.length">
+          <template v-if="item.groups.length">
             <UIcon
               name="i-lucide-users"
               class="size-3.5 align-[-2px] me-0.5"
@@ -133,17 +130,6 @@ const menu = computed(() => [[
           >{{ t('authoring.notSet') }}</span>
         </p>
         <UButton
-          v-if="item.kind === 'DICTATION'"
-          :label="t('dictation.play')"
-          icon="i-lucide-play"
-          size="xs"
-          variant="soft"
-          class="relative z-10"
-          :to="`/discover/dictation/${item.id}`"
-          :disabled="!item.items"
-        />
-        <UButton
-          v-else
           :label="t('authoring.assign.button')"
           icon="i-lucide-send"
           size="xs"

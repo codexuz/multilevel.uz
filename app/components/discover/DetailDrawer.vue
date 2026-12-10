@@ -86,9 +86,10 @@ const cloning = ref(false)
 const downloadingPdf = ref(false)
 const liveOpen = ref(false)
 const assignOpen = ref(false)
-const assignKind = computed(() => (props.item?.kind === 'vocab' ? 'DECK' as const : 'GRAMMAR' as const))
+const assignKind = computed(() => (props.item?.kind === 'vocab' ? 'DECK' as const : props.item?.kind === 'dictation' ? 'DICTATION' as const : 'GRAMMAR' as const))
 const assignBlocked = computed(() => {
   const n = props.item?.itemCount ?? 0
+  if (assignKind.value === 'DICTATION') return n ? null : t('dictation.finishFirst')
   if (assignKind.value === 'DECK') return n < MIN_DECK_CARDS ? t('authoring.needCards', { n: MIN_DECK_CARDS }) : null
   return n < MIN_GRAMMAR_QUESTIONS ? t('authoring.needQuestions', { n: MIN_GRAMMAR_QUESTIONS }) : null
 })
@@ -469,7 +470,7 @@ async function downloadGrammarPdf() {
           <aside class="border-t lg:border-t-0 lg:border-s border-default bg-elevated/30 p-5 flex flex-col gap-5">
             <!-- Homework: any teacher may set a public deck or topic to their groups -->
             <UButton
-              v-if="isTeacherOrAdmin && item.kind !== 'dictation'"
+              v-if="isTeacherOrAdmin"
               :label="t('authoring.assign.homework')"
               icon="i-lucide-send"
               trailing-icon="i-lucide-chevron-right"
@@ -633,7 +634,7 @@ async function downloadGrammarPdf() {
   </UModal>
 
   <AuthoringAssignModal
-    v-if="item && isTeacherOrAdmin && item.kind !== 'dictation'"
+    v-if="item && isTeacherOrAdmin"
     :id="item.id"
     v-model:open="assignOpen"
     :kind="assignKind"
