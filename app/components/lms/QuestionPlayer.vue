@@ -177,7 +177,12 @@ function playDictation() {
 
 // ---- DICTATION in timed segments (a recording or a YouTube video) ----
 const segs = computed(() => cfg.value.segments ?? [])
-const segMedia = ref<{ play: (a: number, b: number, r?: number) => Promise<void>, stop: () => void } | null>(null)
+const segMedia = ref<{ play: (a: number, b: number, r?: number) => Promise<void>, stop: () => void, setRate: (r: number) => void } | null>(null)
+// A new speed takes effect at once on what is playing (the computer voice takes it next time).
+watch(playbackRate, (r) => {
+  if (audioEl.value) audioEl.value.playbackRate = r
+  segMedia.value?.setRate(r)
+})
 const segPlays = ref<Record<string, number>>({})
 const segPlaying = ref<string | null>(null)
 const segVal = computed<Record<string, string>>(() => (props.modelValue && typeof props.modelValue === 'object' && !Array.isArray(props.modelValue) ? props.modelValue as Record<string, string> : {}))
@@ -754,17 +759,7 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
         @ended="segPlaying = null"
       />
       <div class="flex items-center gap-1.5">
-        <span class="text-xs font-bold text-muted me-1">{{ t('quiz.speed') }}</span>
-        <button
-          v-for="r in [0.75, 1]"
-          :key="r"
-          type="button"
-          class="tile px-3 py-1 text-xs font-extrabold cursor-pointer"
-          :data-state="playbackRate === r ? 'selected' : undefined"
-          @click="playbackRate = r"
-        >
-          {{ r === 0.75 ? '0.75×' : '1×' }}
-        </button>
+        <LmsSpeedSlider v-model="playbackRate" />
         <span
           v-if="cfg.maxPlays"
           class="ms-auto text-xs font-bold text-muted"
@@ -1017,23 +1012,10 @@ function mcqTileState(key: string): 'selected' | 'correct' | 'wrong' | undefined
             :class="speakingTts ? 'animate-pulse' : ''"
           />
         </button>
-        <div class="flex items-center gap-2">
-          <button
-            v-for="r in [0.75, 1, 1.25]"
-            :key="r"
-            type="button"
-            class="tile px-3 py-1.5 text-xs font-extrabold cursor-pointer flex items-center gap-1"
-            :data-state="playbackRate === r ? 'selected' : undefined"
-            @click="playbackRate = r"
-          >
-            <UIcon
-              v-if="r === 0.75"
-              name="i-lucide-turtle"
-              class="size-3.5"
-            />
-            {{ r }}×
-          </button>
-        </div>
+        <LmsSpeedSlider
+          v-model="playbackRate"
+          :max="1.25"
+        />
         <span class="ms-auto text-xs font-bold text-muted tabular-nums">
           {{ playCount }}{{ cfg.maxPlays ? ` / ${cfg.maxPlays}` : '' }}
         </span>

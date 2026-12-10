@@ -112,6 +112,14 @@ async function play(start: number, end: number, rate = 1) {
   m.currentTime = start
   await m.play().catch(() => {})
 }
+/** Changes the speed, also while it plays. */
+function setRate(rate: number) {
+  if (ytId.value) {
+    if (yt && ytOk) yt.setPlaybackRate(rate)
+  } else if (el.value) {
+    el.value.playbackRate = rate
+  }
+}
 function tick() {
   now.value = currentTime()
   if (!length.value) {
@@ -138,7 +146,7 @@ watch(ytId, () => {
   ytOk = false
   nextTick(setupYt)
 })
-defineExpose({ play, stop, seek, currentTime, playing, now, length })
+defineExpose({ play, stop, seek, setRate, currentTime, playing, now, length })
 </script>
 
 <template>
