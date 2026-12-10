@@ -1,0 +1,1 @@
+ALTER TABLE "dictations" ADD COLUMN "playback" text DEFAULT 'SEGMENTS' NOT NULL;

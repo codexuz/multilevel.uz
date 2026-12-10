@@ -5,6 +5,8 @@ import {
   splitSentences, toggleGap
 } from '../shared/utils/dictation'
 import { markDictation } from '../server/utils/dictation'
+import { sameAnswer } from '../shared/utils/answer-match'
+import { parseWorksheet } from '../shared/utils/dictation-import'
 
 describe('shared/utils/dictation (blanks in a script)', () => {
   it('reads blanks, their answers and the spoken text', () => {
@@ -96,5 +98,82 @@ describe('markDictation', () => {
     const r = markDictation('FULL', [{ id: 'a', start: 0, end: 1, text: 'My [colour|color] is grey.' }], { a: 'My color is grey.' })
     assert.equal(r.segments!.a!.exact, true)
     assert.equal(r.percent, 100)
+  })
+})
+
+describe('shared/utils/answer-match (forgiving answers)', () => {
+  it('accepts numbers, contractions, word splits and British or American spelling', () => {
+    for (const [given, answer] of [
+      ['20', 'twenty'], ['twenty-one', '21'], ['twenty one', '21'], ['a hundred', '100'], ['5 or 6', 'five or six'],
+      ['did not', 'didn’t'], ['cannot', 'can’t'], ['I would', 'I’d'], ['it has', 'it’s'],
+      ['guidebook', 'guide book'], ['guide-book', 'guide book'], ['favorite', 'favourite'], ['tyre', 'tire'],
+      ['organized', 'organised'], ['Colours', 'colors'], ['Underground', 'underground']
+    ]) assert.ok(sameAnswer(given!, answer!), `${given} = ${answer}`)
+    for (const [given, answer] of [['four', 'for'], ['did', 'didn’t'], ['21', 'twenty'], ['their', 'there']]) {
+      assert.ok(!sameAnswer(given!, answer!), `${given} != ${answer}`)
+    }
+  })
+
+  it('marks blanks and whole sentences with it', () => {
+    assert.ok(gapIsRight('20', '[20]'.slice(1, -1)))
+    assert.ok(gapIsRight('favorite', 'favourite'))
+    const full = markDictation('FULL', [{ id: 'a', start: 0, end: 0, text: 'I didn’t see twenty cars.' }], { a: 'I did not see 20 cars' })
+    assert.equal(full.percent, 100)
+  })
+})
+
+describe('shared/utils/dictation-import (worksheets)', () => {
+  const sheet = `PET (B1) · Listening Dictation Exercise
+Name: ____________
+
+Part 1 Audio: Part 1.mp3
+1.
+Boy: What are you bringing for the (1) ___________?
+Girl: My mum bought some soft (2) ___________ for us, but (3) _______________ Ellie had
+
+already said so. Oh, and
+Mr Havelock (4) __________ us some maths.
+PET (B1) · Test 01 Dictation Exercise
+Page 1 of 2
+2.
+Girl: How many? (5) ____ (6) ____ .
+Part 2 Audio: Part 2.mp3
+Hi everyone. It was (1) ______ in a city.
+PET (B1) · Test 01 Dictation Exercise
+Page 2 of 2
+PET (B1) · Test 01 Dictation Exercise
+Answer Key
+Part 1 (6 answers)
+1. picnic 2. drinks 3. apparently
+4. set 5. five or six 6. guide book / guidebook
+Part 2 (1 answers)
+1. set`
+
+  it('reads parts, speakers, sections and blanks with their answers', () => {
+    const r = parseWorksheet(sheet)
+    assert.equal(r.parts.length, 2)
+    const [p1, p2] = r.parts
+    assert.equal(p1!.blanks, 6)
+    assert.deepEqual(p1!.missing, [])
+    assert.deepEqual(p1!.segments.map(s => s.speaker ?? null), ['Boy', 'Girl', 'Girl'])
+    assert.equal(p1!.segments[0]!.heading, '1')
+    assert.equal(p1!.segments[0]!.text, 'What are you bringing for the [picnic]?')
+    assert.equal(p1!.segments[1]!.text, 'My mum bought some soft [drinks] for us, but [apparently] Ellie had already said so. Oh, and Mr Havelock [set] us some maths.')
+    assert.equal(p1!.segments[2]!.text, 'How many? [five or six] [guide book|guidebook].')
+    assert.equal(p2!.segments[0]!.text, 'Hi everyone. It was [set] in a city.')
+  })
+
+  it('takes a separate key, numbers that start again, and says what is missing', () => {
+    const r = parseWorksheet('Boy: a (1) ___ b (2) ___.\nGirl: c (1) ___ d (3) ___.', '1) x\n2) y\n1) z')
+    assert.equal(r.parts.length, 2)
+    assert.equal(r.parts[0]!.segments[0]!.text, 'a [x] b [y].')
+    assert.deepEqual(r.parts[1]!.missing, [3])
+    assert.match(r.parts[1]!.segments[0]!.text, /c \[z\] d \(3\) ___\./)
+  })
+
+  it('takes a plain script, cut into sentences when asked', () => {
+    const r = parseWorksheet('One sentence here. Another one there!\n\nA new paragraph.', '', { bySentence: true })
+    assert.deepEqual(r.parts[0]!.segments.map(s => s.text), ['One sentence here.', 'Another one there!', 'A new paragraph.'])
+    assert.equal(r.parts[0]!.blanks, 0)
   })
 })

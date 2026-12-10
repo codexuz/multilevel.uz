@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import type { DictationMode, DictationSource } from '#shared/utils/dictation'
+import type { DictationMode, DictationPlayback, DictationSource } from '#shared/utils/dictation'
 
 /**
- * Playing a dictation (shared/utils/dictation.ts). Each segment is played on its own, a set number of
- * times. FULL: each is typed out in a box, then marked word by word. GAPS: the script is shown with
- * its blanks as boxes in the text. Checking marks it on the server, which then shows the answers.
+ * Playing a dictation (shared/utils/dictation.ts), played in one of two ways:
+ *
+ * - SEGMENTS: each segment is played on its own, a set number of times;
+ * - WHOLE: the whole recording is played through (it may be paused), a set number of times, like an
+ *   exam's note completion. While it may be played as often as they like, it can also be wound back.
+ *
+ * FULL: each segment is typed out in a box, then marked word by word. GAPS: the script is shown with
+ * its blanks, numbered, as boxes in the text. What is written is kept on this device until it is
+ * checked, so a reload loses nothing. Checking marks it on the server, which then shows the answers.
  */
 type Part = { t: 'text', s: string } | { t: 'gap', id: string, words: number }
-interface PlayerSegment { id: string, start: number, end: number, speak: string | null, parts: Part[] | null }
+interface PlayerSegment { id: string, start: number, end: number, speaker: string | null, heading: string | null, speak: string | null, parts: Part[] | null }
 interface PlayerDictation {
   id: string
   title: string
@@ -17,6 +23,7 @@ interface PlayerDictation {
   visibility: string
   mode: DictationMode
   source: DictationSource
+  playback: DictationPlayback
   mediaUrl: string | null
   youtubeUrl: string | null
   audioOnly: boolean
@@ -38,6 +45,13 @@ interface CheckResult {
   gaps: Record<string, { given: string, answer: string, right: boolean }> | null
   script: Array<{ id: string, text: string }>
 }
+interface MediaApi {
+  play: (a: number, b: number, r?: number) => Promise<void>
+  stop: () => void
+  seek: (s: number) => Promise<void>
+  now: number
+  length: number
+}
 
 const { t } = useI18n()
 const toast = useToast()
@@ -53,8 +67,9 @@ const result = ref<CheckResult | null>(null)
 const rate = ref(1)
 const plays = ref<Record<string, number>>({})
 const playing = ref<string | null>(null)
-const media = ref<{ play: (a: number, b: number, r?: number) => Promise<void>, stop: () => void } | null>(null)
+const media = ref<MediaApi | null>(null)
 const isTts = computed(() => dict.value.source === 'TTS')
+const whole = computed(() => dict.value.playback === 'WHOLE')
 
 const left = (segId: string) => (dict.value.maxPlays ? Math.max(0, dict.value.maxPlays - (plays.value[segId] ?? 0)) : null)
 const allLeft = computed(() => dict.value.segments.every(s => left(s.id) !== 0))
@@ -63,18 +78,24 @@ function stop() {
   playing.value = null
   stopDictationVoice()
   media.value?.stop()
+  if (queue) {
+    queue.stop()
+    queue = null
+  }
+  if (wholeState.value === 'playing') wholeState.value = 'paused'
 }
 /** Plays one segment; while marking (after Check) as often as they like. */
 function play(seg: PlayerSegment) {
   if (playing.value === seg.id) return stop()
   const review = !!result.value
-  if (!review && left(seg.id) === 0) return
-  if (!review) plays.value = { ...plays.value, [seg.id]: (plays.value[seg.id] ?? 0) + 1 }
+  if (!review && !whole.value && left(seg.id) === 0) return
+  stop()
+  if (!review && !whole.value) plays.value = { ...plays.value, [seg.id]: (plays.value[seg.id] ?? 0) + 1 }
   playing.value = seg.id
   if (isTts.value) speakDictation(review ? scriptOf(seg.id) : seg.speak ?? '', dict.value.ttsLang, rate.value, () => (playing.value = null))
   else media.value?.play(seg.start, seg.end, rate.value)
 }
-/** The whole recording in one go: a play of every segment. */
+/** The whole recording in one go, segment by segment: a play of every segment. */
 function playAll() {
   if (playing.value === 'all') return stop()
   if (!result.value && !allLeft.value) return
@@ -85,20 +106,142 @@ function playAll() {
   if (isTts.value) speakDictation(segs.map(s => (result.value ? scriptOf(s.id) : s.speak ?? '')).join(' '), dict.value.ttsLang, rate.value, () => (playing.value = null))
   else media.value?.play(Math.min(...segs.map(s => s.start)), Math.max(...segs.map(s => s.end)), rate.value)
 }
-onBeforeUnmount(stopDictationVoice)
+
+// ---- Played through (WHOLE) ----
+/** How many times the whole recording has been started from the beginning. */
+const listens = ref(0)
+const wholeState = ref<'idle' | 'playing' | 'paused'>('idle')
+/** The computer voice: which piece of the script it is reading. */
+const ttsIndex = ref(0)
+let queue: ReturnType<typeof speakDictationQueue> | null = null
+const listensLeft = computed(() => (dict.value.maxPlays ? Math.max(0, dict.value.maxPlays - listens.value) : null))
+/** Whether it may be wound back and forth: always once checked, or when listens are not counted. */
+const free = computed(() => !!result.value || !dict.value.maxPlays)
+const canStart = computed(() => wholeState.value !== 'idle' || free.value || (listensLeft.value ?? 1) > 0)
+
+function startWhole() {
+  if (wholeState.value === 'playing') {
+    stop()
+    return
+  }
+  const fresh = wholeState.value === 'idle'
+  if (fresh) {
+    if (!canStart.value) return
+    if (!result.value) listens.value++
+    ttsIndex.value = 0
+  }
+  playing.value = null
+  wholeState.value = 'playing'
+  if (isTts.value) {
+    const pieces = dict.value.segments.map(s => (result.value ? scriptOf(s.id) : s.speak ?? ''))
+    queue = speakDictationQueue(pieces, {
+      lang: dict.value.ttsLang,
+      rate: rate.value,
+      from: ttsIndex.value,
+      onIndex: i => (ttsIndex.value = i),
+      onEnd: (finished) => {
+        queue = null
+        if (finished) {
+          wholeState.value = 'idle'
+          ttsIndex.value = 0
+        }
+      }
+    })
+  } else {
+    const m = media.value
+    if (m) m.play(fresh || (m.length && m.now >= m.length - 0.2) ? 0 : m.now, Infinity, rate.value)
+  }
+}
+function wholeEnded() {
+  playing.value = null
+  if (whole.value && wholeState.value === 'playing') {
+    wholeState.value = 'idle'
+    media.value?.seek(0)
+  }
+}
+/** Back a little: 5 seconds, or for the computer voice the piece before. */
+function back() {
+  if (!free.value) return
+  if (isTts.value) {
+    const wasPlaying = wholeState.value === 'playing'
+    stop()
+    ttsIndex.value = Math.max(0, ttsIndex.value - 1)
+    if (wholeState.value === 'idle') wholeState.value = 'paused'
+    if (wasPlaying) startWhole()
+    return
+  }
+  seekTo((media.value?.now ?? 0) - 5)
+}
+function seekTo(sec: number) {
+  if (!free.value || !media.value) return
+  const wasPlaying = wholeState.value === 'playing'
+  media.value.seek(Math.max(0, sec))
+  if (wholeState.value === 'idle') wholeState.value = 'paused'
+  if (wasPlaying) media.value.play(Math.max(0, sec), Infinity, rate.value)
+}
+const position = computed(() => (isTts.value ? ttsIndex.value : media.value?.now ?? 0))
+const length = computed(() => (isTts.value ? dict.value.segments.length : media.value?.length ?? 0))
+const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
+onBeforeUnmount(() => {
+  queue?.stop()
+  stopDictationVoice()
+})
 
 const scriptOf = (segId: string) => result.value?.script.find(s => s.id === segId)?.text ?? ''
 const gapIds = computed(() => dict.value.segments.flatMap(s => (s.parts ?? []).filter(p => p.t === 'gap').map(p => (p as { id: string }).id)))
+const gapNo = computed(() => new Map(gapIds.value.map((g, i) => [g, i + 1])))
 const toFill = computed(() => (dict.value.mode === 'GAPS' ? gapIds.value : dict.value.segments.map(s => s.id)))
 const empty = computed(() => toFill.value.filter(k => !(answers.value[k] ?? '').trim()).length)
+/** Whether a segment can be played on its own: in review, if it has its times or is read by the voice. */
+const playableAlone = (seg: PlayerSegment) => !whole.value || (!!result.value && (isTts.value || seg.end > seg.start))
+
+// ---- Kept on this device until checked ----
+const keepKey = `dictation:${id}`
+const restored = ref(false)
+onMounted(() => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(keepKey) ?? 'null') as { answers?: Record<string, string>, plays?: Record<string, number>, listens?: number } | null
+    if (kept?.answers && Object.values(kept.answers).some(v => v?.trim())) {
+      answers.value = kept.answers
+      plays.value = kept.plays ?? {}
+      listens.value = kept.listens ?? 0
+      restored.value = true
+    }
+  } catch {
+    // Nothing kept, or not readable: start afresh.
+  }
+})
+let keepTimer: ReturnType<typeof setTimeout> | undefined
+watch([answers, plays, listens], () => {
+  if (result.value) return
+  clearTimeout(keepTimer)
+  keepTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(keepKey, JSON.stringify({ answers: answers.value, plays: plays.value, listens: listens.value, at: Date.now() }))
+    } catch {
+      // Storage full or blocked: the answers are still on the page.
+    }
+  }, 400)
+}, { deep: true })
+function forget() {
+  clearTimeout(keepTimer)
+  try {
+    localStorage.removeItem(keepKey)
+  } catch {
+    // Blocked storage: nothing to forget.
+  }
+}
 
 const checking = ref(false)
 async function check() {
   if (checking.value || result.value) return
   stop()
+  wholeState.value = 'idle'
   checking.value = true
   try {
     result.value = await $fetch<CheckResult>(`/api/dictations/${id}/check`, { method: 'POST', body: { answers: answers.value } })
+    forget()
+    restored.value = false
     if (result.value.xp) toast.add({ title: t('dictation.xp', { n: result.value.xp }), icon: 'i-lucide-zap', color: 'success' })
     await nextTick()
     document.getElementById('dictation-result')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -112,7 +255,13 @@ function again() {
   stop()
   answers.value = {}
   plays.value = {}
+  listens.value = 0
+  wholeState.value = 'idle'
+  ttsIndex.value = 0
+  media.value?.seek(0)
   result.value = null
+  restored.value = false
+  forget()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
@@ -132,6 +281,12 @@ const rightCount = computed(() => {
   if (!r) return 0
   return r.gaps ? Object.values(r.gaps).filter(g => g.right).length : Object.values(r.segments ?? {}).filter(s => s.exact).length
 })
+const how = computed(() => {
+  if (whole.value) return dict.value.mode === 'GAPS' ? t('dictation.howWholeGaps') : t('dictation.howWholeFull')
+  return dict.value.mode === 'GAPS' ? t('dictation.howGaps') : t('dictation.howFull')
+})
+/** The segment being read by the computer voice, played through. */
+const reading = (si: number) => whole.value && isTts.value && wholeState.value !== 'idle' && ttsIndex.value === si
 </script>
 
 <template>
@@ -168,6 +323,13 @@ const rightCount = computed(() => {
             variant="soft"
           />
           <UBadge
+            v-if="whole"
+            :label="t('dictation.playbackWhole')"
+            icon="i-lucide-audio-lines"
+            color="neutral"
+            variant="subtle"
+          />
+          <UBadge
             :label="dict.level"
             color="neutral"
             variant="subtle"
@@ -192,7 +354,7 @@ const rightCount = computed(() => {
           {{ dict.description }}
         </p>
         <p class="text-sm text-muted">
-          {{ dict.mode === 'GAPS' ? t('dictation.howGaps') : t('dictation.howFull') }}
+          {{ how }}
         </p>
       </div>
 
@@ -213,9 +375,106 @@ const rightCount = computed(() => {
             :src="dict.mediaUrl"
             :youtube-url="dict.youtubeUrl"
             :audio-only="dict.audioOnly"
-            @ended="playing = null"
+            @ended="wholeEnded"
           />
-          <div class="flex flex-wrap items-center gap-2">
+
+          <!-- Played through: one bar for the whole recording -->
+          <div
+            v-if="whole"
+            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl ring-1 ring-default bg-elevated/40 p-2.5"
+            data-testid="dictation-whole"
+          >
+            <button
+              type="button"
+              class="grid place-items-center size-11 rounded-full bg-primary text-inverted shrink-0 cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :disabled="!canStart"
+              :aria-label="wholeState === 'playing' ? t('dictation.pause') : wholeState === 'paused' ? t('dictation.resume') : t('dictation.playRecording')"
+              data-testid="dictation-whole-play"
+              @click="startWhole"
+            >
+              <UIcon
+                :name="wholeState === 'playing' ? 'i-lucide-pause' : 'i-lucide-play'"
+                class="size-5"
+              />
+            </button>
+            <UButton
+              v-if="free"
+              icon="i-lucide-rotate-ccw"
+              :label="isTts ? undefined : '5s'"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :aria-label="isTts ? t('dictation.backLine') : t('dictation.back5')"
+              :disabled="isTts ? position === 0 : wholeState === 'idle' && position === 0"
+              data-testid="dictation-back"
+              @click="back"
+            />
+            <div class="flex-1 min-w-40 flex items-center gap-2.5">
+              <span class="text-xs font-bold tabular-nums text-muted w-10 text-end">
+                {{ isTts ? `${Math.min(position + 1, length)}` : fmt(position) }}
+              </span>
+              <input
+                v-if="!isTts && free && length"
+                type="range"
+                min="0"
+                :max="length"
+                step="0.5"
+                :value="position"
+                class="flex-1 accent-(--ui-primary) cursor-pointer"
+                :aria-label="t('dictation.position')"
+                data-testid="dictation-seek"
+                @change="seekTo(Number(($event.target as HTMLInputElement).value))"
+              >
+              <div
+                v-else
+                class="flex-1 h-1.5 rounded-full bg-accented overflow-hidden"
+                role="progressbar"
+                :aria-valuenow="Math.round(position)"
+                :aria-valuemax="Math.round(length)"
+              >
+                <div
+                  class="h-full bg-primary transition-[width] duration-300"
+                  :style="{ width: `${length ? Math.min(100, ((isTts ? position + (wholeState === 'idle' ? 0 : 1) : position) / length) * 100) : 0}%` }"
+                />
+              </div>
+              <span class="text-xs font-bold tabular-nums text-muted w-10">
+                {{ isTts ? length : (length ? fmt(length) : '–:––') }}
+              </span>
+            </div>
+            <div
+              class="inline-flex items-center gap-1 rounded-lg ring-1 ring-default p-0.5"
+              role="radiogroup"
+              :aria-label="t('quiz.speed')"
+            >
+              <button
+                v-for="r in [0.75, 1]"
+                :key="r"
+                type="button"
+                role="radio"
+                :aria-checked="rate === r"
+                class="rounded-md px-2.5 py-1 text-xs font-extrabold tabular-nums cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+                :class="rate === r ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
+                @click="rate = r"
+              >
+                {{ r === 0.75 ? '0.75×' : '1×' }}
+              </button>
+            </div>
+            <span
+              class="basis-full sm:basis-auto text-xs font-bold"
+              :class="listensLeft === 0 && wholeState === 'idle' && !result ? 'text-error' : 'text-muted'"
+              data-testid="dictation-listens"
+            >
+              <template v-if="result">{{ t('dictation.listenFreely') }}</template>
+              <template v-else-if="listensLeft == null">{{ t('dictation.listensAny') }}</template>
+              <template v-else>{{ t('dictation.listensLeft', { n: listensLeft }, listensLeft) }}</template>
+            </span>
+          </div>
+
+          <!-- Segment by segment -->
+          <div
+            v-else
+            class="flex flex-wrap items-center gap-2"
+          >
             <UButton
               :label="playing === 'all' ? t('dictation.stop') : t('dictation.playAll')"
               :icon="playing === 'all' ? 'i-lucide-square' : 'i-lucide-play'"
@@ -247,6 +506,17 @@ const rightCount = computed(() => {
             </span>
           </div>
         </div>
+
+        <UAlert
+          v-if="restored && !result"
+          :title="t('dictation.restored')"
+          icon="i-lucide-history"
+          color="info"
+          variant="subtle"
+          close
+          data-testid="dictation-restored"
+          @update:open="restored = false"
+        />
 
         <!-- The mark -->
         <section
@@ -285,75 +555,93 @@ const rightCount = computed(() => {
           v-if="dict.mode === 'FULL'"
           class="flex flex-col gap-3"
         >
-          <article
+          <template
             v-for="(seg, si) in dict.segments"
             :key="seg.id"
-            class="rounded-xl ring-1 p-3.5 flex flex-col gap-2.5"
-            :class="result?.segments?.[seg.id] ? (result.segments[seg.id]!.exact ? 'ring-success/50 bg-success/5' : 'ring-warning/50 bg-warning/5') : 'ring-default bg-default'"
-            data-testid="dictation-row"
           >
-            <div class="flex items-center gap-3">
-              <button
-                type="button"
-                class="grid place-items-center size-10 rounded-lg bg-primary text-inverted cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                :disabled="!result && left(seg.id) === 0"
-                :aria-label="playing === seg.id ? t('dictation.stop') : t('dictation.playSegment', { n: si + 1 })"
-                :data-testid="`dictation-play-${si}`"
-                @click="play(seg)"
-              >
-                <UIcon
-                  :name="playing === seg.id ? 'i-lucide-volume-2' : 'i-lucide-play'"
-                  class="size-5"
-                />
-              </button>
-              <p class="text-sm font-extrabold text-highlighted">
-                {{ t('dictation.segmentN', { n: si + 1 }) }}
-              </p>
-              <span
-                v-if="!result && left(seg.id) != null"
-                class="ms-auto text-xs font-bold tabular-nums"
-                :class="left(seg.id) ? 'text-muted' : 'text-error'"
-              >{{ t('dictation.playsLeft', { n: left(seg.id) }, left(seg.id)!) }}</span>
-              <span
-                v-else-if="result?.segments?.[seg.id]"
-                class="ms-auto text-sm font-extrabold tabular-nums"
-                :class="result.segments[seg.id]!.exact ? 'text-success' : 'text-warning'"
-              >{{ Math.round(result.segments[seg.id]!.accuracy * 100) }}%</span>
-            </div>
-            <UTextarea
-              v-model="answers[seg.id]"
-              :disabled="!!result"
-              :rows="1"
-              autoresize
-              :placeholder="t('dictation.typeWhatYouHear')"
-              class="w-full"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              :data-testid="`dictation-input-${si}`"
-            />
-            <template v-if="result?.segments?.[seg.id]">
-              <div class="flex flex-wrap gap-1.5 text-sm">
+            <h3
+              v-if="seg.heading"
+              class="mt-2 text-sm font-extrabold uppercase tracking-wider text-muted"
+              data-testid="dictation-heading"
+            >
+              {{ seg.heading }}
+            </h3>
+            <article
+              class="rounded-xl ring-1 p-3.5 flex flex-col gap-2.5 transition-colors"
+              :class="result?.segments?.[seg.id]
+                ? (result.segments[seg.id]!.exact ? 'ring-success/50 bg-success/5' : 'ring-warning/50 bg-warning/5')
+                : reading(si) ? 'ring-primary/60 bg-primary/5' : 'ring-default bg-default'"
+              data-testid="dictation-row"
+            >
+              <div class="flex items-center gap-3">
+                <button
+                  v-if="playableAlone(seg)"
+                  type="button"
+                  class="grid place-items-center size-10 rounded-lg bg-primary text-inverted cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :disabled="!result && left(seg.id) === 0"
+                  :aria-label="playing === seg.id ? t('dictation.stop') : t('dictation.playSegment', { n: si + 1 })"
+                  :data-testid="`dictation-play-${si}`"
+                  @click="play(seg)"
+                >
+                  <UIcon
+                    :name="playing === seg.id ? 'i-lucide-volume-2' : 'i-lucide-play'"
+                    class="size-5"
+                  />
+                </button>
+                <p class="text-sm font-extrabold text-highlighted">
+                  <template v-if="seg.speaker">
+                    {{ seg.speaker }}
+                  </template>
+                  <template v-else>
+                    {{ t('dictation.segmentN', { n: si + 1 }) }}
+                  </template>
+                </p>
                 <span
-                  v-for="(dw, di) in result.segments[seg.id]!.diff"
-                  :key="di"
-                  class="px-1.5 py-0.5 rounded-md font-bold"
-                  :class="dw.status === 'match'
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                    : dw.status === 'missing'
-                      ? 'bg-amber-100 text-amber-900 underline decoration-dotted dark:bg-amber-950/50 dark:text-amber-200'
-                      : 'bg-rose-100 text-rose-800 line-through dark:bg-rose-950/50 dark:text-rose-300'"
-                  :title="dw.status === 'missing' ? t('dictation.missed') : dw.status === 'extra' ? t('dictation.extra') : undefined"
-                >{{ dw.word }}</span>
+                  v-if="!result && !whole && left(seg.id) != null"
+                  class="ms-auto text-xs font-bold tabular-nums"
+                  :class="left(seg.id) ? 'text-muted' : 'text-error'"
+                >{{ t('dictation.playsLeft', { n: left(seg.id) }, left(seg.id)!) }}</span>
+                <span
+                  v-else-if="result?.segments?.[seg.id]"
+                  class="ms-auto text-sm font-extrabold tabular-nums"
+                  :class="result.segments[seg.id]!.exact ? 'text-success' : 'text-warning'"
+                >{{ Math.round(result.segments[seg.id]!.accuracy * 100) }}%</span>
               </div>
-              <p class="text-sm text-toned">
-                <UIcon
-                  name="i-lucide-check"
-                  class="size-4 align-[-3px] text-success me-1"
-                />{{ result.segments[seg.id]!.expected }}
-              </p>
-            </template>
-          </article>
+              <UTextarea
+                v-model="answers[seg.id]"
+                :disabled="!!result"
+                :rows="1"
+                autoresize
+                :placeholder="t('dictation.typeWhatYouHear')"
+                class="w-full"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                :data-testid="`dictation-input-${si}`"
+              />
+              <template v-if="result?.segments?.[seg.id]">
+                <div class="flex flex-wrap gap-1.5 text-sm">
+                  <span
+                    v-for="(dw, di) in result.segments[seg.id]!.diff"
+                    :key="di"
+                    class="px-1.5 py-0.5 rounded-md font-bold"
+                    :class="dw.status === 'match'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : dw.status === 'missing'
+                        ? 'bg-amber-100 text-amber-900 underline decoration-dotted dark:bg-amber-950/50 dark:text-amber-200'
+                        : 'bg-rose-100 text-rose-800 line-through dark:bg-rose-950/50 dark:text-rose-300'"
+                    :title="dw.status === 'missing' ? t('dictation.missed') : dw.status === 'extra' ? t('dictation.extra') : undefined"
+                  >{{ dw.word }}</span>
+                </div>
+                <p class="text-sm text-toned">
+                  <UIcon
+                    name="i-lucide-check"
+                    class="size-4 align-[-3px] text-success me-1"
+                  />{{ result.segments[seg.id]!.expected }}
+                </p>
+              </template>
+            </article>
+          </template>
           <p
             v-if="result"
             class="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1"
@@ -364,78 +652,112 @@ const rightCount = computed(() => {
           </p>
         </div>
 
-        <!-- GAPS: the script with its blanks -->
+        <!-- GAPS: the script with its numbered blanks -->
         <div
           v-else
-          class="rounded-[var(--card-radius)] ring-1 ring-default bg-default divide-y divide-default"
+          class="rounded-[var(--card-radius)] ring-1 ring-default bg-default"
+          :class="whole ? 'px-4 sm:px-6 py-3' : 'divide-y divide-default'"
+          data-testid="dictation-script"
         >
-          <div
+          <template
             v-for="(seg, si) in dict.segments"
             :key="seg.id"
-            class="flex items-start gap-3 p-3"
-            data-testid="dictation-row"
           >
-            <button
-              type="button"
-              class="mt-1 grid place-items-center size-9 shrink-0 rounded-lg bg-primary/10 text-primary cursor-pointer hover:bg-primary/20 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              :disabled="!result && left(seg.id) === 0"
-              :aria-label="playing === seg.id ? t('dictation.stop') : t('dictation.playSegment', { n: si + 1 })"
-              :title="!result && left(seg.id) != null ? t('dictation.playsLeft', { n: left(seg.id) }, left(seg.id)!) : undefined"
-              :data-testid="`dictation-play-${si}`"
-              @click="play(seg)"
+            <h3
+              v-if="seg.heading"
+              class="text-sm font-extrabold uppercase tracking-wider text-muted"
+              :class="whole ? 'pt-4 pb-1 first:pt-1' : 'px-3 pt-3 pb-1 border-0'"
+              data-testid="dictation-heading"
             >
-              <UIcon
-                :name="playing === seg.id ? 'i-lucide-volume-2' : 'i-lucide-play'"
-                class="size-4"
-              />
-            </button>
-            <p class="flex-1 text-base leading-[2.6] text-default">
-              <template
-                v-for="(p, pi) in seg.parts ?? []"
-                :key="pi"
+              {{ seg.heading }}
+            </h3>
+            <div
+              class="flex items-start gap-3 transition-colors"
+              :class="[whole ? 'py-1.5 -mx-2 px-2 rounded-lg' : 'p-3', reading(si) ? 'bg-primary/8' : '']"
+              data-testid="dictation-row"
+            >
+              <button
+                v-if="playableAlone(seg)"
+                type="button"
+                class="mt-1 grid place-items-center size-9 shrink-0 rounded-lg bg-primary/10 text-primary cursor-pointer hover:bg-primary/20 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                :disabled="!result && !whole && left(seg.id) === 0"
+                :aria-label="playing === seg.id ? t('dictation.stop') : t('dictation.playSegment', { n: si + 1 })"
+                :title="!result && !whole && left(seg.id) != null ? t('dictation.playsLeft', { n: left(seg.id) }, left(seg.id)!) : undefined"
+                :data-testid="`dictation-play-${si}`"
+                @click="play(seg)"
               >
-                <span v-if="p.t === 'text'">{{ p.s }}</span>
-                <template v-else-if="result?.gaps?.[p.id]">
-                  <span
-                    v-if="result.gaps[p.id]!.right"
-                    class="inline-block rounded-md bg-success/15 text-success font-bold px-1.5 leading-7"
-                    data-testid="gap-right"
-                  >{{ result.gaps[p.id]!.given }}</span>
+                <UIcon
+                  :name="playing === seg.id ? 'i-lucide-volume-2' : 'i-lucide-play'"
+                  class="size-4"
+                />
+              </button>
+              <p class="flex-1 text-base leading-[2.6] text-default">
+                <strong
+                  v-if="seg.speaker"
+                  class="font-extrabold text-highlighted me-1"
+                >{{ seg.speaker }}:</strong>
+                <template
+                  v-for="(p, pi) in seg.parts ?? []"
+                  :key="pi"
+                >
+                  <span v-if="p.t === 'text'">{{ p.s }}</span>
                   <span
                     v-else
-                    class="inline-flex items-baseline gap-1 rounded-md bg-error/10 px-1.5 leading-7"
-                    data-testid="gap-wrong"
+                    class="whitespace-nowrap"
                   >
                     <span
-                      v-if="result.gaps[p.id]!.given"
-                      class="text-error line-through"
-                    >{{ result.gaps[p.id]!.given }}</span>
-                    <span class="font-bold text-success">{{ result.gaps[p.id]!.answer }}</span>
+                      class="text-[11px] font-extrabold text-primary tabular-nums align-[2px] ms-0.5"
+                      aria-hidden="true"
+                    >({{ gapNo.get(p.id) }})</span>
+                    <template v-if="result?.gaps?.[p.id]">
+                      <span
+                        v-if="result.gaps[p.id]!.right"
+                        class="inline-block rounded-md bg-success/15 text-success font-bold px-1.5 leading-7"
+                        data-testid="gap-right"
+                      >{{ result.gaps[p.id]!.given }}</span>
+                      <span
+                        v-else
+                        class="inline-flex items-baseline gap-1 rounded-md bg-error/10 px-1.5 leading-7"
+                        data-testid="gap-wrong"
+                      >
+                        <span
+                          v-if="result.gaps[p.id]!.given"
+                          class="text-error line-through"
+                        >{{ result.gaps[p.id]!.given }}</span>
+                        <span class="font-bold text-success">{{ result.gaps[p.id]!.answer }}</span>
+                      </span>
+                    </template>
+                    <input
+                      v-else
+                      v-model="answers[p.id]"
+                      type="text"
+                      :data-gap="p.id"
+                      :style="{ width: gapWidth(p.words) }"
+                      class="mx-0.5 rounded-md border-0 border-b-2 border-primary/60 bg-primary/5 px-1.5 py-0.5 text-base font-semibold text-highlighted leading-6 align-baseline focus:outline-none focus:border-primary focus:bg-primary/10"
+                      :aria-label="t('dictation.blankN', { n: gapNo.get(p.id) })"
+                      autocomplete="off"
+                      autocapitalize="off"
+                      spellcheck="false"
+                      data-testid="gap-input"
+                      @keydown.enter.prevent="nextGap(p.id)"
+                    >
                   </span>
                 </template>
-                <input
-                  v-else
-                  v-model="answers[p.id]"
-                  type="text"
-                  :data-gap="p.id"
-                  :style="{ width: gapWidth(p.words) }"
-                  class="mx-0.5 rounded-md border-0 border-b-2 border-primary/60 bg-primary/5 px-1.5 py-0.5 text-base font-semibold text-highlighted leading-6 align-baseline focus:outline-none focus:border-primary focus:bg-primary/10"
-                  :aria-label="t('dictation.blankN', { n: gapIds.indexOf(p.id) + 1 })"
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  data-testid="gap-input"
-                  @keydown.enter.prevent="nextGap(p.id)"
-                >
-              </template>
-            </p>
-          </div>
+              </p>
+            </div>
+          </template>
         </div>
 
         <div
           v-if="!result"
           class="flex flex-wrap items-center justify-end gap-3 pb-6"
         >
+          <span class="me-auto text-xs text-dimmed inline-flex items-center gap-1">
+            <UIcon
+              name="i-lucide-hard-drive-download"
+              class="size-3.5"
+            />{{ t('dictation.keptHere') }}
+          </span>
           <span
             v-if="empty"
             class="text-sm text-muted"

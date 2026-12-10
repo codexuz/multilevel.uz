@@ -581,7 +581,11 @@ export function shuffleDeterministic<T>(items: readonly T[], seed: string): T[] 
 }
 
 /** Word-level LCS diff for Dictation feedback. */
-export function diffDictationWords(expectedText: string, actualText: string): Array<{ word: string, status: 'match' | 'missing' | 'extra' }> {
+export function diffDictationWords(
+  expectedText: string,
+  actualText: string,
+  same: (a: string, b: string) => boolean = (a, b) => a === b
+): Array<{ word: string, status: 'match' | 'missing' | 'extra' }> {
   const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9'\u0400-\u04FF\s-]/gi, ' ').split(/\s+/).filter(Boolean)
   const a = clean(expectedText)
   const b = clean(actualText)
@@ -590,14 +594,14 @@ export function diffDictationWords(expectedText: string, actualText: string): Ar
   const dp: number[][] = Array.from({ length: m + 1 }, () => Array<number>(n + 1).fill(0))
   for (let i = m - 1; i >= 0; i--) {
     for (let j = n - 1; j >= 0; j--) {
-      dp[i]![j] = a[i] === b[j] ? 1 + dp[i + 1]![j + 1]! : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!)
+      dp[i]![j] = same(a[i]!, b[j]!) ? 1 + dp[i + 1]![j + 1]! : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!)
     }
   }
   const out: Array<{ word: string, status: 'match' | 'missing' | 'extra' }> = []
   let i = 0
   let j = 0
   while (i < m && j < n) {
-    if (a[i] === b[j]) {
+    if (same(a[i]!, b[j]!)) {
       out.push({ word: a[i]!, status: 'match' })
       i++
       j++

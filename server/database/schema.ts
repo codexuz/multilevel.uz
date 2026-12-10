@@ -1826,9 +1826,14 @@ export const dictations = pgTable('dictations', {
   audioOnly: boolean('audio_only').notNull().default(false),
   /** The computer voice's language, for TTS. */
   ttsLang: text('tts_lang').notNull().default('en-GB'),
-  /** How many times each segment may be played; 0 = as often as they like. */
+  /**
+   * SEGMENTS: each segment is played on its own (it needs times, unless the computer voice reads it);
+   * WHOLE: the whole recording is played through, like an exam's note completion.
+   */
+  playback: text('playback').notNull().default('SEGMENTS'),
+  /** How many times each segment (SEGMENTS) or the whole recording (WHOLE) may be played; 0 = as often as they like. */
   maxPlays: integer('max_plays').notNull().default(3),
-  segments: jsonb('segments').$type<Array<{ id: string, start: number, end: number, text: string }>>().notNull().default([]),
+  segments: jsonb('segments').$type<Array<{ id: string, start: number, end: number, text: string, speaker?: string, heading?: string }>>().notNull().default([]),
   playsCount: integer('plays_count').notNull().default(0),
   createdAt: created(),
   updatedAt: updated()

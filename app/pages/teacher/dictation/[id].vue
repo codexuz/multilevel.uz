@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import type { Visibility } from '#shared/utils/authoring'
-import type { DictationMode, DictationSegment, DictationSource } from '#shared/utils/dictation'
+import type { DictationMode, DictationPlayback, DictationSegment, DictationSource } from '#shared/utils/dictation'
+import { parseWorksheet } from '#shared/utils/dictation-import'
 import { uploadFile } from '~/services/http'
 
 /**
  * A dictation's studio (shared/utils/dictation.ts). On the left, the recording (the computer's voice
  * reading a pasted text, an uploaded audio or video file, or a YouTube video) and its segments; in
- * gap-fill mode the teacher clicks the words of each segment that become blanks. On the right, its
- * details and sharing. Every change is saved as it is made.
+ * gap-fill mode the teacher clicks the words of each segment that become blanks. It is played segment
+ * by segment (each with its times) or as one whole recording (no times needed). A script or a whole
+ * worksheet with numbered blanks and its answer key can be pasted in (shared/utils/dictation-import.ts).
+ * On the right, its details and sharing. Every change is saved as it is made.
  */
 definePageMeta({ middleware: 'teacher', layout: 'builder' })
 
@@ -22,6 +25,7 @@ interface EditableDictation {
   coverUrl: string | null
   mode: DictationMode
   source: DictationSource
+  playback: DictationPlayback
   mediaUrl: string | null
   youtubeUrl: string | null
   audioOnly: boolean
@@ -52,6 +56,7 @@ const form = reactive({
   coverUrl: d.coverUrl,
   mode: d.mode,
   source: d.source,
+  playback: d.playback,
   mediaUrl: d.mediaUrl,
   youtubeUrl: d.youtubeUrl ?? '',
   audioOnly: d.audioOnly,
@@ -114,7 +119,14 @@ const notReady = computed(() => {
   if (form.source === 'YOUTUBE' && !youtubeId(form.youtubeUrl)) return t('dictation.needYoutube')
   return null
 })
-const timed = computed(() => form.source !== 'TTS')
+/** Whether segments have their own times: played one by one from a recording. */
+const timed = computed(() => form.source !== 'TTS' && form.playback === 'SEGMENTS')
+/** Segments with no times yet, though they need them. */
+const untimed = computed(() => (timed.value ? form.segments.filter(s => s.text.trim() && !segmentTimed(s)).length : 0))
+const playbacks = computed(() => [
+  { value: 'SEGMENTS' as const, label: t('dictation.playbackSegments'), hint: t('dictation.playbackSegmentsHint'), icon: 'i-lucide-list-video' },
+  { value: 'WHOLE' as const, label: t('dictation.playbackWhole'), hint: t('dictation.playbackWholeHint'), icon: 'i-lucide-audio-lines' }
+])
 
 // ---- The recording ----
 const sources = computed(() => [
@@ -146,7 +158,7 @@ async function onUpload(e: Event) {
     uploading.value = false
   }
 }
-const newSegId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+const newSegId = (): string => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
 const splitting = ref(false)
 async function autoSplit() {
   if (!form.mediaUrl) return
@@ -162,14 +174,44 @@ async function autoSplit() {
     splitting.value = false
   }
 }
+// ---- Pasting a script or a worksheet (numbered blanks and their answer key) ----
 const pasteOpen = ref(false)
 const pasteText = ref('')
-const pastedSentences = computed(() => splitSentences(pasteText.value))
-function applyPaste() {
-  if (!pastedSentences.value.length) return
-  form.segments = pastedSentences.value.map(text => ({ id: newSegId(), start: 0, end: 0, text }))
+const pasteKey = ref('')
+const pastePlayback = ref<DictationPlayback>(form.playback)
+const pastePart = ref(0)
+const pasted = computed(() => parseWorksheet(pasteText.value, pasteKey.value, { bySentence: pastePlayback.value === 'SEGMENTS' }))
+const pastedPart = computed(() => pasted.value.parts[Math.min(pastePart.value, pasted.value.parts.length - 1)] ?? null)
+const partItems = computed(() => pasted.value.parts.map((p, i) => ({
+  value: i,
+  label: `${/^(?:part|section)\s+\d+/i.exec(p.label ?? '')?.[0] ?? t('dictation.partN', { n: i + 1 })} · ${t('authoring.count.DICTATION_GAPS', { n: p.blanks }, p.blanks)}`
+})))
+watch(pasteOpen, (open) => {
+  if (open) pastePlayback.value = form.playback
+})
+// A worksheet with numbered blanks is usually played through, like the exam.
+watch(() => pasted.value.numbered, (numbered) => {
+  if (numbered) pastePlayback.value = 'WHOLE'
+})
+watch(() => pasted.value.parts.length, () => (pastePart.value = 0))
+const numberList = (ns: number[]) => (ns.length > 12 ? `${ns.slice(0, 12).join(', ')}…` : ns.join(', '))
+async function applyPaste() {
+  const part = pastedPart.value
+  if (!part?.segments.length) return
+  if (form.segments.some(s => s.text.trim()) && !await confirm({ title: t('dictation.replaceSegments'), confirmLabel: t('dictation.useSegments', { n: part.segments.length }, part.segments.length), color: 'warning' })) return
+  form.segments = part.segments.map(s => ({ id: newSegId(), start: 0, end: 0, ...s }))
+  form.playback = pastePlayback.value
+  const filled = part.blanks - part.missing.length
+  if (filled > 0) form.mode = 'GAPS'
   pasteOpen.value = false
   pasteText.value = ''
+  pasteKey.value = ''
+  toast.add({
+    title: t('dictation.imported', { n: part.segments.length }, part.segments.length),
+    description: filled ? t('authoring.count.DICTATION_GAPS', { n: filled }, filled) : undefined,
+    color: 'success',
+    icon: 'i-lucide-check'
+  })
 }
 function addSegment() {
   const last = form.segments.at(-1)
@@ -503,7 +545,51 @@ async function openAssign() {
               :label="t('dictation.audioOnly')"
               :description="t('dictation.audioOnlyHelp')"
             />
+
+            <fieldset class="flex flex-col gap-2">
+              <legend class="text-sm font-bold text-highlighted mb-2">
+                {{ t('dictation.playbackQuestion') }}
+              </legend>
+              <div
+                class="grid sm:grid-cols-2 gap-2"
+                role="radiogroup"
+                data-testid="dictation-playback"
+              >
+                <button
+                  v-for="pb in playbacks"
+                  :key="pb.value"
+                  type="button"
+                  role="radio"
+                  :aria-checked="form.playback === pb.value"
+                  class="text-start rounded-lg ring-1 p-3 flex gap-2.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :class="form.playback === pb.value ? 'ring-2 ring-primary bg-primary/5' : 'ring-default hover:bg-elevated/60'"
+                  :data-testid="`playback-${pb.value.toLowerCase()}`"
+                  @click="form.playback = pb.value"
+                >
+                  <UIcon
+                    :name="pb.icon"
+                    class="size-5 shrink-0 mt-0.5"
+                    :class="form.playback === pb.value ? 'text-primary' : 'text-muted'"
+                  />
+                  <span class="flex flex-col gap-0.5">
+                    <span class="text-sm font-bold text-highlighted">{{ pb.label }}</span>
+                    <span class="text-xs text-muted">{{ pb.hint }}</span>
+                  </span>
+                </button>
+              </div>
+            </fieldset>
           </section>
+
+          <UAlert
+            v-if="untimed"
+            :title="t('dictation.untimed', { n: untimed }, untimed)"
+            :description="t('dictation.untimedHelp')"
+            icon="i-lucide-timer-off"
+            color="warning"
+            variant="subtle"
+            :actions="[{ label: t('dictation.useWhole'), icon: 'i-lucide-audio-lines', color: 'warning', variant: 'solid', onClick: () => { form.playback = 'WHOLE' } }]"
+            data-testid="dictation-untimed"
+          />
 
           <!-- Segments -->
           <section class="flex flex-col gap-3">
@@ -522,6 +608,7 @@ async function openAssign() {
                 size="xs"
                 color="neutral"
                 variant="outline"
+                data-testid="dictation-paste-segments"
                 @click="pasteOpen = true"
               />
               <UButton
@@ -574,6 +661,17 @@ async function openAssign() {
             >
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="grid place-items-center size-6 rounded-md bg-elevated text-xs font-extrabold text-toned tabular-nums">{{ i + 1 }}</span>
+                <UInput
+                  :model-value="seg.speaker ?? ''"
+                  size="xs"
+                  class="w-28"
+                  icon="i-lucide-user-round"
+                  :maxlength="SPEAKER_MAX"
+                  :placeholder="t('dictation.speaker')"
+                  :aria-label="t('dictation.speaker')"
+                  data-testid="dictation-speaker"
+                  @update:model-value="(v: string | number) => (seg.speaker = String(v) || undefined)"
+                />
                 <template v-if="timed">
                   <UInput
                     :model-value="fmtTime(seg.start)"
@@ -617,6 +715,18 @@ async function openAssign() {
                   :class="countGaps(seg.text) ? 'text-primary' : 'text-dimmed'"
                 >{{ t('authoring.count.DICTATION_GAPS', { n: countGaps(seg.text) }, countGaps(seg.text)) }}</span>
                 <div class="ms-auto flex items-center gap-0.5">
+                  <UTooltip :text="seg.heading != null ? t('dictation.removeHeading') : t('dictation.addHeading')">
+                    <UButton
+                      icon="i-lucide-heading"
+                      size="xs"
+                      color="neutral"
+                      :variant="seg.heading != null ? 'soft' : 'ghost'"
+                      :aria-label="seg.heading != null ? t('dictation.removeHeading') : t('dictation.addHeading')"
+                      :aria-pressed="seg.heading != null"
+                      data-testid="dictation-heading-toggle"
+                      @click="seg.heading = seg.heading != null ? undefined : ''"
+                    />
+                  </UTooltip>
                   <UButton
                     :icon="previewing === seg.id ? 'i-lucide-square' : 'i-lucide-play'"
                     size="xs"
@@ -654,6 +764,17 @@ async function openAssign() {
                   />
                 </div>
               </div>
+              <UInput
+                v-if="seg.heading != null"
+                v-model="seg.heading"
+                size="sm"
+                :maxlength="HEADING_MAX"
+                :placeholder="t('dictation.headingPlaceholder')"
+                :aria-label="t('dictation.addHeading')"
+                class="w-full"
+                :ui="{ base: 'font-extrabold uppercase tracking-wider text-xs' }"
+                data-testid="dictation-heading-input"
+              />
               <UTextarea
                 v-model="seg.text"
                 :rows="1"
@@ -736,8 +857,8 @@ async function openAssign() {
             />
           </UFormField>
           <UFormField
-            :label="t('dictation.playsPerSegment')"
-            :help="t('dictation.playsHelp')"
+            :label="form.playback === 'WHOLE' ? t('dictation.listensOfWhole') : t('dictation.playsPerSegment')"
+            :help="form.playback === 'WHOLE' ? t('dictation.listensHelp') : t('dictation.playsHelp')"
           >
             <UInputNumber
               v-model="form.maxPlays"
@@ -810,20 +931,131 @@ async function openAssign() {
     <UModal
       v-model:open="pasteOpen"
       :title="t('dictation.pasteText')"
-      :description="timed ? t('dictation.pasteHelpTimed') : t('dictation.pasteHelp')"
+      :description="t('dictation.importHelp')"
+      :ui="{ content: 'sm:max-w-2xl' }"
     >
       <template #body>
-        <UTextarea
-          v-model="pasteText"
-          :rows="8"
-          autofocus
-          :placeholder="t('dictation.pastePlaceholder')"
-          class="w-full"
-          data-testid="dictation-paste-text"
-        />
-        <p class="text-xs text-muted mt-2">
-          {{ t('dictation.pasteFound', { n: pastedSentences.length }, pastedSentences.length) }}
-        </p>
+        <div class="flex flex-col gap-4">
+          <UFormField :label="t('dictation.importScript')">
+            <UTextarea
+              v-model="pasteText"
+              :rows="9"
+              autofocus
+              :placeholder="t('dictation.importPlaceholder')"
+              class="w-full"
+              :ui="{ base: 'font-mono text-xs' }"
+              data-testid="dictation-paste-text"
+            />
+          </UFormField>
+          <UFormField
+            :label="t('dictation.importKey')"
+            :hint="t('dictation.optional')"
+            :help="t('dictation.importKeyHelp')"
+          >
+            <UTextarea
+              v-model="pasteKey"
+              :rows="3"
+              :placeholder="t('dictation.importKeyPlaceholder')"
+              class="w-full"
+              :ui="{ base: 'font-mono text-xs' }"
+              data-testid="dictation-paste-key"
+            />
+          </UFormField>
+
+          <UFormField
+            v-if="pasted.parts.length > 1"
+            :label="t('dictation.importWhichPart')"
+            :help="t('dictation.importPartsHelp', { n: pasted.parts.length })"
+          >
+            <USelect
+              v-model="pastePart"
+              :items="partItems"
+              class="w-full"
+              data-testid="dictation-paste-part"
+            />
+          </UFormField>
+
+          <fieldset class="flex flex-col gap-2">
+            <legend class="text-sm font-bold text-highlighted mb-2">
+              {{ t('dictation.playbackQuestion') }}
+            </legend>
+            <div
+              class="grid sm:grid-cols-2 gap-2"
+              role="radiogroup"
+            >
+              <button
+                v-for="pb in playbacks"
+                :key="pb.value"
+                type="button"
+                role="radio"
+                :aria-checked="pastePlayback === pb.value"
+                class="text-start rounded-lg ring-1 px-3 py-2 flex items-center gap-2 cursor-pointer text-sm font-bold focus-visible:outline-2 focus-visible:outline-primary"
+                :class="pastePlayback === pb.value ? 'ring-2 ring-primary bg-primary/5 text-highlighted' : 'ring-default text-toned hover:bg-elevated/60'"
+                :data-testid="`paste-playback-${pb.value.toLowerCase()}`"
+                @click="pastePlayback = pb.value"
+              >
+                <UIcon
+                  :name="pb.icon"
+                  class="size-4"
+                />{{ pb.label }}
+              </button>
+            </div>
+          </fieldset>
+
+          <div
+            v-if="pastedPart"
+            class="rounded-lg bg-elevated/50 ring-1 ring-default p-3 flex flex-col gap-2 text-sm"
+            data-testid="dictation-paste-summary"
+          >
+            <p class="font-bold text-highlighted">
+              {{ t('dictation.segments', { n: pastedPart.segments.length }, pastedPart.segments.length) }}
+              <template v-if="pastedPart.blanks">
+                · {{ t('authoring.count.DICTATION_GAPS', { n: pastedPart.blanks - pastedPart.missing.length }, pastedPart.blanks - pastedPart.missing.length) }}
+              </template>
+            </p>
+            <p
+              v-if="pastedPart.missing.length"
+              class="text-warning flex items-start gap-1.5"
+              data-testid="dictation-paste-missing"
+            >
+              <UIcon
+                name="i-lucide-triangle-alert"
+                class="size-4 mt-0.5 shrink-0"
+              />{{ pasted.keyFound ? t('dictation.importMissing', { list: numberList(pastedPart.missing) }) : t('dictation.importNoKey', { n: pastedPart.missing.length }, pastedPart.missing.length) }}
+            </p>
+            <p
+              v-if="pastedPart.unused.length"
+              class="text-muted flex items-start gap-1.5"
+            >
+              <UIcon
+                name="i-lucide-info"
+                class="size-4 mt-0.5 shrink-0"
+              />{{ t('dictation.importUnused', { list: numberList(pastedPart.unused) }) }}
+            </p>
+            <ol class="flex flex-col gap-1 max-h-40 overflow-y-auto text-xs text-toned border-t border-default pt-2">
+              <li
+                v-for="(seg, si) in pastedPart.segments.slice(0, 6)"
+                :key="si"
+                class="truncate"
+              >
+                <span
+                  v-if="seg.heading"
+                  class="font-extrabold uppercase text-muted me-1.5"
+                >{{ seg.heading }} ·</span>
+                <strong
+                  v-if="seg.speaker"
+                  class="text-highlighted"
+                >{{ seg.speaker }}: </strong>{{ seg.text }}
+              </li>
+              <li
+                v-if="pastedPart.segments.length > 6"
+                class="text-dimmed"
+              >
+                …
+              </li>
+            </ol>
+          </div>
+        </div>
       </template>
       <template #footer>
         <div class="flex justify-end gap-2 w-full">
@@ -834,8 +1066,8 @@ async function openAssign() {
             @click="pasteOpen = false"
           />
           <UButton
-            :label="t('dictation.useSentences', { n: pastedSentences.length }, pastedSentences.length)"
-            :disabled="!pastedSentences.length"
+            :label="t('dictation.useSegments', { n: pastedPart?.segments.length ?? 0 }, pastedPart?.segments.length ?? 0)"
+            :disabled="!pastedPart?.segments.length"
             data-testid="dictation-paste-apply"
             @click="applyPaste"
           />
