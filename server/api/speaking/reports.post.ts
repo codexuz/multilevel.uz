@@ -15,6 +15,6 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const body = Body.safeParse(await readBody(event))
   if (!body.success) throw createError({ statusCode: 400, message: 'Choose a reason' })
-  const row = await report(user.id, body.data)
+  const row = await reportSpeaker(user.id, body.data)
   return { id: row.id }
 })
