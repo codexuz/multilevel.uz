@@ -6,11 +6,16 @@ import type { Visibility } from '#shared/utils/authoring'
  * Public: every signed-in user finds it on Discover, and other teachers may set it to their groups.
  */
 const model = defineModel<Visibility>({ required: true })
-defineProps<{ compact?: boolean, disabled?: boolean }>()
+const props = defineProps<{
+  compact?: boolean
+  disabled?: boolean
+  /** What each choice means, when it is not homework (a dictation is not set to groups). */
+  hints?: { PRIVATE: string, PUBLIC: string }
+}>()
 const { t } = useI18n()
 const choices = computed(() => [
-  { value: 'PRIVATE' as const, icon: 'i-lucide-lock', label: t('authoring.private'), hint: t('authoring.privateHint') },
-  { value: 'PUBLIC' as const, icon: 'i-lucide-globe', label: t('authoring.public'), hint: t('authoring.publicHint') }
+  { value: 'PRIVATE' as const, icon: 'i-lucide-lock', label: t('authoring.private'), hint: props.hints?.PRIVATE ?? t('authoring.privateHint') },
+  { value: 'PUBLIC' as const, icon: 'i-lucide-globe', label: t('authoring.public'), hint: props.hints?.PUBLIC ?? t('authoring.publicHint') }
 ])
 </script>
 

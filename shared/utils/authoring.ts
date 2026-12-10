@@ -12,6 +12,12 @@
  */
 export const CONTENT_KINDS = ['DECK', 'GRAMMAR'] as const
 export type ContentKind = (typeof CONTENT_KINDS)[number]
+/**
+ * Everything a teacher's library holds: decks and grammar topics, and dictations
+ * (shared/utils/dictation.ts), which are played on Discover but not set as homework.
+ */
+export const LIBRARY_KINDS = [...CONTENT_KINDS, 'DICTATION'] as const
+export type LibraryKind = (typeof LIBRARY_KINDS)[number]
 
 export const VISIBILITIES = ['PRIVATE', 'PUBLIC'] as const
 export type Visibility = (typeof VISIBILITIES)[number]
@@ -26,9 +32,10 @@ export const TITLE_MAX = 120
 export const DESCRIPTION_MAX = 600
 
 /** What each kind is called and shown as, the same everywhere (library, Discover, homework). */
-export const CONTENT_META: Record<ContentKind, { icon: string, color: string, tile: string, tint: string }> = {
+export const CONTENT_META: Record<LibraryKind, { icon: string, color: string, tile: string, tint: string }> = {
   DECK: { icon: 'i-lucide-layers', color: 'text-sky-600 dark:text-sky-400', tile: 'bg-sky-500', tint: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
-  GRAMMAR: { icon: 'i-lucide-puzzle', color: 'text-violet-600 dark:text-violet-400', tile: 'bg-violet-500', tint: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' }
+  GRAMMAR: { icon: 'i-lucide-puzzle', color: 'text-violet-600 dark:text-violet-400', tile: 'bg-violet-500', tint: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+  DICTATION: { icon: 'i-lucide-ear', color: 'text-amber-600 dark:text-amber-400', tile: 'bg-amber-500', tint: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' }
 }
 
 /** The fewest items a deck or topic needs before it can be set as homework or played. */
@@ -36,7 +43,8 @@ export const MIN_DECK_CARDS = 4
 export const MIN_GRAMMAR_QUESTIONS = 3
 
 /** Where a teacher edits one. */
-export const editorPath = (kind: ContentKind, id: string) => (kind === 'DECK' ? `/teacher/vocabulary/${id}` : `/teacher/grammar/${id}`)
+export const editorPath = (kind: LibraryKind, id: string) =>
+  kind === 'DECK' ? `/teacher/vocabulary/${id}` : kind === 'DICTATION' ? `/teacher/dictation/${id}` : `/teacher/grammar/${id}`
 
 /**
  * A homework piece's mark from a student's answers since it was set: each item's latest answer counts

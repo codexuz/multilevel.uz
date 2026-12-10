@@ -3,7 +3,9 @@ import type { VocabCard } from '~/utils/vocab'
 
 export interface DiscoverCardSummary {
   id: string
-  kind: 'vocab' | 'grammar'
+  kind: 'vocab' | 'grammar' | 'dictation'
+  /** A dictation's kind: typed out in full, or blanks to fill. */
+  mode?: 'FULL' | 'GAPS'
   slug?: string
   title: string
   description: string | null
@@ -65,8 +67,19 @@ interface GrammarPreview {
   games: Array<{ id: string, title: string, type: string | null, questions: Array<{ id: string, prompt: string, context?: string | null }> }>
 }
 
+interface DictationPreview {
+  id: string
+  source: 'TTS' | 'FILE' | 'YOUTUBE'
+  maxPlays: number
+  editable: boolean
+  best: number | null
+  attempts: number
+  segments: Array<{ id: string }>
+}
+
 const loading = ref(false)
 const vocabDetail = ref<PublicVocabDetail | null>(null)
+const dictationDetail = ref<DictationPreview | null>(null)
 const grammarDetail = ref<GrammarPreview | null>(null)
 const showAnswers = ref(false)
 const cloning = ref(false)
@@ -85,9 +98,12 @@ watch([open, () => props.item?.id], async ([isOpen]) => {
   showAnswers.value = false
   vocabDetail.value = null
   grammarDetail.value = null
+  dictationDetail.value = null
   loading.value = true
   try {
-    if (props.item.kind === 'vocab') {
+    if (props.item.kind === 'dictation') {
+      dictationDetail.value = await $fetch<DictationPreview>(`/api/dictations/${props.item.id}`)
+    } else if (props.item.kind === 'vocab') {
       vocabDetail.value = await $fetch<PublicVocabDetail>(`/api/discover/vocab/${props.item.id}`)
     } else if (props.item.slug) {
       grammarDetail.value = await $fetch<GrammarPreview>(`/api/grammar/${encodeURIComponent(props.item.slug)}`)
@@ -100,6 +116,11 @@ watch([open, () => props.item?.id], async ([isOpen]) => {
 }, { immediate: true })
 
 const themeObj = computed(() => getKahootTheme(props.item?.theme))
+const kindLabel = computed(() => props.item?.kind === 'vocab' ? t('discover.kindVocab') : props.item?.kind === 'dictation' ? t('discover.kindDictation') : t('discover.kindGrammar'))
+const sourceLabel = computed(() => {
+  const s = dictationDetail.value?.source
+  return s === 'FILE' ? t('dictation.sourceFile') : s === 'YOUTUBE' ? t('dictation.sourceYoutube') : t('dictation.sourceTts')
+})
 
 function translationOf(c: VocabCard): string {
   if (locale.value === 'ru' && c.translationRu) return c.translationRu
@@ -163,7 +184,7 @@ async function downloadGrammarPdf() {
                 {{ item.author || 'Mockmee Studio' }}
               </p>
               <p class="text-[11px] text-muted">
-                {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
+                {{ kindLabel }}
                 <template v-if="item.level">
                   · {{ item.level }}
                 </template>
@@ -224,8 +245,8 @@ async function downloadGrammarPdf() {
               <div class="flex flex-col gap-2 min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <UBadge
-                    :label="item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar')"
-                    :color="item.kind === 'vocab' ? 'primary' : 'success'"
+                    :label="kindLabel"
+                    :color="item.kind === 'vocab' ? 'primary' : item.kind === 'dictation' ? 'warning' : 'success'"
                     variant="soft"
                     size="xs"
                   />
@@ -238,7 +259,14 @@ async function downloadGrammarPdf() {
                     size="xs"
                   />
                   <UBadge
-                    v-if="item.category && item.kind === 'vocab'"
+                    v-if="item.kind === 'dictation'"
+                    :label="item.mode === 'GAPS' ? t('dictation.modeGaps') : t('dictation.modeFull')"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                  />
+                  <UBadge
+                    v-if="item.category && item.kind !== 'grammar'"
                     :label="item.category"
                     color="neutral"
                     variant="subtle"
@@ -264,12 +292,14 @@ async function downloadGrammarPdf() {
                   </span>
                   <span class="inline-flex items-center gap-1">
                     <UIcon
-                      :name="item.kind === 'vocab' ? 'i-lucide-layers' : 'i-lucide-gamepad-2'"
+                      :name="item.kind === 'vocab' ? 'i-lucide-layers' : item.kind === 'dictation' ? CONTENT_META.DICTATION.icon : 'i-lucide-gamepad-2'"
                       class="size-3.5"
                     />
                     {{ item.kind === 'vocab'
                       ? t('vocab.cardCount', { n: item.itemCount }, item.itemCount)
-                      : t('grammar.gameCount', { n: item.itemCount }, item.itemCount) }}
+                      : item.kind === 'dictation'
+                        ? t(item.mode === 'GAPS' ? 'authoring.count.DICTATION_GAPS' : 'authoring.count.DICTATION', { n: item.itemCount }, item.itemCount)
+                        : t('grammar.gameCount', { n: item.itemCount }, item.itemCount) }}
                   </span>
                 </div>
               </div>
@@ -356,6 +386,52 @@ async function downloadGrammarPdf() {
               </div>
             </div>
 
+            <!-- DICTATION: how it is played -->
+            <div
+              v-else-if="item.kind === 'dictation' && dictationDetail"
+              class="flex flex-col gap-3"
+              data-testid="discover-dictation-detail"
+            >
+              <h3 class="font-extrabold text-sm text-highlighted">
+                {{ t('dictation.howItWorks') }}
+              </h3>
+              <p class="text-sm text-toned">
+                {{ item.mode === 'GAPS' ? t('dictation.howGaps') : t('dictation.howFull') }}
+              </p>
+              <dl class="grid sm:grid-cols-3 gap-2.5">
+                <div class="rounded-xl border border-default bg-elevated/35 p-3.5">
+                  <dt class="text-xs text-muted">
+                    {{ t('dictation.recording') }}
+                  </dt>
+                  <dd class="font-bold text-sm text-highlighted mt-0.5">
+                    {{ sourceLabel }}
+                  </dd>
+                </div>
+                <div class="rounded-xl border border-default bg-elevated/35 p-3.5">
+                  <dt class="text-xs text-muted">
+                    {{ t('dictation.segmentsLabel') }}
+                  </dt>
+                  <dd class="font-bold text-sm text-highlighted mt-0.5 tabular-nums">
+                    {{ dictationDetail.segments.length }}
+                  </dd>
+                </div>
+                <div class="rounded-xl border border-default bg-elevated/35 p-3.5">
+                  <dt class="text-xs text-muted">
+                    {{ t('dictation.playsPerPart') }}
+                  </dt>
+                  <dd class="font-bold text-sm text-highlighted mt-0.5 tabular-nums">
+                    {{ dictationDetail.maxPlays || '∞' }}
+                  </dd>
+                </div>
+              </dl>
+              <p
+                v-if="dictationDetail.best != null"
+                class="text-sm font-bold text-toned"
+              >
+                {{ t('dictation.best', { n: dictationDetail.best }) }}
+              </p>
+            </div>
+
             <!-- GRAMMAR: Games preview -->
             <div
               v-else-if="item.kind === 'grammar' && grammarDetail"
@@ -393,7 +469,7 @@ async function downloadGrammarPdf() {
           <aside class="border-t lg:border-t-0 lg:border-s border-default bg-elevated/30 p-5 flex flex-col gap-5">
             <!-- Homework: any teacher may set a public deck or topic to their groups -->
             <UButton
-              v-if="isTeacherOrAdmin"
+              v-if="isTeacherOrAdmin && item.kind !== 'dictation'"
               :label="t('authoring.assign.homework')"
               icon="i-lucide-send"
               trailing-icon="i-lucide-chevron-right"
@@ -496,6 +572,32 @@ async function downloadGrammarPdf() {
                 />
               </template>
 
+              <template v-else-if="item.kind === 'dictation'">
+                <UButton
+                  :label="t('dictation.begin')"
+                  icon="i-lucide-play"
+                  trailing-icon="i-lucide-chevron-right"
+                  color="primary"
+                  size="lg"
+                  block
+                  :to="`/discover/dictation/${item.id}`"
+                  data-testid="discover-play-dictation"
+                  @click="open = false"
+                />
+                <UButton
+                  v-if="dictationDetail?.editable"
+                  :label="t('discover.openInStudio')"
+                  icon="i-lucide-pencil"
+                  trailing-icon="i-lucide-chevron-right"
+                  color="neutral"
+                  variant="ghost"
+                  size="md"
+                  block
+                  :to="editorPath('DICTATION', item.id)"
+                  @click="open = false"
+                />
+              </template>
+
               <template v-else-if="item.slug">
                 <UButton
                   :label="t('discover.learnAndPlay')"
@@ -531,7 +633,7 @@ async function downloadGrammarPdf() {
   </UModal>
 
   <AuthoringAssignModal
-    v-if="item && isTeacherOrAdmin"
+    v-if="item && isTeacherOrAdmin && item.kind !== 'dictation'"
     :id="item.id"
     v-model:open="assignOpen"
     :kind="assignKind"

@@ -1793,3 +1793,55 @@ export const speakingDailyFeedback = pgTable('speaking_daily_feedback', {
   tip: text('tip'),
   createdAt: created()
 }, t => [uniqueIndex('speaking_daily_feedback_uq').on(t.entryId, t.reviewerId)])
+
+// ---------- dictations: listen and write, on Discover (a teacher's own, private or public) ----------
+/**
+ * A dictation: a recording (an uploaded audio or video file, a YouTube video, or the computer's voice
+ * reading the text) in timed segments. FULL: each segment is typed out in full and marked word by
+ * word. GAPS: the script is shown with one- or two-word blanks to fill in while listening; a blank is
+ * written in a segment's text as [word] or [two words], with other accepted spellings after | ([colour|color]).
+ */
+export const dictations = pgTable('dictations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  authorId: uuid('author_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description'),
+  /** A1..C2 */
+  level: text('level').notNull().default('B1'),
+  category: text('category'),
+  /** PRIVATE (its author) | PUBLIC (every signed-in user, on Discover) */
+  visibility: text('visibility').notNull().default('PRIVATE'),
+  theme: text('theme').notNull().default('standard'),
+  coverUrl: text('cover_url'),
+  /** FULL | GAPS */
+  mode: text('mode').notNull().default('FULL'),
+  /** TTS | FILE | YOUTUBE */
+  source: text('source').notNull().default('TTS'),
+  mediaUrl: text('media_url'),
+  youtubeUrl: text('youtube_url'),
+  /** A video played as sound only (its picture hidden). */
+  audioOnly: boolean('audio_only').notNull().default(false),
+  /** The computer voice's language, for TTS. */
+  ttsLang: text('tts_lang').notNull().default('en-GB'),
+  /** How many times each segment may be played; 0 = as often as they like. */
+  maxPlays: integer('max_plays').notNull().default(3),
+  segments: jsonb('segments').$type<Array<{ id: string, start: number, end: number, text: string }>>().notNull().default([]),
+  playsCount: integer('plays_count').notNull().default(0),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('dictations_author_idx').on(t.authorId, t.updatedAt),
+  index('dictations_visibility_idx').on(t.visibility, t.updatedAt)
+])
+
+/** One go at a dictation: its mark. */
+export const dictationAttempts = pgTable('dictation_attempts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  dictationId: uuid('dictation_id').notNull().references(() => dictations.id, { onDelete: 'cascade' }),
+  percent: integer('percent').notNull().default(0),
+  createdAt: created()
+}, t => [
+  index('dictation_attempts_user_idx').on(t.userId, t.createdAt),
+  index('dictation_attempts_dictation_idx').on(t.dictationId, t.createdAt)
+])

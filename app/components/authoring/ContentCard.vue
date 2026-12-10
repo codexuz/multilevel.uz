@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import type { ContentKind } from '#shared/utils/authoring'
+import type { LibraryKind } from '#shared/utils/authoring'
 
-/** One deck or topic in the teacher's library: its cover, what and how much it is, and where it is set. */
+/** One deck, topic or dictation in the teacher's library: its cover, what and how much it is, and where it is set. */
 export interface LibraryItem {
-  kind: ContentKind
+  kind: LibraryKind
+  /** A dictation's kind: typed out in full, or blanks to fill. */
+  mode?: 'FULL' | 'GAPS'
   id: string
   title: string
   description: string | null
@@ -34,14 +36,19 @@ const island = computed(() => {
   if (s === 'REJECTED') return { label: t('authoring.grammar.notFeatured'), color: 'error' as const, icon: 'i-lucide-circle-x' }
   return null
 })
+const countKey = computed(() => (props.item.kind === 'DICTATION' && props.item.mode === 'GAPS' ? 'DICTATION_GAPS' : props.item.kind))
 const menu = computed(() => [[
-  { label: t('authoring.studio.results'), icon: 'i-lucide-chart-column', to: `${to.value}?view=results` },
-  ...(props.item.kind === 'DECK'
-    ? [
-        { label: t('authoring.studio.preview'), icon: 'i-lucide-play', to: `/discover/vocab/${props.item.id}/play?mode=classic`, disabled: props.item.items < 2 },
-        { label: t('vocabLive.liveGame'), icon: 'i-lucide-radio', onSelect: () => emit('live'), disabled: props.item.items < MIN_DECK_CARDS }
-      ]
-    : [{ label: t('authoring.studio.preview'), icon: 'i-lucide-play', to: `/grammar/${props.item.slug}` }])
+  ...(props.item.kind === 'DICTATION'
+    ? [{ label: t('authoring.studio.preview'), icon: 'i-lucide-play', to: `/discover/dictation/${props.item.id}`, disabled: !props.item.items }]
+    : [{ label: t('authoring.studio.results'), icon: 'i-lucide-chart-column', to: `${to.value}?view=results` }]),
+  ...(props.item.kind === 'DICTATION'
+    ? []
+    : props.item.kind === 'DECK'
+      ? [
+          { label: t('authoring.studio.preview'), icon: 'i-lucide-play', to: `/discover/vocab/${props.item.id}/play?mode=classic`, disabled: props.item.items < 2 },
+          { label: t('vocabLive.liveGame'), icon: 'i-lucide-radio', onSelect: () => emit('live'), disabled: props.item.items < MIN_DECK_CARDS }
+        ]
+      : [{ label: t('authoring.studio.preview'), icon: 'i-lucide-play', to: `/grammar/${props.item.slug}` }])
 ]])
 </script>
 
@@ -88,7 +95,11 @@ const menu = computed(() => [[
         >{{ item.title }}</NuxtLink>
       </h3>
       <p class="text-xs text-muted flex flex-wrap items-center gap-x-1.5">
-        <span>{{ t(`authoring.count.${item.kind}`, { n: item.items }, item.items) }}</span>
+        <span>{{ t(`authoring.count.${countKey}`, { n: item.items }, item.items) }}</span>
+        <template v-if="item.kind === 'DICTATION'">
+          <span aria-hidden="true">·</span>
+          <span>{{ item.mode === 'GAPS' ? t('dictation.modeGaps') : t('dictation.modeFull') }}</span>
+        </template>
         <span aria-hidden="true">·</span>
         <span>{{ item.level ?? t('authoring.anyLevel') }}</span>
         <template v-if="item.plays">
@@ -107,7 +118,10 @@ const menu = computed(() => [[
       />
       <div class="mt-auto flex items-center gap-1.5 pt-1 min-h-7">
         <p class="text-xs text-muted truncate flex-1 min-w-0">
-          <template v-if="item.groups.length">
+          <template v-if="item.kind === 'DICTATION'">
+            <span class="text-dimmed">{{ item.visibility === 'PUBLIC' ? t('dictation.onDiscover') : t('dictation.onlyYou') }}</span>
+          </template>
+          <template v-else-if="item.groups.length">
             <UIcon
               name="i-lucide-users"
               class="size-3.5 align-[-2px] me-0.5"
@@ -119,6 +133,17 @@ const menu = computed(() => [[
           >{{ t('authoring.notSet') }}</span>
         </p>
         <UButton
+          v-if="item.kind === 'DICTATION'"
+          :label="t('dictation.play')"
+          icon="i-lucide-play"
+          size="xs"
+          variant="soft"
+          class="relative z-10"
+          :to="`/discover/dictation/${item.id}`"
+          :disabled="!item.items"
+        />
+        <UButton
+          v-else
           :label="t('authoring.assign.button')"
           icon="i-lucide-send"
           size="xs"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ContentKind } from '#shared/utils/authoring'
+import type { ContentKind, LibraryKind } from '#shared/utils/authoring'
 import type { LibraryItem } from '~/components/authoring/ContentCard.vue'
 
 /**
@@ -14,8 +14,8 @@ useSeoMeta({ title: () => t('authoring.library'), robots: 'noindex' })
 
 const { data, status, refresh } = await useFetch<{ items: LibraryItem[] }>('/api/teacher/library', { default: () => ({ items: [] }) })
 
-const kindOf = (v: unknown): ContentKind | 'ALL' => (v === 'DECK' || v === 'GRAMMAR' ? v : 'ALL')
-const kind = ref<ContentKind | 'ALL'>(kindOf(route.query.kind))
+const kindOf = (v: unknown): LibraryKind | 'ALL' => (LIBRARY_KINDS.includes(v as LibraryKind) ? v as LibraryKind : 'ALL')
+const kind = ref<LibraryKind | 'ALL'>(kindOf(route.query.kind))
 watch(kind, k => router.replace({ query: { ...route.query, kind: k === 'ALL' ? undefined : k } }))
 watch(() => route.query.kind, q => (kind.value = kindOf(q)))
 const level = ref<string>('ALL')
@@ -25,12 +25,14 @@ const search = ref('')
 const counts = computed(() => ({
   ALL: data.value.items.length,
   DECK: data.value.items.filter(i => i.kind === 'DECK').length,
-  GRAMMAR: data.value.items.filter(i => i.kind === 'GRAMMAR').length
+  GRAMMAR: data.value.items.filter(i => i.kind === 'GRAMMAR').length,
+  DICTATION: data.value.items.filter(i => i.kind === 'DICTATION').length
 }))
 const kindTabs = computed(() => [
   { label: `${t('authoring.all')} (${counts.value.ALL})`, value: 'ALL' },
   { label: `${t('authoring.kindPlural.DECK')} (${counts.value.DECK})`, value: 'DECK', icon: CONTENT_META.DECK.icon },
-  { label: `${t('authoring.kindPlural.GRAMMAR')} (${counts.value.GRAMMAR})`, value: 'GRAMMAR', icon: CONTENT_META.GRAMMAR.icon }
+  { label: `${t('authoring.kindPlural.GRAMMAR')} (${counts.value.GRAMMAR})`, value: 'GRAMMAR', icon: CONTENT_META.GRAMMAR.icon },
+  { label: `${t('authoring.kindPlural.DICTATION')} (${counts.value.DICTATION})`, value: 'DICTATION', icon: CONTENT_META.DICTATION.icon }
 ])
 const levelItems = computed(() => [{ label: t('authoring.allLevels'), value: 'ALL' }, ...CEFR_LEVELS.map(l => ({ label: l, value: l as string }))])
 const sharingItems = computed(() => [
@@ -53,17 +55,18 @@ function clearFilters() {
 }
 
 const createOpen = ref(false)
-const createKind = ref<ContentKind | null>(null)
-function create(k: ContentKind | null = kind.value === 'ALL' ? null : kind.value) {
+const createKind = ref<LibraryKind | null>(null)
+function create(k: LibraryKind | null = kind.value === 'ALL' ? null : kind.value) {
   createKind.value = k
   createOpen.value = true
 }
-if (route.query.new === 'DECK' || route.query.new === 'GRAMMAR' || route.query.new === '1') {
-  onMounted(() => create(route.query.new === '1' ? null : route.query.new as ContentKind))
+if (LIBRARY_KINDS.includes(route.query.new as LibraryKind) || route.query.new === '1') {
+  onMounted(() => create(route.query.new === '1' ? null : route.query.new as LibraryKind))
 }
 const assignItem = ref<LibraryItem | null>(null)
 const assignOpen = ref(false)
 function assign(i: LibraryItem) {
+  if (i.kind === 'DICTATION') return
   assignItem.value = i
   assignOpen.value = true
 }
@@ -171,11 +174,11 @@ function live(i: LibraryItem) {
       <div
         v-else
         class="grid gap-4"
-        :class="kind === 'ALL' ? 'sm:grid-cols-2' : 'max-w-xl'"
+        :class="kind === 'ALL' ? 'sm:grid-cols-2 xl:grid-cols-3' : 'max-w-xl'"
         data-testid="library-empty"
       >
         <button
-          v-for="k in (kind === 'ALL' ? CONTENT_KINDS : [kind])"
+          v-for="k in (kind === 'ALL' ? LIBRARY_KINDS : [kind])"
           :key="k"
           type="button"
           class="flex flex-col items-start gap-3 rounded-[var(--card-radius)] border-2 border-dashed border-accented p-5 text-start transition-colors cursor-pointer hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -209,10 +212,10 @@ function live(i: LibraryItem) {
       :kind="createKind"
     />
     <AuthoringAssignModal
-      v-if="assignItem"
+      v-if="assignItem && assignItem.kind !== 'DICTATION'"
       :id="assignItem.id"
       v-model:open="assignOpen"
-      :kind="assignItem.kind"
+      :kind="assignItem.kind as ContentKind"
       :title="assignItem.title"
       :blocked="blocked"
       @assigned="refresh()"

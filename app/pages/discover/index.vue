@@ -25,8 +25,8 @@ watch(search, (v) => {
   timer = setTimeout(() => { debouncedQ.value = v.trim() }, 250)
 })
 
-const kind = ref<'all' | 'vocab' | 'grammar'>(
-  route.query.kind === 'vocab' || route.query.kind === 'grammar' ? route.query.kind : 'all'
+const kind = ref<'all' | 'vocab' | 'grammar' | 'dictation'>(
+  route.query.kind === 'vocab' || route.query.kind === 'grammar' || route.query.kind === 'dictation' ? route.query.kind : 'all'
 )
 const level = ref<string>(String(route.query.level ?? 'ALL').toUpperCase())
 const category = ref<string>(String(route.query.category ?? 'all'))
@@ -55,8 +55,15 @@ const { data, status } = await useFetch<{ items: DiscoverCardSummary[], categori
 const kindTabs = computed(() => [
   { label: t('discover.filterAll'), value: 'all', icon: 'i-lucide-sparkles' },
   { label: t('discover.kindVocab'), value: 'vocab', icon: 'i-lucide-layers' },
-  { label: t('discover.kindGrammar'), value: 'grammar', icon: 'i-lucide-compass' }
+  { label: t('discover.kindGrammar'), value: 'grammar', icon: 'i-lucide-compass' },
+  { label: t('discover.kindDictation'), value: 'dictation', icon: CONTENT_META.DICTATION.icon }
 ])
+const kindLabel = (i: DiscoverCardSummary) => i.kind === 'vocab' ? t('discover.kindVocab') : i.kind === 'dictation' ? t('discover.kindDictation') : t('discover.kindGrammar')
+const countLabel = (i: DiscoverCardSummary) => i.kind === 'vocab'
+  ? t('vocab.cardCount', { n: i.itemCount }, i.itemCount)
+  : i.kind === 'dictation'
+    ? t(i.mode === 'GAPS' ? 'authoring.count.DICTATION_GAPS' : 'authoring.count.DICTATION', { n: i.itemCount }, i.itemCount)
+    : t('grammar.gameCount', { n: i.itemCount }, i.itemCount)
 
 const categoryItems = computed(() => [
   { label: t('discover.allCategories'), value: 'all' },
@@ -80,6 +87,12 @@ const createMenu = computed<DropdownMenuItem[][]>(() => [[
     description: t('discover.createGrammarDesc'),
     icon: 'i-lucide-puzzle',
     to: '/teacher/library?new=GRAMMAR'
+  },
+  {
+    label: t('discover.createDictation'),
+    description: t('discover.createDictationDesc'),
+    icon: CONTENT_META.DICTATION.icon,
+    to: '/teacher/library?new=DICTATION'
   },
   {
     label: t('discover.createCourse'),
@@ -208,7 +221,7 @@ function resetFilters() {
             <div class="relative z-10 flex items-center justify-between gap-2">
               <span class="flex items-center gap-1.5 min-w-0">
                 <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
-                  {{ item.kind === 'vocab' ? t('discover.kindVocab') : t('discover.kindGrammar') }}
+                  {{ kindLabel(item) }}
                 </span>
                 <span
                   v-if="item.featured"
@@ -237,9 +250,7 @@ function resetFilters() {
                 {{ item.category }}
               </span>
               <span class="ms-auto px-2 py-0.5 rounded-md bg-black/55 text-[11px] font-extrabold shrink-0">
-                {{ item.kind === 'vocab'
-                  ? t('vocab.cardCount', { n: item.itemCount }, item.itemCount)
-                  : t('grammar.gameCount', { n: item.itemCount }, item.itemCount) }}
+                {{ countLabel(item) }}
               </span>
             </div>
           </div>

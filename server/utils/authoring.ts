@@ -3,6 +3,7 @@ import {
   assignmentPieces, assignments, classGroups, classMembers, grammarGames, grammarPlays, grammarQuestions,
   grammarTopics, vocabCards, vocabDecks
 } from '../database/schema'
+import { dictationItemCount, normalizeDictationMode } from '../../shared/utils/dictation'
 import { CONTENT_KINDS, MIN_DECK_CARDS, MIN_GRAMMAR_QUESTIONS, type ContentKind } from '../../shared/utils/authoring'
 
 /**
@@ -156,7 +157,7 @@ export async function contentGroups(kind: ContentKind, ids: string[], teacherId?
   return out
 }
 
-/** A teacher's decks and grammar topics in one list, newest change first: what the library shows. */
+/** A teacher's decks, grammar topics and dictations in one list, newest change first: what the library shows. */
 export async function teacherLibrary(user: { id: string, role: string }) {
   const db = useDb()
   const [decks, topics] = await Promise.all([
@@ -178,7 +179,12 @@ export async function teacherLibrary(user: { id: string, role: string }) {
     contentGroups('DECK', decks.map(d => d.id), user.id),
     contentGroups('GRAMMAR', topics.map(t => t.id), user.id)
   ])
+  const dictationRows = await teacherDictations(user.id)
   return [
+    ...dictationRows.map(({ segments, mode, ...d }) => ({
+      ...d, kind: 'DICTATION' as const, slug: null, topic: null, featured: false, islandStatus: null, reviewNote: null, groups: [],
+      mode: normalizeDictationMode(mode), items: dictationItemCount(normalizeDictationMode(mode), segments)
+    })),
     ...decks.map(d => ({ ...d, kind: 'DECK' as const, slug: null, category: d.category, featured: false, islandStatus: null, reviewNote: null, groups: deckGroups.get(d.id) ?? [] })),
     ...topics.map(t => ({ ...t, kind: 'GRAMMAR' as const, category: 'Grammar', topic: null, featured: t.status === 'PUBLISHED', islandStatus: t.status, groups: topicGroups.get(t.id) ?? [] }))
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
