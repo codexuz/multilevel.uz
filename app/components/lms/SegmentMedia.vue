@@ -2,7 +2,8 @@
 /**
  * A dictation's recording: an uploaded audio or video file, or a YouTube video. It plays one timed
  * segment at a time (from its start, pausing at its end) at the speed asked; with `controls` it is
- * a normal player too (the teacher marks segment times on it).
+ * a normal player too (the teacher marks segment times on it). Played through (end = Infinity), it
+ * goes on to the end of the recording; `ended` comes at a segment's end and at the recording's.
  */
 const props = defineProps<{ src?: string | null, youtubeUrl?: string | null, audioOnly?: boolean, controls?: boolean }>()
 const emit = defineEmits<{ ended: [] }>()
@@ -13,8 +14,10 @@ const el = ref<HTMLMediaElement | null>(null)
 const host = ref<HTMLElement | null>(null)
 const playing = ref(false)
 const now = ref(0)
+/** How long the recording is, in seconds (0 until it is known). */
+const length = ref(0)
 
-interface YtPlayer { seekTo: (s: number, a: boolean) => void, playVideo: () => void, pauseVideo: () => void, getCurrentTime: () => number, setPlaybackRate: (r: number) => void, destroy: () => void }
+interface YtPlayer { seekTo: (s: number, a: boolean) => void, playVideo: () => void, pauseVideo: () => void, getCurrentTime: () => number, getDuration: () => number, setPlaybackRate: (r: number) => void, destroy: () => void }
 let yt: YtPlayer | null = null
 // The YouTube player's methods exist only once it is ready.
 let ytOk = false
@@ -55,7 +58,10 @@ function setupYt() {
             ytOk = true
             resolve()
           },
-          onStateChange: (e: { data: number }) => (playing.value = e.data === 1)
+          onStateChange: (e: { data: number }) => {
+            playing.value = e.data === 1
+            if (e.data === 0) ended()
+          }
         }
       })
     })
@@ -66,6 +72,23 @@ function setupYt() {
 function currentTime() {
   if (ytId.value) return yt && ytOk ? yt.getCurrentTime() : 0
   return el.value?.currentTime ?? 0
+}
+/** Goes to `sec` without starting it. */
+async function seek(sec: number) {
+  const to = Math.max(0, length.value ? Math.min(sec, length.value) : sec)
+  if (ytId.value) {
+    await ytReady
+    if (yt && ytOk) yt.seekTo(to, true)
+  } else if (el.value) {
+    el.value.currentTime = to
+  }
+  now.value = to
+}
+/** The recording reached its end by itself. */
+function ended() {
+  if (stopAt == null) return
+  stopAt = null
+  emit('ended')
 }
 function stop() {
   stopAt = null
@@ -91,6 +114,10 @@ async function play(start: number, end: number, rate = 1) {
 }
 function tick() {
   now.value = currentTime()
+  if (!length.value) {
+    const d = ytId.value ? (yt && ytOk ? yt.getDuration() : 0) : el.value?.duration ?? 0
+    if (Number.isFinite(d) && d > 0) length.value = d
+  }
   if (stopAt != null && now.value >= stopAt - 0.05) {
     stop()
     emit('ended')
@@ -111,7 +138,7 @@ watch(ytId, () => {
   ytOk = false
   nextTick(setupYt)
 })
-defineExpose({ play, stop, currentTime, playing, now })
+defineExpose({ play, stop, seek, currentTime, playing, now, length })
 </script>
 
 <template>
@@ -137,6 +164,7 @@ defineExpose({ play, stop, currentTime, playing, now })
       :class="audioOnly && !controls ? 'hidden' : 'max-h-80'"
       @play="playing = true"
       @pause="playing = false"
+      @ended="ended"
     />
     <audio
       v-else-if="src"
@@ -148,6 +176,7 @@ defineExpose({ play, stop, currentTime, playing, now })
       :class="controls ? '' : 'hidden'"
       @play="playing = true"
       @pause="playing = false"
+      @ended="ended"
     />
   </div>
 </template>

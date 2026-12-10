@@ -1,3 +1,5 @@
+import { sameAnswer } from './answer-match'
+
 /**
  * Dictations on Discover (server/utils/dictation.ts): listen and write. Two kinds:
  *
@@ -7,22 +9,35 @@
  *
  * A blank is written in a segment's text in square brackets: "I [went] to the [bus stop]."; other
  * spellings that also count follow a bar: "[colour|color]". In FULL mode brackets only give other
- * spellings: the learner may write any of them.
+ * spellings: the learner may write any of them. Answers are compared forgivingly (shared/utils/answer-match.ts):
+ * "20" for "twenty", "didn't" for "did not", "favorite" for "favourite" all count.
+ *
+ * It is played in one of two ways: segment by segment (each has its own times, or is read by the
+ * computer voice on its own), or as one whole recording played through, like an exam's note
+ * completion; then segments need no times. A segment may name who speaks ("Boy") and start a new
+ * section under a heading ("Conversation 2").
  */
 export const DICTATION_MODES = ['FULL', 'GAPS'] as const
 export type DictationMode = (typeof DICTATION_MODES)[number]
 export const DICTATION_SOURCES = ['TTS', 'FILE', 'YOUTUBE'] as const
 export type DictationSource = (typeof DICTATION_SOURCES)[number]
+export const DICTATION_PLAYBACKS = ['SEGMENTS', 'WHOLE'] as const
+export type DictationPlayback = (typeof DICTATION_PLAYBACKS)[number]
 
-export interface DictationSegment { id: string, start: number, end: number, text: string }
+export interface DictationSegment { id: string, start: number, end: number, text: string, speaker?: string, heading?: string }
 
 /** The most words one blank may hold. */
 export const GAP_MAX_WORDS = 2
-export const DICTATION_MAX_SEGMENTS = 80
-export const DICTATION_SEGMENT_MAX = 600
+export const DICTATION_MAX_SEGMENTS = 400
+export const DICTATION_SEGMENT_MAX = 1500
+export const SPEAKER_MAX = 40
+export const HEADING_MAX = 120
 
 export const normalizeDictationMode = (v: unknown): DictationMode => (v === 'GAPS' ? 'GAPS' : 'FULL')
 export const normalizeDictationSource = (v: unknown): DictationSource => (v === 'FILE' || v === 'YOUTUBE' ? v : 'TTS')
+export const normalizeDictationPlayback = (v: unknown): DictationPlayback => (v === 'WHOLE' ? 'WHOLE' : 'SEGMENTS')
+/** Whether a segment has its own place in the recording. */
+export const segmentTimed = (s: Pick<DictationSegment, 'start' | 'end'>) => s.end > s.start
 
 /** A piece of a segment's text: plain text, or a blank and the answers it accepts. */
 export type GapToken = { t: 'space', s: string } | { t: 'word', s: string } | { t: 'gap', s: string }
@@ -121,10 +136,8 @@ export function normalizeGapAnswer(s: string) {
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 }
 
-export const gapIsRight = (given: string, inner: string) => {
-  const g = normalizeGapAnswer(given)
-  return !!g && gapAnswers(inner).some(a => normalizeGapAnswer(a) === g)
-}
+export const gapIsRight = (given: string, inner: string) =>
+  !!normalizeGapAnswer(given) && gapAnswers(inner).some(a => sameAnswer(given, a))
 
 /** A blank's id: its segment's and its place in it. */
 export const gapId = (segmentId: string, n: number) => `${segmentId}.${n}`

@@ -2,9 +2,10 @@ import { and, avg, count, countDistinct, desc, eq, max, sql } from 'drizzle-orm'
 import { dictationAttempts, dictations, users } from '../database/schema'
 import { CEFR_LEVELS, DESCRIPTION_MAX, TITLE_MAX, normalizeVisibility } from '../../shared/utils/authoring'
 import {
-  DICTATION_MAX_SEGMENTS, DICTATION_SEGMENT_MAX, dictationItemCount, dictationPlainText, dictationReady, dictationTextFor, gapAnswers, gapId,
-  gapIsRight, gapTokens, normalizeDictationMode, normalizeDictationSource, type DictationSegment
+  DICTATION_MAX_SEGMENTS, DICTATION_SEGMENT_MAX, HEADING_MAX, SPEAKER_MAX, dictationItemCount, dictationPlainText, dictationReady, dictationTextFor, gapAnswers, gapId,
+  gapIsRight, gapTokens, normalizeDictationMode, normalizeDictationPlayback, normalizeDictationSource, type DictationSegment
 } from '../../shared/utils/dictation'
+import { prepareForDiff, sameWord } from '../../shared/utils/answer-match'
 import { diffDictationWords } from '../../shared/utils/lms'
 import { normalizeKahootTheme } from '../../shared/utils/kahoot-themes'
 
@@ -53,7 +54,16 @@ function cleanSegments(v: unknown): DictationSegment[] {
     if (!/^[\w-]{1,40}$/.test(id) || seen.has(id)) id = `s${out.length}${Math.random().toString(36).slice(2, 7)}`
     seen.add(id)
     const start = time(s.start)
-    out.push({ id, start, end: Math.max(start, time(s.end)), text: String(s.text ?? '').replace(/\s+/g, ' ').trim().slice(0, DICTATION_SEGMENT_MAX) })
+    const speaker = String(s.speaker ?? '').replace(/\s+/g, ' ').trim().slice(0, SPEAKER_MAX)
+    const heading = String(s.heading ?? '').replace(/\s+/g, ' ').trim().slice(0, HEADING_MAX)
+    out.push({
+      id,
+      start,
+      end: Math.max(start, time(s.end)),
+      text: String(s.text ?? '').replace(/\s+/g, ' ').trim().slice(0, DICTATION_SEGMENT_MAX),
+      ...(speaker ? { speaker } : {}),
+      ...(heading ? { heading } : {})
+    })
   }
   return out
 }
@@ -74,6 +84,7 @@ function cleanPatch(body: Record<string, unknown>) {
   if ('coverUrl' in body) patch.coverUrl = cleanUrl(body.coverUrl)
   if ('mode' in body) patch.mode = normalizeDictationMode(body.mode)
   if ('source' in body) patch.source = normalizeDictationSource(body.source)
+  if ('playback' in body) patch.playback = normalizeDictationPlayback(body.playback)
   if ('mediaUrl' in body) patch.mediaUrl = cleanUrl(body.mediaUrl)
   if ('youtubeUrl' in body) patch.youtubeUrl = cleanUrl(body.youtubeUrl)
   if ('audioOnly' in body) patch.audioOnly = body.audioOnly === true
@@ -148,11 +159,12 @@ async function viewable(viewer: Viewer, id: string) {
   return row
 }
 
-/** A segment as the learner gets it: its times, and for GAPS the script with the blanks taken out. */
+/** A segment as the learner gets it: its times, who speaks, and for GAPS the script with the blanks taken out. */
 function playerSegment(row: Row, seg: DictationSegment) {
   const mode = normalizeDictationMode(row.mode)
   const speak = row.source === 'TTS' ? dictationPlainText(seg.text) : null
-  if (mode === 'FULL') return { id: seg.id, start: seg.start, end: seg.end, speak, parts: null }
+  const base = { id: seg.id, start: seg.start, end: seg.end, speaker: seg.speaker ?? null, heading: seg.heading ?? null, speak }
+  if (mode === 'FULL') return { ...base, parts: null }
   let n = 0
   const parts: Array<{ t: 'text', s: string } | { t: 'gap', id: string, words: number }> = []
   for (const tok of gapTokens(seg.text)) {
@@ -164,7 +176,7 @@ function playerSegment(row: Row, seg: DictationSegment) {
       else parts.push({ t: 'text', s: tok.s })
     }
   }
-  return { id: seg.id, start: seg.start, end: seg.end, speak, parts }
+  return { ...base, parts }
 }
 
 /** A dictation to play, for whoever may open it; with their best mark so far. */
@@ -187,6 +199,7 @@ export async function dictationForPlayer(viewer: Viewer, id: string) {
     coverUrl: row.coverUrl,
     mode,
     source: normalizeDictationSource(row.source),
+    playback: normalizeDictationPlayback(row.playback),
     mediaUrl: row.source === 'FILE' ? row.mediaUrl : null,
     youtubeUrl: row.source === 'YOUTUBE' ? row.youtubeUrl : null,
     audioOnly: row.audioOnly,
@@ -198,7 +211,10 @@ export async function dictationForPlayer(viewer: Viewer, id: string) {
     items: dictationItemCount(mode, row.segments),
     best: mine?.best ?? null,
     attempts: mine?.n ?? 0,
-    segments: row.segments.filter(s => s.text.trim() && (mode === 'FULL' || gapTokens(s.text).some(k => k.t === 'gap'))).map(s => playerSegment(row, s))
+    // Played through, every line of the script is shown (those with no blank too); segment by segment, only those with something to write.
+    segments: row.segments
+      .filter(s => s.text.trim() && (mode === 'FULL' || row.playback === 'WHOLE' || gapTokens(s.text).some(k => k.t === 'gap')))
+      .map(s => playerSegment(row, s))
   }
 }
 
@@ -212,7 +228,7 @@ export function markDictation(mode: 'FULL' | 'GAPS', segments: readonly Dictatio
     for (const seg of list) {
       const typed = given(seg.id)
       const expected = dictationTextFor(seg.text, typed)
-      const diff = diffDictationWords(expected, typed)
+      const diff = diffDictationWords(prepareForDiff(expected), prepareForDiff(typed), sameWord)
       const total = diff.filter(d => d.status !== 'extra').length
       const matched = diff.filter(d => d.status === 'match').length
       const extra = diff.filter(d => d.status === 'extra').length
