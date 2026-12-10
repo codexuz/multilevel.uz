@@ -1,8 +1,8 @@
 import type { H3Event } from 'h3'
 import { randomBytes } from 'node:crypto'
 import { and, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
-import { assignmentPieces, assignments, attempts, classGroups, classMembers, courseLessons, courses, exerciseAttempts, grammarGames, grammarPlays, grammarQuestions, grammarTopics, lessonExercises, taskSubmissions, teacherTasks, tests, users, vocabAttempts, vocabCards, vocabDecks } from '../database/schema'
-import { deckHomeworkResult, grammarHomeworkResult } from '../../shared/utils/authoring'
+import { assignmentPieces, assignments, attempts, classGroups, classMembers, courseLessons, courses, dictationAttempts, dictations, exerciseAttempts, grammarGames, grammarPlays, grammarQuestions, grammarTopics, lessonExercises, taskSubmissions, teacherTasks, tests, users, vocabAttempts, vocabCards, vocabDecks } from '../database/schema'
+import { deckHomeworkResult, dictationHomeworkResult, grammarHomeworkResult } from '../../shared/utils/authoring'
 
 /**
  * Teachers' classes: a teacher makes a class (/teach, /classes) and shares its join link; students
@@ -157,7 +157,7 @@ export interface HandIn { attemptId: string, score: number | null, band: number 
  */
 export interface AssignmentPiece {
   id: string
-  kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR'
+  kind: 'TEST' | 'TASK' | 'EXERCISE' | 'DECK' | 'GRAMMAR' | 'DICTATION'
   testId: string | null
   skill: string | null
   partNumber: number | null
@@ -165,8 +165,9 @@ export interface AssignmentPiece {
   exerciseId: string | null
   deckId: string | null
   grammarTopicId: string | null
+  dictationId: string | null
   test: { slug: string, title: string, module: string } | null
-  /** TASK / EXERCISE / DECK / GRAMMAR: its title (and the course for a quiz). */
+  /** TASK / EXERCISE / DECK / GRAMMAR / DICTATION: its title (and the course for a quiz). */
   title: string | null
   course: string | null
   to: string | null
@@ -179,23 +180,24 @@ export async function piecesOf(list: Assignment[]): Promise<Map<string, Assignme
   const out = new Map<string, AssignmentPiece[]>()
   if (!list.length) return out
   const db = useDb()
-  const rows = await db.select({ p: assignmentPieces, slug: tests.slug, title: tests.title, module: tests.module, taskTitle: teacherTasks.title, exTitle: lessonExercises.title, courseTitle: courses.title, deckTitle: vocabDecks.title, topicTitle: grammarTopics.title, topicSlug: grammarTopics.slug })
+  const rows = await db.select({ p: assignmentPieces, slug: tests.slug, title: tests.title, module: tests.module, taskTitle: teacherTasks.title, exTitle: lessonExercises.title, courseTitle: courses.title, deckTitle: vocabDecks.title, topicTitle: grammarTopics.title, topicSlug: grammarTopics.slug, dictationTitle: dictations.title })
     .from(assignmentPieces)
     .leftJoin(tests, eq(tests.id, assignmentPieces.testId))
     .leftJoin(vocabDecks, eq(vocabDecks.id, assignmentPieces.deckId))
     .leftJoin(grammarTopics, eq(grammarTopics.id, assignmentPieces.grammarTopicId))
+    .leftJoin(dictations, eq(dictations.id, assignmentPieces.dictationId))
     .leftJoin(teacherTasks, eq(teacherTasks.id, assignmentPieces.taskId))
     .leftJoin(lessonExercises, eq(lessonExercises.id, assignmentPieces.exerciseId))
     .leftJoin(courseLessons, eq(courseLessons.id, lessonExercises.lessonId))
     .leftJoin(courses, eq(courses.id, courseLessons.courseId))
     .where(inArray(assignmentPieces.assignmentId, list.map(a => a.id))).orderBy(assignmentPieces.position)
   for (const r of rows) {
-    const kind = (['TASK', 'EXERCISE', 'DECK', 'GRAMMAR'].includes(r.p.kind) ? r.p.kind : 'TEST') as AssignmentPiece['kind']
+    const kind = (['TASK', 'EXERCISE', 'DECK', 'GRAMMAR', 'DICTATION'].includes(r.p.kind) ? r.p.kind : 'TEST') as AssignmentPiece['kind']
     const piece: AssignmentPiece = {
       id: r.p.id, kind, testId: r.p.testId, skill: r.p.skill, partNumber: r.p.partNumber, taskId: r.p.taskId, exerciseId: r.p.exerciseId,
-      deckId: r.p.deckId, grammarTopicId: r.p.grammarTopicId,
+      deckId: r.p.deckId, grammarTopicId: r.p.grammarTopicId, dictationId: r.p.dictationId,
       test: r.slug ? { slug: r.slug, title: r.title!, module: r.module! } : null,
-      title: kind === 'TASK' ? r.taskTitle : kind === 'EXERCISE' ? r.exTitle : kind === 'DECK' ? r.deckTitle : kind === 'GRAMMAR' ? r.topicTitle : null,
+      title: kind === 'TASK' ? r.taskTitle : kind === 'EXERCISE' ? r.exTitle : kind === 'DECK' ? r.deckTitle : kind === 'GRAMMAR' ? r.topicTitle : kind === 'DICTATION' ? r.dictationTitle : null,
       course: kind === 'EXERCISE' ? r.courseTitle : null,
       // Tasks and quizzes are done on the work page; a test piece in the test; a deck or topic where it is played.
       to: kind === 'TEST'
@@ -204,7 +206,9 @@ export async function piecesOf(list: Assignment[]): Promise<Map<string, Assignme
           ? (r.p.deckId ? `/words/decks/${r.p.deckId}` : null)
           : kind === 'GRAMMAR'
             ? (r.topicSlug ? `/grammar/${r.topicSlug}` : null)
-            : `/work/${r.p.id}`
+            : kind === 'DICTATION'
+              ? (r.p.dictationId ? `/discover/dictation/${r.p.dictationId}` : null)
+              : `/work/${r.p.id}`
     }
     out.set(r.p.assignmentId, [...(out.get(r.p.assignmentId) ?? []), piece])
   }
@@ -214,7 +218,7 @@ export async function piecesOf(list: Assignment[]): Promise<Map<string, Assignme
     const ts = await db.select({ id: tests.id, slug: tests.slug, title: tests.title, module: tests.module }).from(tests).where(inArray(tests.id, missing.map(a => a.testId!)))
     for (const a of missing) {
       const t = ts.find(x => x.id === a.testId)
-      out.set(a.id, [{ id: a.id, kind: 'TEST', testId: a.testId, skill: a.skill, partNumber: a.partNumber, taskId: null, exerciseId: null, deckId: null, grammarTopicId: null, title: null, course: null,
+      out.set(a.id, [{ id: a.id, kind: 'TEST', testId: a.testId, skill: a.skill, partNumber: a.partNumber, taskId: null, exerciseId: null, deckId: null, grammarTopicId: null, dictationId: null, title: null, course: null,
         test: t ? { slug: t.slug, title: t.title, module: t.module } : null, to: t ? pieceTo(t.slug, a.skill!, a.partNumber) : null }])
     }
   }
@@ -243,7 +247,8 @@ export async function assignmentProgress(a: Assignment, pieces: AssignmentPiece[
   const exPieces = pieces.filter(p => p.kind === 'EXERCISE' && p.exerciseId)
   const deckPieces = pieces.filter(p => p.kind === 'DECK' && p.deckId)
   const topicPieces = pieces.filter(p => p.kind === 'GRAMMAR' && p.grammarTopicId)
-  await Promise.all([deckProgress(a, deckPieces, memberIds, set), grammarProgressOf(a, topicPieces, memberIds, set)])
+  const dictationPieces = pieces.filter(p => p.kind === 'DICTATION' && p.dictationId)
+  await Promise.all([deckProgress(a, deckPieces, memberIds, set), grammarProgressOf(a, topicPieces, memberIds, set), dictationProgressOf(a, dictationPieces, memberIds, set)])
   const [attemptRows, subRows, exRows] = await Promise.all([
     testPieces.length
       ? db.select({ id: attempts.id, userId: attempts.userId, testId: attempts.testId, skill: attempts.skill, partNumber: attempts.partNumber, score: attempts.score, band: attempts.band, status: attempts.status, at: attempts.submittedAt })
@@ -338,6 +343,25 @@ async function grammarProgressOf(a: Assignment, pieces: AssignmentPiece[], membe
       for (const p of mine) best[p.gameId!] = Math.max(best[p.gameId!] ?? 0, p.percent)
       const r = grammarHomeworkResult(gameIds, best)
       if (!r?.done) continue
+      const last = mine[mine.length - 1]!
+      set(userId, piece.id, { attemptId: last.id, ...fromPercent(r.percent), status: 'GRADED', at: last.at, to: piece.to }, true)
+    }
+  }
+}
+
+/** Dictations set as homework: done with the first go since it was set; the best go is its mark. */
+async function dictationProgressOf(a: Assignment, pieces: AssignmentPiece[], memberIds: string[], set: SetHandIn) {
+  if (!pieces.length || !memberIds.length) return
+  const ids = [...new Set(pieces.map(p => p.dictationId!))]
+  const goes = await useDb().select({ id: dictationAttempts.id, userId: dictationAttempts.userId, dictationId: dictationAttempts.dictationId, percent: dictationAttempts.percent, at: dictationAttempts.createdAt })
+    .from(dictationAttempts)
+    .where(and(inArray(dictationAttempts.userId, memberIds), inArray(dictationAttempts.dictationId, ids), gte(dictationAttempts.createdAt, a.createdAt)))
+    .orderBy(dictationAttempts.createdAt)
+  for (const piece of pieces) {
+    for (const userId of memberIds) {
+      const mine = goes.filter(g => g.userId === userId && g.dictationId === piece.dictationId)
+      const r = dictationHomeworkResult(mine.map(g => g.percent))
+      if (!r.done) continue
       const last = mine[mine.length - 1]!
       set(userId, piece.id, { attemptId: last.id, ...fromPercent(r.percent), status: 'GRADED', at: last.at, to: piece.to }, true)
     }

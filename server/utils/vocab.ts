@@ -7,6 +7,7 @@ import { classGroups, classMembers, grammarGames, grammarPlays, grammarQuestions
 import { AI_MODEL, aiEnabled, openaiClient } from './ai-writing'
 import { normalizeKahootTheme, safeImageUrl } from '../../shared/utils/kahoot-themes'
 import { DESCRIPTION_MAX, TITLE_MAX, normalizeVisibility } from '../../shared/utils/authoring'
+import { dictationItemCount, normalizeDictationMode } from '../../shared/utils/dictation'
 
 /**
  * Vocabulary decks: a teacher's word sets, filed by category ("IELTS", "Everyday English"…) and
@@ -979,7 +980,9 @@ export async function classVocabularyCsv(groupId: string) {
 
 export interface DiscoverItem {
   id: string
-  kind: 'vocab' | 'grammar'
+  kind: 'vocab' | 'grammar' | 'dictation'
+  /** A dictation's kind: typed out in full, or blanks to fill. */
+  mode?: 'FULL' | 'GAPS'
   slug?: string
   title: string
   description: string | null
@@ -996,10 +999,10 @@ export interface DiscoverItem {
   updatedAt: Date
 }
 
-/** The Discover catalogue: public vocabulary decks and public grammar topics (featured ones marked). */
+/** The Discover catalogue: public vocabulary decks, grammar topics (featured ones marked) and dictations. */
 export async function discoverCatalog(opts: { q?: string, kind?: string, level?: string, category?: string }) {
   const db = useDb()
-  const kind = opts.kind === 'vocab' || opts.kind === 'grammar' ? opts.kind : 'all'
+  const kind = opts.kind === 'vocab' || opts.kind === 'grammar' || opts.kind === 'dictation' ? opts.kind : 'all'
   const q = (opts.q ?? '').trim().toLowerCase()
   const level = (opts.level ?? '').trim().toUpperCase()
   const category = (opts.category ?? '').trim().toLowerCase()
@@ -1085,6 +1088,28 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
         plays: tp.plays,
         featured: tp.status === 'PUBLISHED',
         updatedAt: tp.updatedAt
+      })
+    }
+  }
+
+  if (kind === 'all' || kind === 'dictation') {
+    for (const { d, author } of await publicDictations()) {
+      const mode = normalizeDictationMode(d.mode)
+      items.push({
+        id: d.id,
+        kind: 'dictation',
+        mode,
+        title: d.title,
+        description: d.description,
+        category: d.category,
+        topic: null,
+        level: d.level,
+        theme: d.theme || 'standard',
+        coverUrl: d.coverUrl,
+        author,
+        itemCount: dictationItemCount(mode, d.segments),
+        plays: d.playsCount,
+        updatedAt: d.updatedAt
       })
     }
   }

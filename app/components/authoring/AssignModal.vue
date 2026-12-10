@@ -2,7 +2,7 @@
 import type { ContentKind } from '#shared/utils/authoring'
 
 /**
- * Sets a deck or a grammar topic to groups as homework (one dialog for both): the groups, a due date
+ * Sets a deck, a grammar topic or a dictation to groups as homework (one dialog for all): the groups, a due date
  * and a note. Below, where it is already set, with how many have done it, each to take back.
  */
 const open = defineModel<boolean>('open', { default: false })

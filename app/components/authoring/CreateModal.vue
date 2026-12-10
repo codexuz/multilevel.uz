@@ -1,23 +1,25 @@
 <script setup lang="ts">
-import type { ContentKind, Visibility } from '#shared/utils/authoring'
+import type { LibraryKind, Visibility } from '#shared/utils/authoring'
+import type { DictationMode } from '#shared/utils/dictation'
 
 /**
- * Making something new, either kind, in one dialog: what it is (a vocabulary deck or a grammar topic),
- * its title, level and sharing, and how to start, from blank or with the AI. It then opens in the studio.
+ * Making something new, any kind, in one dialog: what it is (a vocabulary deck, a grammar topic or a
+ * dictation), its title, level and sharing, and how to start (from blank or with the AI; for a
+ * dictation, which kind). It then opens in the studio.
  */
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ kind?: ContentKind | null }>()
+const props = defineProps<{ kind?: LibraryKind | null }>()
 const { t } = useI18n()
 const toast = useToast()
 
-const kind = ref<ContentKind | null>(props.kind ?? null)
-const form = reactive({ title: '', level: 'B1', visibility: 'PRIVATE' as Visibility, start: 'ai' as 'ai' | 'blank', notes: '' })
+const kind = ref<LibraryKind | null>(props.kind ?? null)
+const form = reactive({ title: '', level: 'B1', visibility: 'PRIVATE' as Visibility, start: 'ai' as 'ai' | 'blank', notes: '', mode: 'FULL' as DictationMode })
 watch(open, (o) => {
   if (!o) return
   kind.value = props.kind ?? null
-  Object.assign(form, { title: '', level: 'B1', visibility: 'PRIVATE', start: 'ai', notes: '' })
+  Object.assign(form, { title: '', level: 'B1', visibility: 'PRIVATE', start: 'ai', notes: '', mode: 'FULL' })
 })
-const kinds = computed(() => CONTENT_KINDS.map(k => ({
+const kinds = computed(() => LIBRARY_KINDS.map(k => ({
   value: k,
   icon: CONTENT_META[k].icon,
   tint: CONTENT_META[k].tint,
@@ -28,12 +30,22 @@ const starts = computed(() => [
   { value: 'ai' as const, icon: 'i-lucide-sparkles', label: t('authoring.create.withAi'), hint: kind.value === 'DECK' ? t('authoring.create.aiDeck') : t('authoring.create.aiTopic') },
   { value: 'blank' as const, icon: 'i-lucide-file-plus-2', label: t('authoring.create.blank'), hint: kind.value === 'DECK' ? t('authoring.create.blankDeck') : t('authoring.create.blankTopic') }
 ])
+const modes = computed(() => [
+  { value: 'FULL' as const, icon: 'i-lucide-pen-line', label: t('dictation.modeFull'), hint: t('dictation.modeFullHint') },
+  { value: 'GAPS' as const, icon: 'i-lucide-text-cursor-input', label: t('dictation.modeGaps'), hint: t('dictation.modeGapsHint') }
+])
 const busy = ref(false)
 async function create() {
   if (!kind.value || !form.title.trim()) return
   busy.value = true
   try {
-    if (kind.value === 'DECK') {
+    if (kind.value === 'DICTATION') {
+      const d = await $fetch<{ id: string }>('/api/teacher/dictations', {
+        method: 'POST',
+        body: { title: form.title, level: form.level, visibility: form.visibility, mode: form.mode }
+      })
+      await navigateTo(editorPath('DICTATION', d.id))
+    } else if (kind.value === 'DECK') {
       const deck = await $fetch<{ id: string }>('/api/vocab/decks', {
         method: 'POST',
         body: { title: form.title, level: form.level, visibility: form.visibility, topic: form.start === 'ai' ? form.title : null }
@@ -60,13 +72,13 @@ async function create() {
     v-model:open="open"
     :title="kind ? t(`authoring.create.title${kind}`) : t('authoring.create.title')"
     :dismissible="!busy"
-    :ui="{ content: 'sm:max-w-xl' }"
+    :ui="{ content: kind ? 'sm:max-w-xl' : 'sm:max-w-2xl' }"
   >
     <template #body>
       <!-- What to make -->
       <div
         v-if="!kind"
-        class="grid sm:grid-cols-2 gap-3"
+        class="grid sm:grid-cols-3 gap-3"
       >
         <button
           v-for="k in kinds"
@@ -99,14 +111,14 @@ async function create() {
         @submit.prevent="create"
       >
         <UFormField
-          :label="kind === 'DECK' ? t('authoring.create.deckName') : t('authoring.create.topicName')"
+          :label="kind === 'DECK' ? t('authoring.create.deckName') : kind === 'DICTATION' ? t('dictation.name') : t('authoring.create.topicName')"
           required
           :hint="`${form.title.length}/${TITLE_MAX}`"
         >
           <UInput
             v-model="form.title"
             :maxlength="TITLE_MAX"
-            :placeholder="kind === 'DECK' ? t('authoring.create.deckPlaceholder') : t('authoring.create.topicPlaceholder')"
+            :placeholder="kind === 'DECK' ? t('authoring.create.deckPlaceholder') : kind === 'DICTATION' ? t('dictation.namePlaceholder') : t('authoring.create.topicPlaceholder')"
             autofocus
             class="w-full"
             data-testid="create-title"
@@ -132,7 +144,44 @@ async function create() {
             </button>
           </div>
         </UFormField>
-        <fieldset class="flex flex-col gap-2">
+        <fieldset
+          v-if="kind === 'DICTATION'"
+          class="flex flex-col gap-2"
+        >
+          <legend class="text-sm font-medium text-default mb-2">
+            {{ t('dictation.kindQuestion') }}
+          </legend>
+          <div
+            class="grid sm:grid-cols-2 gap-2"
+            role="radiogroup"
+          >
+            <button
+              v-for="m in modes"
+              :key="m.value"
+              type="button"
+              role="radio"
+              :aria-checked="form.mode === m.value"
+              class="flex items-start gap-3 rounded-lg border-2 p-3 text-start transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :class="form.mode === m.value ? 'border-primary bg-primary/5' : 'border-default hover:border-accented'"
+              :data-testid="`create-mode-${m.value.toLowerCase()}`"
+              @click="form.mode = m.value"
+            >
+              <UIcon
+                :name="m.icon"
+                class="size-4 mt-0.5 shrink-0"
+                :class="form.mode === m.value ? 'text-primary' : 'text-muted'"
+              />
+              <span class="min-w-0">
+                <span class="block text-sm font-extrabold text-highlighted">{{ m.label }}</span>
+                <span class="block text-xs text-muted mt-0.5">{{ m.hint }}</span>
+              </span>
+            </button>
+          </div>
+        </fieldset>
+        <fieldset
+          v-else
+          class="flex flex-col gap-2"
+        >
           <legend class="text-sm font-medium text-default mb-2">
             {{ t('authoring.create.start') }}
           </legend>
@@ -203,7 +252,7 @@ async function create() {
           form="create-form"
           :class="!(busy && form.start === 'ai' && kind === 'GRAMMAR') && 'ms-auto'"
           :label="t('authoring.create.submit')"
-          :icon="form.start === 'ai' ? 'i-lucide-sparkles' : 'i-lucide-arrow-right'"
+          :icon="form.start === 'ai' && kind !== 'DICTATION' ? 'i-lucide-sparkles' : 'i-lucide-arrow-right'"
           :loading="busy"
           :disabled="!form.title.trim()"
           data-testid="create-submit"

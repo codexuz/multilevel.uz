@@ -479,7 +479,7 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   id: uuid('id').primaryKey().defaultRandom(),
   assignmentId: uuid('assignment_id').notNull().references(() => assignments.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(1),
-  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz) | DECK | GRAMMAR. */
+  /** TEST (a skill or part of a test) | TASK (one of the teacher's tasks) | EXERCISE (a course quiz) | DECK | GRAMMAR | DICTATION. */
   kind: text('kind').notNull().default('TEST'),
   testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }),
   skill: text('skill'),
@@ -489,14 +489,17 @@ export const assignmentPieces = pgTable('assignment_pieces', {
   /** DECK: a vocabulary deck (shared/utils/authoring.ts). */
   deckId: uuid('deck_id').references((): AnyPgColumn => vocabDecks.id, { onDelete: 'cascade' }),
   /** GRAMMAR: a grammar topic. */
-  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' })
+  grammarTopicId: uuid('grammar_topic_id').references((): AnyPgColumn => grammarTopics.id, { onDelete: 'cascade' }),
+  /** DICTATION: a dictation (shared/utils/dictation.ts). */
+  dictationId: uuid('dictation_id').references((): AnyPgColumn => dictations.id, { onDelete: 'cascade' })
 }, t => [
   index('assignment_pieces_assignment_idx').on(t.assignmentId, t.position),
   index('assignment_pieces_test_idx').on(t.testId),
   index('assignment_pieces_task_idx').on(t.taskId),
   index('assignment_pieces_exercise_idx').on(t.exerciseId),
   index('assignment_pieces_deck_idx').on(t.deckId),
-  index('assignment_pieces_grammar_idx').on(t.grammarTopicId)
+  index('assignment_pieces_grammar_idx').on(t.grammarTopicId),
+  index('assignment_pieces_dictation_idx').on(t.dictationId)
 ])
 
 /**
@@ -1793,3 +1796,55 @@ export const speakingDailyFeedback = pgTable('speaking_daily_feedback', {
   tip: text('tip'),
   createdAt: created()
 }, t => [uniqueIndex('speaking_daily_feedback_uq').on(t.entryId, t.reviewerId)])
+
+// ---------- dictations: listen and write, on Discover (a teacher's own, private or public) ----------
+/**
+ * A dictation: a recording (an uploaded audio or video file, a YouTube video, or the computer's voice
+ * reading the text) in timed segments. FULL: each segment is typed out in full and marked word by
+ * word. GAPS: the script is shown with one- or two-word blanks to fill in while listening; a blank is
+ * written in a segment's text as [word] or [two words], with other accepted spellings after | ([colour|color]).
+ */
+export const dictations = pgTable('dictations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  authorId: uuid('author_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description'),
+  /** A1..C2 */
+  level: text('level').notNull().default('B1'),
+  category: text('category'),
+  /** PRIVATE (its author) | PUBLIC (every signed-in user, on Discover) */
+  visibility: text('visibility').notNull().default('PRIVATE'),
+  theme: text('theme').notNull().default('standard'),
+  coverUrl: text('cover_url'),
+  /** FULL | GAPS */
+  mode: text('mode').notNull().default('FULL'),
+  /** TTS | FILE | YOUTUBE */
+  source: text('source').notNull().default('TTS'),
+  mediaUrl: text('media_url'),
+  youtubeUrl: text('youtube_url'),
+  /** A video played as sound only (its picture hidden). */
+  audioOnly: boolean('audio_only').notNull().default(false),
+  /** The computer voice's language, for TTS. */
+  ttsLang: text('tts_lang').notNull().default('en-GB'),
+  /** How many times each segment may be played; 0 = as often as they like. */
+  maxPlays: integer('max_plays').notNull().default(3),
+  segments: jsonb('segments').$type<Array<{ id: string, start: number, end: number, text: string }>>().notNull().default([]),
+  playsCount: integer('plays_count').notNull().default(0),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [
+  index('dictations_author_idx').on(t.authorId, t.updatedAt),
+  index('dictations_visibility_idx').on(t.visibility, t.updatedAt)
+])
+
+/** One go at a dictation: its mark. */
+export const dictationAttempts = pgTable('dictation_attempts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  dictationId: uuid('dictation_id').notNull().references(() => dictations.id, { onDelete: 'cascade' }),
+  percent: integer('percent').notNull().default(0),
+  createdAt: created()
+}, t => [
+  index('dictation_attempts_user_idx').on(t.userId, t.createdAt),
+  index('dictation_attempts_dictation_idx').on(t.dictationId, t.createdAt)
+])
