@@ -800,7 +800,7 @@ const overdue = (a: AssignmentRow) => !!a.dueAt && new Date(a.dueAt) < new Date(
           />
           <UFormField
             :label="t('centre.dueLabel')"
-            :help="t('centre.optional')"
+            :help="t('centre.dueHelp')"
           >
             <UInput
               v-model="form.dueAt"

@@ -35,6 +35,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
     icon: 'i-lucide-chart-column',
     children: [
       { label: t('panel.growth'), to: '/admin/growth' },
+      { label: t('panel.usage'), to: '/admin/usage' },
       { label: t('panel.attempts'), to: '/admin/attempts' },
       { label: t('panel.orders'), to: '/admin/orders' }
     ]

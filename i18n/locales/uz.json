@@ -1077,7 +1077,8 @@
     "piecesToSet": "Beriladi: {n}",
     "piecesHint": "Test, ko‘nikma va qismni tanlab Qo‘shish bosing. Turli testlardan qism va ko‘nikmalarni aralashtiring. Hech narsa qo‘shilmasa, tanlangani beriladi.",
     "setPieces": "{n} ta qismni berish",
-    "piecesDone": "{of} dan {done} tasi bajarildi"
+    "piecesDone": "{of} dan {done} tasi bajarildi",
+    "dueHelp": "Ixtiyoriy. Muddat tugaganda, uni bajarmaganlar ro‘yxati sizga Telegramda keladi."
   },
   "merge": {
     "title": "Hisoblarni birlashtirish",
@@ -1809,7 +1810,8 @@
     "broadcasts": "Xabarnomalar",
     "feedback": "Xatolik va fikrlar",
     "myTests": "Mening testlarim",
-    "videoGuides": "Video qo‘llanmalar"
+    "videoGuides": "Video qo‘llanmalar",
+    "usage": "Foydalanish"
   },
   "builder": {
     "addLine": "Qo‘shish",

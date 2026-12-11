@@ -10,7 +10,7 @@ Built with Nuxt 4 (SSR), Nuxt UI v4, Tailwind CSS v4, Nitro, Drizzle ORM on Post
 - **IELTS & Multilevel in one platform.** Students choose their target exam (`IELTS` or `MULTILEVEL`) during onboarding. Listening and Reading are scored on the 0–75 scale (Multilevel) or 0–9 half-band scale (IELTS); Writing and Speaking support both AI evaluation and teacher/examiner marking.
 - **Full tests or one part at a time.** `/tests` lists full tests, single parts (Listening and Reading parts, Writing tasks, Speaking parts), or curated **Packs** (`/tests?view=packs`, `/packs/{slug}`), filtered by keywords, skill, part, and question type. A single part is sat at `/tests/{slug}/{skill}?part=N` with its own share of the time.
 - **Gamified Courses & LMS (`/courses`, `/courses/manage/{id}`).** Duolingo-style gamified course paths alongside Tutor LMS–style modules, lessons, interactive quizzes (`QuestionPlayer` / `QuestionEditor`) including matching, sorting and speaking questions with pictures and sounds, and file/text assignments with teacher grading.
-- **Vocabulary & Spaced Repetition (`/words`, `/teacher/vocabulary`).** An in-app floating **Tilmoch** translator widget (disabled during active exams), **Speechify TTS** pronunciation cached in S3, personal word lists with Leitner spaced-repetition review (`shared/utils/word-review.ts`), and teacher-created vocabulary decks with flashcards, word games (`/words/play`), mastery matrices, and CSV exports.
+- **Vocabulary & Spaced Repetition (`/words`, `/teacher/vocabulary`).** A **Tilmoch** translator in Practice Mode and on review pages (select words, press Translate), **Speechify TTS** pronunciation cached in S3, personal word lists with Leitner spaced-repetition review (`shared/utils/word-review.ts`), and teacher-created vocabulary decks with flashcards, word games (`/words/play`), mastery matrices, and CSV exports.
 - **Teacher Panel (`/teacher`, `/classes`, `/mocks`, `/builder`).** Teachers create classes (`/join/CODE`), track student skill levels and attempt history, assign any mix of test skills and parts (across tests) or vocabulary decks, schedule live online classes with Google Calendar / Meet (`/online`), author private isolated tests (`visibility = 'PRIVATE'`) shared only with chosen classes or students, and run in-person proctored **Mock Sessions** (`/mocks`, `/seat`).
 - **Builder (`/builder`, admins & teachers).** Listening parts (with one-click AssemblyAI WebVTT transcription), Reading passages, Writing tasks, and Speaking parts in a library, assembled into tests section by section with `erp-lms/ielts-test` JSON import/export (see `examples/multilevel-practice-test-1.json`).
 - **Marking (`/marking`, admins & teachers).** Queue of student Writing and Speaking submissions with AI draft suggestions, criteria breakdown, and instant Telegram/FCM notification upon release.
@@ -91,7 +91,7 @@ builder pages are in English.
 
 Any user can become a teacher from `/teach` or by creating their first class at `/classes` (legacy `/centres` and `/centre` routes redirect here). The Teacher panel (`/teacher`) has its own layout and navigation (`shared/utils/areas.ts`):
 
-- **Classes & Assignments (`/teacher/classes`, `/classes/{id}`)**: Each class has a join link (`/join/CODE`). Teachers see each student's level per skill, activity, and attempt history, and set assignments (one or more pieces, each a whole skill or a single part, mixed across tests, in `assignment_pieces`; or a vocabulary deck) with due dates and Telegram reminders (`reminders:work`). A student has handed in an assignment once every piece is done.
+- **Classes & Assignments (`/teacher/classes`, `/classes/{id}`)**: Each class has a join link (`/join/CODE`). Teachers see each student's level per skill, activity, and attempt history, and set assignments (one or more pieces, each a whole skill or a single part, mixed across tests, in `assignment_pieces`; or a vocabulary deck) with due dates and Telegram reminders (`reminders:work`). A student has handed in an assignment once every piece is done. Once an assignment is due (or, with no due date, a week after it was set), the hourly `reminders:missed-work` job sends the class's teacher one message listing the students who have not handed it all in, with how much each did, and a button to the class.
 - **Isolated Teacher Tests (`/builder`)**: Teachers can build their own private tests and library parts (`visibility = 'PRIVATE'`, `server/utils/test-access.ts`), which are hidden from the public catalogue and visible only to the classes or individual students the teacher grants access to.
 - **Online Classes (`/online`)**: Teachers connect Google Calendar (`/auth/google-calendar`) to schedule live lessons with Google Meet links; `lessons:remind` notifies students 15 minutes before class starts.
 - **In-person Mock Sessions (`/mocks`, `/seat`)**: Teachers and admins run proctored mock exam sessions using mock credits. Candidates check in at room computers via a 6-digit seat code on `/seat` (`mockOnly` accounts restricted strictly to the active session's unlocked sections) while the invigilator monitors live progress, enters marks, and exports CSV results.
@@ -103,7 +103,7 @@ Any user can become a teacher from `/teach` or by creating their first class at 
 
 ### Vocabulary, Tilmoch translator & Speechify TTS
 
-- **Floating Translator (`/api/translate`)**: Selecting text outside active exam screens opens a floating **Tilmoch / Tahrirchi** translation popup (`TILMOCH_API_KEY`) with one-click saving to the user's personal word list (`/words`).
+- **Translator (`/api/translate`)**: In Practice Mode (Reading and Listening) and on review pages, selected words are translated into Uzbek or Russian by **Tilmoch / Tahrirchi** (`TILMOCH_API_KEY`) and can be saved to the user's word list (`/words`).
 - **Vocabulary Voice (`/api/tts/vocab`)**: Pronunciations are generated via **Speechify TTS** (`SPEECHIFY_API_KEY`, `simba-3.5`) and cached permanently in S3 (`server/utils/vocab-voice.ts`).
 - **Decks & Spaced Repetition (`/words`, `/teacher/vocabulary`)**: Personal words follow a 5-box Leitner review schedule (`shared/utils/word-review.ts`). Teachers also author structured vocabulary decks (`vocab_decks`, `vocab_cards`) assigned to classes, complete with flashcard study, interactive games (`/words/play`), per-word mastery matrices, and CSV exports.
 
@@ -114,6 +114,29 @@ period before: new and active users per day, revenue per day (orders that cost m
 users get (onboarding, a first test, the bot, a payment), how they signed in and how many were
 invited, weekly retention of the last eight weeks' signups, the most sat tests and revenue by plan.
 Charts are plain SVG (`app/components/viz`), with a tooltip on hover and a table under each.
+
+### Usage
+
+`/admin/usage` (admins, under Reports) shows how long students and teachers spend in the app and
+where, over the last 7, 30 or 90 Tashkent days beside the period before: hours, people, minutes per
+person a day and pages opened; time and people per day; time per feature (Reading test, My Words,
+Live Speaking, Test builder…) and per page; and the 100 people who spend the most, each opening
+their own days, features and pages. Students only or teachers only is a filter.
+
+The page counts it (`app/plugins/usage.client.ts`): a page counts while the tab is visible and in
+use, touched in the last three minutes or playing a recording or video (on test screens, fifteen
+quiet minutes are allowed). Totals go to `POST /api/me/usage` every minute and when the tab is hidden
+or closed, and are kept per user, day and page in `usage_daily`. A page is its route's pattern
+(`/tests/[slug]/READING`), never a test's own address; features group pages
+(`shared/utils/usage.ts`). Admins are not counted.
+
+### Catalogue order
+
+On the builder's Tests tab, admins have **Catalogue order**: the exam's published public tests in the
+order students see on `/tests`, to drag into place (by the handle, with a mouse or a finger) or move
+with each row's buttons, then save (`tests.sort_order`). Tests not placed yet, such as newly published
+ones, come first (pinned first, then by the numbers in the title); pinning a test takes it out of the
+arranged order and puts it at the top. Single parts on `/tests` follow their tests' order.
 
 ### Live mock
 
@@ -207,7 +230,7 @@ code's uses and what it brought in.
 Every hour a background job tells users in Telegram that their Premium ends within three days, and
 again the day after it ended. `PREMIUM_RENEW_PROMO=CODE` adds that promo code to both messages (for
 users who can still use it). An admin can run the job now with
-`POST /api/admin/tasks/reminders:premium` (and `reminders:plan` for exam plan reminders, `live:mocks` for live mocks).
+`POST /api/admin/tasks/reminders:premium` (and `reminders:plan` for exam plan reminders, `live:mocks` for live mocks, `reminders:missed-work` for the teachers' missed-homework messages).
 
 ### Earning credits
 

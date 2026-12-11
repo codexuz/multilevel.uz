@@ -1077,7 +1077,8 @@
     "piecesToSet": "To set: {n}",
     "piecesHint": "Pick a test, skill and part, then Add. Mix parts and skills from different tests. With nothing added, Set it sets what is picked.",
     "setPieces": "Set {n} pieces",
-    "piecesDone": "{done} of {of} done"
+    "piecesDone": "{done} of {of} done",
+    "dueHelp": "Optional. When it is due, you get a Telegram message listing who has not done it."
   },
   "merge": {
     "title": "Combine accounts",
@@ -1809,7 +1810,8 @@
     "broadcasts": "Broadcasts",
     "feedback": "Reports & Feedback",
     "myTests": "My tests",
-    "videoGuides": "Video guides"
+    "videoGuides": "Video guides",
+    "usage": "Usage"
   },
   "builder": {
     "addLine": "Add",
