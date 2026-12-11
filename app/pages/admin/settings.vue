@@ -45,8 +45,6 @@ async function fixWebhook() {
     icon="i-lucide-settings"
   >
     <div class="flex flex-col gap-5">
-      <AdminGuideSettings />
-
       <!-- Shared Admin Google Calendar / Google Meet Setup -->
       <UCard :ui="{ body: 'p-5 flex flex-col gap-3' }">
         <div>

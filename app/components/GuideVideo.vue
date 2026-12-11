@@ -1,26 +1,36 @@
 <script setup lang="ts">
 /**
- * The video guide of a main page (Tests, Results, My Words, Discover): a glowing button in the
- * corner while the page has a guide the learner has not watched yet (a calm one after), which opens
- * the video large over the page. From there it can shrink to a small player in the corner and keep
- * playing while the learner tries what it shows, on this page or another, and grow back. Admins set
- * the guides in Platform settings.
+ * The video guides of a page: a glowing button in the corner while the page has a guide the viewer
+ * has not watched yet (a calm one after), which opens the video large over the page. A page with
+ * several guides lists them over the player. From there it can shrink to a small player in the
+ * corner and keep playing while the viewer tries what it shows, on this page or another, and grow
+ * back. Admins choose the pages (student app and Teacher panel) on the Video guides page.
  *
  * The player is one element whatever its size, so moving between the two never restarts the video.
  */
 const route = useRoute()
 const { t } = useI18n()
-const { visible: widgetShown } = useVocabWidget()
+const { me } = useMe()
 const { data: guides } = useFetch<VideoGuide[]>('/api/guides', { key: 'video-guides', server: false, default: () => [] })
 
-const page = computed(() => guidePageOf(route.path))
-const here = computed(() => guides.value?.find(g => g.page === page.value) ?? null)
+// Whose page it is: a teacher's Discover is not a student's. Guests see the student app's guides; admins none.
+const area = computed<GuideArea | null>(() => {
+  const a = areaOf(me.value?.role)
+  return a === 'admin' ? null : a
+})
+const pageKey = computed(() => (area.value ? guidePageKeyOf(area.value, route.path) : null))
+const here = computed(() => (pageKey.value ? (guides.value ?? []).filter(g => g.pages.includes(pageKey.value!)) : []))
 
-const PAGE_NAME: Record<GuidePage, string> = { tests: 'nav.tests', results: 'nav.results', words: 'nav.words', discover: 'discover.nav' }
-const titleOf = (g: VideoGuide) => g.title || t('guide.titleFor', { page: t(PAGE_NAME[g.page]) })
+const pageName = (key: string | null | undefined) => {
+  const p = key ? guidePage(key) : null
+  return p ? t(p.label) : ''
+}
+// A guide with no heading of its own is named after the page it was opened on.
+const openedOn = ref<string | null>(null)
+const titleOf = (g: VideoGuide) => g.title || t('guide.titleFor', { page: pageName(openedOn.value ?? pageKey.value ?? g.pages[0]) })
 
-// What the learner has watched: page → the version (updatedAt) seen, so a new video glows again.
-const SEEN_KEY = 'video-guides-seen'
+// What the viewer has watched: guide → the version (updatedAt) seen, so a changed video glows again.
+const SEEN_KEY = 'video-guides-seen-v2'
 const seen = ref<Record<string, string>>({})
 onMounted(() => {
   try {
@@ -29,25 +39,35 @@ onMounted(() => {
     seen.value = {}
   }
 })
+const isSeen = (g: VideoGuide) => seen.value[g.id] === g.updatedAt
 function markSeen(g: VideoGuide) {
-  seen.value = { ...seen.value, [g.page]: g.updatedAt }
+  seen.value = { ...seen.value, [g.id]: g.updatedAt }
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify(seen.value))
   } catch { /* private mode: it glows again next time */ }
 }
-const fresh = computed(() => !!here.value && seen.value[here.value.page] !== here.value.updatedAt)
+const fresh = computed(() => here.value.some(g => !isSeen(g)))
+/** The guides of the page the player was opened on, to switch between. */
+const playlist = ref<VideoGuide[]>([])
 
 const current = ref<VideoGuide | null>(null)
 const mode = ref<'modal' | 'pip' | null>(null)
 const fab = ref<HTMLButtonElement | null>(null)
 const closeBtn = ref<{ $el: HTMLElement } | null>(null)
 // One guide at a time: while one plays (large or small) the button waits, so it is never under the player.
-const showFab = computed(() => !!here.value && !mode.value)
+const showFab = computed(() => here.value.length > 0 && !mode.value)
+const fabLabel = computed(() => (here.value.length === 1 ? titleOf(here.value[0]!) : t('guide.watchN', { n: here.value.length })))
 
-function open(g: VideoGuide) {
+function play(g: VideoGuide) {
   current.value = g
-  mode.value = 'modal'
   markSeen(g)
+}
+function openHere() {
+  if (!here.value.length) return
+  openedOn.value = pageKey.value
+  playlist.value = here.value
+  play(here.value.find(g => !isSeen(g)) ?? here.value[0]!)
+  mode.value = 'modal'
 }
 function close() {
   const wasModal = mode.value === 'modal'
@@ -79,22 +99,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div>
     <Transition name="guide-pop">
       <button
-        v-if="showFab && here"
+        v-if="showFab"
         ref="fab"
         type="button"
-        class="guide-fab fixed right-5 z-40 inline-flex items-center gap-2 rounded-full bg-primary text-inverted font-bold shadow-overlay cursor-pointer h-12 px-3.5 sm:px-4 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        :class="widgetShown ? 'bottom-20 max-lg:bottom-36' : 'bottom-5 max-lg:bottom-20'"
+        class="guide-fab fixed right-5 z-40 inline-flex items-center gap-2 rounded-full bg-primary text-inverted font-bold shadow-overlay cursor-pointer h-12 px-3.5 sm:px-4 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary bottom-5 max-lg:bottom-20"
         :data-glow="fresh ? 'on' : undefined"
-        :aria-label="titleOf(here)"
-        :title="titleOf(here)"
+        :aria-label="fabLabel"
+        :title="fabLabel"
         data-testid="guide-fab"
-        @click="open(here)"
+        @click="openHere"
       >
         <UIcon
           name="i-lucide-circle-play"
           class="guide-fab__icon size-6 shrink-0"
         />
         <span class="max-sm:sr-only">{{ t('guide.watch') }}</span>
+        <span
+          v-if="here.length > 1"
+          class="grid place-items-center min-w-5 h-5 px-1 rounded-full bg-inverted/20 text-xs tabular-nums"
+          aria-hidden="true"
+        >{{ here.length }}</span>
       </button>
     </Transition>
 
@@ -178,8 +202,36 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             @click="close"
           />
         </header>
+        <!-- A page with several guides: the others, one tap away. -->
+        <div
+          v-if="mode === 'modal' && playlist.length > 1"
+          class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5"
+          role="tablist"
+          :aria-label="t('guide.onThisPage')"
+        >
+          <button
+            v-for="(g, i) in playlist"
+            :key="g.id"
+            type="button"
+            role="tab"
+            :aria-selected="g.id === current.id"
+            class="shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 h-8 text-sm font-semibold ring ring-default cursor-pointer max-w-64 focus-visible:outline-2 focus-visible:outline-primary"
+            :class="g.id === current.id ? 'bg-primary text-inverted ring-primary' : 'bg-default text-default hover:bg-elevated'"
+            :data-testid="`guide-tab-${i}`"
+            @click="play(g)"
+          >
+            <span class="tabular-nums opacity-70">{{ i + 1 }}</span>
+            <span class="truncate">{{ titleOf(g) }}</span>
+            <UIcon
+              v-if="!isSeen(g) && g.id !== current.id"
+              name="i-lucide-dot"
+              class="size-5 -mx-1 text-primary"
+              :aria-label="t('guide.new')"
+            />
+          </button>
+        </div>
         <MediaVideoPlayer
-          :key="current.url"
+          :key="current.id + current.url"
           :src="current.url"
           :title="titleOf(current)"
           autoplay
