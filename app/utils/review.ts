@@ -39,7 +39,10 @@ export function choicesOf(group: QuestionGroup) {
 export function describeKey(group: QuestionGroup, key?: string | null) {
   if (!key) return ''
   const hit = choicesOf(group).find(o => o.key.trim().toLowerCase() === key.trim().toLowerCase())
-  return hit ? `${hit.key} — ${stripHtml(hit.text)}` : key
+  if (!hit) return key
+  // A letter with no words of its own (a place on a map) is just the letter.
+  const text = stripHtml(hit.text ?? '').trim()
+  return text ? `${hit.key} — ${text}` : hit.key
 }
 
 /** The key as a line: "colour / color". */
