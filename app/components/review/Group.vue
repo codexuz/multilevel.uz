@@ -54,10 +54,33 @@ const looseItems = computed(() => {
   return items.value
 })
 
+/**
+ * Whether the group's text is drawn below: with its gaps filled, as the question of a "Choose TWO"
+ * or of a single question. Otherwise its pictures (a map, a diagram) and, for a map, its words are
+ * drawn on their own here, as the exam shows them (Labelling.vue).
+ */
+const contextShown = computed(() => !!props.group.context && (!!filled.value || isMulti.value || (items.value.length === 1 && !items.value[0]?.prompt)))
+const contextImages = computed(() => {
+  if (contextShown.value) return []
+  const own = props.group.content?.imageUrl ? mediaUrl(props.group.content.imageUrl) : null
+  return [...(props.group.context ?? '').matchAll(/<img[^>]+src="([^"]+)"/gi)].map(m => m[1]!).filter(src => src !== own)
+})
+const contextText = computed(() => {
+  if (contextShown.value || type.value !== 'PLAN_MAP_LABELLING') return null
+  const text = (props.group.context ?? '').replace(/<img[^>]*>/gi, '').replace(/<p>\s*<\/p>/gi, '').trim()
+  return stripHtml(text).trim() ? text : null
+})
+/** A diagram's labels written as a list in its text: the sentence of each question, in order. */
+const labelSentences = computed(() => {
+  if (type.value !== 'DIAGRAM_LABELLING') return []
+  return [...(props.group.context ?? '').matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map(m => m[1]!.replace(/<[^>]*>/g, '').trim()).filter(Boolean)
+})
+
 /** A list of options to show once above the questions, for the matching kinds. */
 const optionBox = computed(() => {
   if (isSingleChoice.value || isMulti.value || isTf.value) return []
-  return options.value
+  // Bare letters (a map's places, named only on the map) say nothing: the exam leaves them out too.
+  return options.value.some(o => stripHtml(o.text ?? '').trim()) ? options.value : []
 })
 
 // "Choose TWO letters": the letters picked across the group's boxes, and the letters that were right.
@@ -91,7 +114,9 @@ const tfChoices = computed(() => (type.value === 'YES_NO_NOT_GIVEN' ? ['YES', 'N
  * A single multiple-choice group asks one question: its prompt is the item's, or the group's text.
  * A "{n}" gap mark in a matching prompt (a sentence beginning) is drawn as a gap.
  */
-const promptOf = (item: QuestionItem) => (item.prompt?.replace(/\{\d{1,2}\}/g, '___')) || (items.value.length === 1 ? props.group.context : null)
+const promptOf = (item: QuestionItem) => (item.prompt?.replace(/\{\d{1,2}\}/g, '___'))
+  || labelSentences.value[items.value.indexOf(item)]?.replace(/\{\d{1,2}\}/g, '___')
+  || (items.value.length === 1 ? props.group.context : null)
 
 const showEvidence = (item: QuestionItem) => props.showKey && !!item.evidence && !props.evidenceShown?.has(item.number)
 const explanationOf = (item: QuestionItem) => item.explanation || (items.value.length === 1 ? props.group.explanation : null)
@@ -135,6 +160,19 @@ const notes = computed(() => (props.showKey ? items.value.filter(i => explanatio
       alt=""
       class="max-h-96 rounded-md border border-default"
     >
+    <img
+      v-for="src in contextImages"
+      :key="src"
+      :src="src"
+      :alt="type === 'PLAN_MAP_LABELLING' ? 'Plan / map' : 'Diagram'"
+      class="w-full max-w-2xl max-h-[32rem] object-contain rounded-md border border-default bg-default"
+      data-testid="review-context-image"
+    >
+    <div
+      v-if="contextText"
+      class="rich-content text-sm"
+      v-html="contextText"
+    />
 
     <UCard
       v-if="headings.length"
