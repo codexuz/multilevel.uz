@@ -489,6 +489,8 @@ function catalogFilters(query: Body) {
  * number after them, then the newest first.
  */
 const PINNED_FIRST = sql`${tests.pinnedAt} desc nulls last`
+/** Where an admin put it (Catalogue order); tests not arranged yet come first, so new ones show. */
+const ARRANGED = sql`${tests.sortOrder} asc nulls first`
 const BY_NUMBER = [
   sql`(substring(${tests.title} from '(\\d+)'))::numeric asc nulls last`,
   sql`(substring(${tests.title} from '(\\d+)\\D*$'))::numeric asc nulls last`,
@@ -576,7 +578,7 @@ export async function listPracticeParts(query: Body) {
   let playable: Map<string, boolean>
 
   if (audioOnly) {
-    const candidates = await base().where(where).orderBy(desc(tests.publishedAt), sections.position, sectionItems.position)
+    const candidates = await base().where(where).orderBy(ARRANGED, desc(tests.publishedAt), sections.position, sectionItems.position)
     playable = await checkAudioUrls(candidates.map(r => r.parts?.audioRef))
     const verified = candidates.filter((r) => {
       const ref = (r.parts?.audioRef ?? '').trim()
@@ -586,7 +588,7 @@ export async function listPracticeParts(query: Body) {
     rows = verified.slice(offset, offset + limit)
   } else {
     const [pageRows, [total]] = await Promise.all([
-      base().where(where).orderBy(desc(tests.publishedAt), sections.position, sectionItems.position).limit(limit).offset(offset),
+      base().where(where).orderBy(ARRANGED, desc(tests.publishedAt), sections.position, sectionItems.position).limit(limit).offset(offset),
       db.select({ n: count() }).from(sectionItems)
         .innerJoin(sections, eq(sections.id, sectionItems.sectionId))
         .innerJoin(tests, eq(tests.id, sections.testId))
@@ -670,7 +672,7 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
     const [candidates, cats] = await Promise.all([
       db.query.tests.findMany({
         where,
-        orderBy: [PINNED_FIRST, ...BY_NUMBER],
+        orderBy: [ARRANGED, PINNED_FIRST, ...BY_NUMBER],
         with: testWith as any
       }),
       db.selectDistinct({ c: tests.category }).from(tests)
@@ -686,7 +688,7 @@ export async function listTests(query: Body, opts: { publishedOnly?: boolean, te
     const [pageRows, [total], [full], cats] = await Promise.all([
       db.query.tests.findMany({
         where, limit, offset,
-        orderBy: opts.publishedOnly ? [PINNED_FIRST, ...BY_NUMBER] : [PINNED_FIRST, desc(tests.updatedAt)],
+        orderBy: opts.publishedOnly ? [ARRANGED, PINNED_FIRST, ...BY_NUMBER] : [PINNED_FIRST, desc(tests.updatedAt)],
         with: testWith as any
       }),
       db.select({ n: count() }).from(tests).where(where),
@@ -992,4 +994,24 @@ export async function reorderItems(testId: string, skillName: string, ids: strin
     for (const [index, id] of ids.entries()) await tx.update(sectionItems).set({ position: index + 1 }).where(eq(sectionItems.id, id))
   })
   return getTest(testId)
+}
+
+/**
+ * The published public tests of an exam in the catalogue's order, for arranging it (admins): each
+ * with whether it was placed by hand yet.
+ */
+export async function catalogueOrder(exam: unknown) {
+  const rows = await useDb().select({ id: tests.id, slug: tests.slug, title: tests.title, access: tests.access, category: tests.category, module: tests.module, pinnedAt: tests.pinnedAt, sortOrder: tests.sortOrder })
+    .from(tests)
+    .where(and(eq(tests.status, 'PUBLISHED'), eq(tests.visibility, 'PUBLIC'), testExamFilter(exam)))
+    .orderBy(ARRANGED, PINNED_FIRST, ...BY_NUMBER)
+  return rows.map(({ pinnedAt, sortOrder, ...r }) => ({ ...r, pinned: !!pinnedAt, arranged: sortOrder != null }))
+}
+
+/** Puts the given tests in this order in the catalogue (1 first). Tests not named keep their place. */
+export async function setCatalogueOrder(ids: string[]) {
+  if (!ids.length) return 0
+  const values = sql.join(ids.map((id, i) => sql`(${id}::uuid, ${i + 1}::int)`), sql`, `)
+  await useDb().execute(sql`update ${tests} set sort_order = v.n from (values ${values}) as v(id, n) where ${tests.id} = v.id`)
+  return ids.length
 }

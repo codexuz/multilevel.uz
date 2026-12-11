@@ -137,7 +137,7 @@ export default defineNuxtConfig({
       }
     },
     scheduledTasks: {
-      '7 * * * *': ['live:mocks', 'reminders:marking', 'reminders:work'],
+      '7 * * * *': ['live:mocks', 'reminders:marking', 'reminders:work', 'reminders:missed-work'],
       // Online classes starting soon.
       '*/5 * * * *': ['lessons:remind'],
       // 07:15 in Tashkent: warn/purge student accounts inactive > 30 days.

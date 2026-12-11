@@ -180,7 +180,10 @@ const fmt = (d: string) => new Date(d).toLocaleString(locale.value, { day: 'nume
             </div>
           </fieldset>
           <div class="grid sm:grid-cols-[14rem_1fr] gap-3">
-            <UFormField :label="t('authoring.assign.due')">
+            <UFormField
+              :label="t('authoring.assign.due')"
+              :help="t('centre.dueHelp')"
+            >
               <UInput
                 v-model="due"
                 type="datetime-local"

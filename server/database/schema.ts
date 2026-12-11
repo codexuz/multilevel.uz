@@ -112,6 +112,11 @@ export const tests = pgTable('tests', {
   publishedAt: timestamp('published_at', { withTimezone: true }),
   /** Non-null when pinned; pinned tests are shown first (most recently pinned at the top). */
   pinnedAt: timestamp('pinned_at', { withTimezone: true }),
+  /**
+   * Its place in the catalogue, as an admin arranged it (1 first). Null until it is arranged: those
+   * come first (pinned, then by the numbers in the title), so a new test shows at the top.
+   */
+  sortOrder: integer('sort_order'),
   createdAt: created(),
   updatedAt: updated()
 }, t => [
@@ -465,6 +470,8 @@ export const assignments = pgTable('assignments', {
   dueAt: timestamp('due_at', { withTimezone: true }),
   /** When the students who had not handed it in were reminded that it is due soon (once). */
   dueRemindedAt: timestamp('due_reminded_at', { withTimezone: true }),
+  /** When the teacher was sent who had not handed it in after it was due (once). */
+  missedReportedAt: timestamp('missed_reported_at', { withTimezone: true }),
   createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: created()
 }, t => [index('assignments_group_idx').on(t.groupId, t.createdAt)])
@@ -1856,4 +1863,20 @@ export const dictationAttempts = pgTable('dictation_attempts', {
 }, t => [
   index('dictation_attempts_user_idx').on(t.userId, t.createdAt),
   index('dictation_attempts_dictation_idx').on(t.dictationId, t.createdAt)
+])
+
+/**
+ * Time spent in the app: per user, Tashkent day and page (the route's pattern, as /tests/[slug]/READING),
+ * the seconds the page was open and in use (visible, and touched or playing in the last few minutes)
+ * and how many times it was opened. Admins are not counted.
+ */
+export const usageDaily = pgTable('usage_daily', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  day: date('day', { mode: 'string' }).notNull(),
+  path: text('path').notNull(),
+  seconds: integer('seconds').notNull().default(0),
+  views: integer('views').notNull().default(0)
+}, t => [
+  primaryKey({ columns: [t.userId, t.day, t.path] }),
+  index('usage_daily_day_idx').on(t.day)
 ])

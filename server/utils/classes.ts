@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { randomBytes } from 'node:crypto'
-import { and, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { assignmentPieces, assignments, attempts, classGroups, classMembers, courseLessons, courses, dictationAttempts, dictations, exerciseAttempts, grammarGames, grammarPlays, grammarQuestions, grammarTopics, lessonExercises, taskSubmissions, teacherTasks, tests, users, vocabAttempts, vocabCards, vocabDecks } from '../database/schema'
 import { deckHomeworkResult, dictationHomeworkResult, grammarHomeworkResult } from '../../shared/utils/authoring'
 
@@ -472,4 +472,51 @@ export async function sendWorkDueReminders(now = new Date()) {
     }
   }
   return { assignments: due.length, sent }
+}
+
+/** A week after work with no due date was set, its teacher hears who has not done it. */
+export const UNDATED_WORK_REPORT_DAYS = 7
+
+/**
+ * Once homework is due (or, with no due date, a week after it was set), the class's teacher gets one
+ * message: who has not handed it all in, and how much of it each did. Work due more than two days
+ * ago, or in an archived class, is not reported; nor work everyone did. Students who joined after it
+ * was due are not counted.
+ */
+export async function sendMissedWorkReports(now = new Date()) {
+  const db = useDb()
+  const DAY = 86_400_000
+  const undated = UNDATED_WORK_REPORT_DAYS * DAY
+  const rows = await db.select({ a: assignments, group: classGroups.name, teacherId: classGroups.teacherId }).from(assignments)
+    .innerJoin(classGroups, eq(classGroups.id, assignments.groupId))
+    .where(and(isNull(assignments.missedReportedAt), eq(classGroups.archived, false), or(
+      and(lte(assignments.dueAt, now), gt(assignments.dueAt, new Date(now.getTime() - 2 * DAY))),
+      and(isNull(assignments.dueAt), lte(assignments.createdAt, new Date(now.getTime() - undated)), gt(assignments.createdAt, new Date(now.getTime() - undated - 2 * DAY)))
+    )))
+    .limit(200)
+  let sent = 0
+  for (const { a, group, teacherId } of rows) {
+    await db.update(assignments).set({ missedReportedAt: now }).where(eq(assignments.id, a.id))
+    const due = a.dueAt ?? new Date(a.createdAt.getTime() + undated)
+    const members = await db.select({ id: users.id, name: users.name, email: users.email }).from(classMembers)
+      .innerJoin(users, eq(users.id, classMembers.userId))
+      .where(and(eq(classMembers.groupId, a.groupId), lte(classMembers.joinedAt, due)))
+    const students = members.filter(m => m.id !== teacherId)
+    if (!students.length) continue
+    const pieces = (await piecesOf([a])).get(a.id) ?? []
+    if (!pieces.length) continue
+    const progress = await assignmentProgress(a, pieces, students.map(m => m.id))
+    const missing = students
+      .map(m => ({ name: m.name?.trim() || m.email || 'Student', done: Object.keys(progress.get(m.id) ?? {}).filter(k => pieces.some(p => p.id === k)).length, of: pieces.length }))
+      .filter(m => m.done < m.of)
+      .sort((x, y) => y.done - x.done || x.name.localeCompare(y.name))
+    if (!missing.length) continue
+    const ok = await notifyUser(teacherId, l => ({
+      text: MSG.missedWork(l, group, MSG.workList(l, pieces), due, students.length, missing),
+      path: `/classes/${a.groupId}?tab=assignments`,
+      button: MSG.openClass[l]
+    })).catch(() => false)
+    if (ok) sent++
+  }
+  return { assignments: rows.length, sent }
 }

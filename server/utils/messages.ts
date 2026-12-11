@@ -210,6 +210,24 @@ export const MSG = {
     return named.join('; ') + (more > 0 ? ({ en: ` and ${more} more`, uz: ` va yana ${more} ta`, ru: ` и ещё ${more}` })[l] : '')
   },
   start: { en: 'Start', uz: 'Boshlash', ru: 'Начать' },
+  /**
+   * To the teacher once homework is due: who has not handed it in (all of it), numbered, the ones who
+   * did some of it marked. At most 40 names, then how many more.
+   */
+  missedWork: (l: Locale, group: string, what: string, due: Date, total: number, missing: { name: string, done: number, of: number }[]) => {
+    const head = ({
+      en: `📋 <b>Homework not done: ${missing.length} of ${total}</b>\n${escapeHtml(group)} · ${what}\nIt was due ${dayText(l, due, true)}.`,
+      uz: `📋 <b>Vazifa bajarilmadi: ${total} tadan ${missing.length} tasi</b>\n${escapeHtml(group)} · ${what}\nMuddat ${dayText(l, due, true)} edi.`,
+      ru: `📋 <b>Домашнее задание не сдали: ${missing.length} из ${total}</b>\n${escapeHtml(group)} · ${what}\nСрок был ${dayText(l, due, true)}.`
+    })[l]
+    const part = (m: { done: number, of: number }) => (m.done > 0
+      ? ({ en: ` — did ${m.done} of ${m.of}`, uz: ` — ${m.of} tadan ${m.done} tasini bajardi`, ru: ` — сделал(а) ${m.done} из ${m.of}` })[l]
+      : '')
+    const shown = missing.slice(0, 40).map((m, i) => `${i + 1}. ${escapeHtml(m.name)}${part(m)}`)
+    const more = missing.length - shown.length
+    return `${head}\n\n${shown.join('\n')}${more > 0 ? ({ en: `\n…and ${more} more`, uz: `\n…va yana ${more} kishi`, ru: `\n…и ещё ${more}` })[l] : ''}`
+  },
+  openClass: { en: 'Open the class', uz: 'Guruhni ochish', ru: 'Открыть группу' },
   /** Class work due within a day that the student has not handed in. */
   workDue: (l: Locale, group: string, what: string, due: Date) => ({
     en: `⏰ <b>Due soon: ${what}</b>

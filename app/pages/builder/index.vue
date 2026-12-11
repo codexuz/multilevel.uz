@@ -12,6 +12,8 @@ definePageMeta({ middleware: 'teacher' })
 const { t } = useI18n()
 const { me } = useMe()
 const isAdmin = computed(() => me.value?.role === 'admin')
+/** Catalogue order (admins): arranging the published tests of the exam. */
+const orderOpen = ref(false)
 useSeoMeta({ title: () => (isAdmin.value ? 'Test builder' : t('panel.myTests')), robots: 'noindex' })
 
 const route = useRoute()
@@ -321,6 +323,15 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
           variant="outline"
           class="max-sm:hidden"
           @click="importInput?.click()"
+        />
+        <UButton
+          v-if="isAdmin"
+          label="Catalogue order"
+          icon="i-lucide-arrow-down-up"
+          color="neutral"
+          variant="outline"
+          data-testid="catalogue-order-open"
+          @click="orderOpen = true"
         />
       </template>
       <template v-if="tab === 'speaking'">
@@ -839,6 +850,11 @@ const createLabel = computed(() => ({ tests: exam.value === 'IELTS' ? 'New IELTS
       v-model:open="speakingImport"
       :exam="exam"
       @imported="refresh"
+    />
+    <BuilderCatalogueOrder
+      v-if="isAdmin"
+      v-model:open="orderOpen"
+      :exam="exam"
     />
   </AppPage>
 </template>

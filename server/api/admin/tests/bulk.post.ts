@@ -32,7 +32,8 @@ export default defineEventHandler(async (event) => {
       else if (action === 'DRAFT') await setStatus(id, 'DRAFT')
       else if (action === 'ARCHIVE') await setStatus(id, 'ARCHIVED')
       else if (action === 'DELETE') await deleteTest(id)
-      else if (action === 'PIN') await db.update(tests).set({ pinnedAt: new Date(), updatedAt: new Date() }).where(eq(tests.id, id))
+      // Pinned goes to the top: out of the arranged order, first among the tests not arranged.
+      else if (action === 'PIN') await db.update(tests).set({ pinnedAt: new Date(), sortOrder: null, updatedAt: new Date() }).where(eq(tests.id, id))
       else if (action === 'UNPIN') await db.update(tests).set({ pinnedAt: null, updatedAt: new Date() }).where(eq(tests.id, id))
       else await db.update(tests).set({ access: action, updatedAt: new Date() }).where(eq(tests.id, id))
       done++
