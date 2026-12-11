@@ -70,7 +70,6 @@ useSeoMeta({
       <NuxtPage />
     </NuxtLayout>
     <ClientOnly>
-      <WordsFloatingWidget />
       <GuideVideo />
     </ClientOnly>
   </UApp>

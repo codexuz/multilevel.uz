@@ -1554,15 +1554,19 @@ export const grammarPlays = pgTable('grammar_plays', {
   index('grammar_plays_topic_idx').on(t.topicId, t.createdAt)
 ])
 
-// ---------- video_guides: a short video on how to use one of the student app's main pages (admins) ----------
-export const videoGuides = pgTable('video_guides', {
-  /** Which page it explains: one of GUIDE_PAGES (tests, results, words, discover). */
-  page: text('page').primaryKey(),
+// ---------- guide_videos: a short how-to video, shown on the student and teacher pages an admin picks ----------
+export const guideVideos = pgTable('guide_videos', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Heading over the video; the page's name is used when empty. */
+  title: text('title'),
   /** A YouTube or Vimeo address, or a video file (uploaded here or pasted). */
   url: text('url').notNull(),
-  /** Optional heading over the video; the page's name is used when empty. */
-  title: text('title'),
+  /** Where it shows: GUIDE_PAGES keys, "student:/tests" or "teacher:/builder" (shared/utils/guides.ts). */
+  pages: text('pages').array().notNull().default([]),
+  /** Its place among the guides of a page with more than one (lowest first). */
+  position: integer('position').notNull().default(0),
   updatedById: uuid('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
   updatedAt: updated()
 })
 
