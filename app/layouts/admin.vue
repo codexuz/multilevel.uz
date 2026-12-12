@@ -28,6 +28,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.broadcasts'), icon: 'i-lucide-megaphone', to: '/admin/broadcasts' },
   { label: t('panel.packs'), icon: 'i-lucide-layers', to: '/admin/packs' },
   { label: t('panel.promos'), icon: 'i-lucide-ticket-percent', to: '/admin/promos' },
+  { label: t('panel.ads'), icon: 'i-lucide-badge-dollar-sign', to: '/admin/ads' },
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/admin/courses' },
   { label: t('grammar.nav'), icon: 'i-lucide-compass', to: '/admin/grammar' },
   {

@@ -130,6 +130,27 @@ or closed, and are kept per user, day and page in `usage_daily`. A page is its r
 (`/tests/[slug]/READING`), never a test's own address; features group pages
 (`shared/utils/usage.ts`). Admins are not counted.
 
+### Ads
+
+`/admin/ads` (admins) runs our own ads: sponsor cards, labelled "Ad", and our own promotions,
+labelled "From Mockmee". Each ad has a heading, a line of text, an optional picture (uploaded or an
+https link), a link (https, or a page of the site), a button label, start and end dates, a priority
+(0–10) and a cap on how many times a day one person sees it. It shows only in the places ticked for
+it: the student dashboard, the test catalogue, the result page after a score, Discover, the public
+answer pages and the teacher dashboard. There are no ad places on exam screens, reviews, sign-in or
+onboarding. It can be limited to students, teachers or visitors who are not signed in; to Multilevel
+or IELTS; to a language; and to people who have bought something, or who have not.
+
+A page has one `<AdSlot placement="…" />` at most (`app/components/AdSlot.vue`). It asks
+`GET /api/ads` for the ad that fits this person there: their targeting, today's cap, and any ads they
+hid today on this device. The highest priority wins, then the ad they have seen least today. A view
+counts once half the card has been on screen for a second (`POST /api/ads/:id/view`). Clicks go
+through `/api/ads/:id/click`, which counts them and redirects to the link; links off the site open in
+a new tab with `rel="sponsored nofollow noopener"`. Visitors who are not signed in are told apart by
+an `adv` cookie, and admins are never counted. Numbers are kept per ad, day and place (`ad_daily`)
+and per ad, person and day (`ad_viewers`). From those, each ad's panel shows views, clicks, click
+rate and people reached, by day and by place, with a CSV report to send the advertiser.
+
 ### Catalogue order
 
 On the builder's Tests tab, admins have **Catalogue order**: the exam's published public tests in the

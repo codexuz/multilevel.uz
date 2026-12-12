@@ -207,6 +207,8 @@ useSeoMeta({
 
       <LiveMockBanner :exam="exam" />
 
+      <AdSlot placement="tests" />
+
       <UCard
         v-if="loggedIn && teacherTests?.items?.length"
         data-testid="teacher-tests-section"

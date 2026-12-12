@@ -42,7 +42,9 @@ onMounted(() => {
       v-else-if="view"
       :view="view"
       :review-to="`/tests/${slug}/${skill.toLowerCase()}/review`"
-    />
+    >
+      <AdSlot placement="result" />
+    </ResultSummary>
     <UEmpty
       v-else
       icon="i-lucide-cloud-off"

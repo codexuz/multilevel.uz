@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 
-type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission' | 'guide-video'
+type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission' | 'guide-video' | 'ad-image'
 const STAFF_PURPOSES: Purpose[] = ['test-audio', 'test-asset']
 const TEACHER_PURPOSES: Purpose[] = ['course-file', 'course-audio', 'course-media', 'course-image', 'assignment-file']
-const ADMIN_PURPOSES: Purpose[] = ['guide-video']
+const ADMIN_PURPOSES: Purpose[] = ['guide-video', 'ad-image']
 
 const PREFIX: Record<Purpose, string> = {
   'test-audio': 'tests/audio',
@@ -17,7 +17,8 @@ const PREFIX: Record<Purpose, string> = {
   'course-image': 'courses/images',
   'assignment-file': 'courses/assignments',
   'assignment-submission': 'courses/submissions',
-  'guide-video': 'guides'
+  'guide-video': 'guides',
+  'ad-image': 'ads'
 }
 
 const ASSIGNMENT_DOC_MIMES = [
@@ -58,7 +59,9 @@ const ALLOWED: Record<Purpose, (mime: string) => boolean> = {
   'assignment-file': isSafeAssignmentMime,
   'assignment-submission': isSafeAssignmentMime,
   // The main pages' video guides (admins).
-  'guide-video': mime => ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime)
+  'guide-video': mime => ['video/mp4', 'video/webm', 'video/quicktime'].includes(mime),
+  // Pictures of ads (admins).
+  'ad-image': mime => ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mime)
 }
 
 const EXT_BY_TYPE: Record<string, string> = {

@@ -172,6 +172,8 @@ async function hide(s: Sample) {
         </div>
       </section>
 
+      <AdSlot placement="answers" />
+
       <section v-if="p.related.length">
         <h2 class="text-lg font-semibold text-highlighted mb-3">
           {{ t('answers.moreTasks', { task: name }) }}
