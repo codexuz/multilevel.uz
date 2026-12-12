@@ -175,6 +175,8 @@ const { data: myGroups } = await useMyGroups()
           />
         </div>
 
+        <AdSlot placement="dashboard" />
+
         <!-- Skill Progress Breakdown -->
         <UCard :ui="{ body: 'p-4 sm:p-5 flex flex-col gap-4' }">
           <div class="flex items-center justify-between gap-2">

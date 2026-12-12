@@ -1811,7 +1811,8 @@
     "feedback": "Xatolik va fikrlar",
     "myTests": "Mening testlarim",
     "videoGuides": "Video qo‘llanmalar",
-    "usage": "Foydalanish"
+    "usage": "Foydalanish",
+    "ads": "Reklama"
   },
   "builder": {
     "addLine": "Qo‘shish",
@@ -4539,5 +4540,12 @@
     "listenFreely": "Javoblarni ko‘rib turib erkin qayta tinglang",
     "restored": "Oldingi javoblaringiz tiklandi. To‘xtagan joyingizdan davom eting.",
     "keptHere": "Javoblaringiz tekshirguningizcha shu qurilmada saqlanadi"
+  },
+  "ads": {
+    "label": "Reklama",
+    "house": "Mockmee’dan",
+    "hide": "Bu reklamani yashirish",
+    "open": "Batafsil",
+    "hidden": "Reklama bugunga yashirildi"
   }
 }

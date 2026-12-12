@@ -105,6 +105,10 @@ onBeforeUnmount(() => off?.())
         :exam="data.exam"
         :attempt-id="id"
       />
+      <AdSlot
+        v-if="!someoneElse"
+        placement="result"
+      />
     </ResultSummary>
   </AppPage>
 </template>

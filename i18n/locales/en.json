@@ -1811,7 +1811,8 @@
     "feedback": "Reports & Feedback",
     "myTests": "My tests",
     "videoGuides": "Video guides",
-    "usage": "Usage"
+    "usage": "Usage",
+    "ads": "Ads"
   },
   "builder": {
     "addLine": "Add",
@@ -4539,5 +4540,12 @@
     "listenFreely": "Listen again freely while you look at the answers",
     "restored": "Your answers from last time are back. Go on where you stopped.",
     "keptHere": "Your answers are kept on this device until you check them"
+  },
+  "ads": {
+    "label": "Ad",
+    "house": "From Mockmee",
+    "hide": "Hide this ad",
+    "open": "Learn more",
+    "hidden": "Ad hidden for today"
   }
 }

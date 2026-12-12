@@ -159,6 +159,8 @@ const typeOf = (n: number) => p.value!.groups.find(g => g.numbers.includes(n))?.
         </ol>
       </section>
 
+      <AdSlot placement="answers" />
+
       <section v-if="p.related.length">
         <h2 class="text-lg font-semibold text-highlighted mb-3">
           {{ t('answers.more', { skill: kindName }) }}

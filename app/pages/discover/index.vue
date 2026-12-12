@@ -160,6 +160,8 @@ function resetFilters() {
         </UDropdownMenu>
       </div>
 
+      <AdSlot placement="discover" />
+
       <!-- Filter Bar: Type Tabs + CEFR Level + Category -->
       <div class="flex flex-wrap items-center gap-2.5 pt-1">
         <UTabs

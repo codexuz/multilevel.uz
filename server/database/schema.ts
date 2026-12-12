@@ -1880,3 +1880,62 @@ export const usageDaily = pgTable('usage_daily', {
   primaryKey({ columns: [t.userId, t.day, t.path] }),
   index('usage_daily_day_idx').on(t.day)
 ])
+
+/**
+ * Ads: a sponsor's (or Mockmee's own) card shown in the app's ad places to the people it targets:
+ * students, teachers or visitors not signed in; an exam; a language; buyers or not. It runs between
+ * its dates while active; among those that fit, the higher priority shows first, and nobody sees one
+ * more than daily_cap times a day (0: no limit).
+ */
+export const ads = pgTable('ads', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** SPONSOR (labelled "Ad") | HOUSE (Mockmee's own promotion). */
+  kind: text('kind').notNull().default('SPONSOR'),
+  /** Who paid for it, for the admins' list and reports. */
+  advertiser: text('advertiser'),
+  title: text('title').notNull(),
+  body: text('body'),
+  imageUrl: text('image_url'),
+  /** Where a click goes: https://… or a page of the site (/packs/…). */
+  linkUrl: text('link_url').notNull(),
+  ctaLabel: text('cta_label'),
+  /** The ad places it shows in (shared/utils/ads.ts). */
+  placements: text('placements').array().notNull().default([]),
+  /** student | teacher | guest; empty: everyone. */
+  audiences: text('audiences').array().notNull().default([]),
+  /** IELTS | MULTILEVEL; empty: any exam. */
+  exams: text('exams').array().notNull().default([]),
+  /** uz | ru | en (the site's language); empty: any. */
+  locales: text('locales').array().notNull().default([]),
+  /** ALL | FREE (has bought nothing) | PAYING (has bought something). */
+  buyers: text('buyers').notNull().default('ALL'),
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  active: boolean('active').notNull().default(true),
+  priority: integer('priority').notNull().default(0),
+  dailyCap: integer('daily_cap').notNull().default(3),
+  createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [index('ads_active_idx').on(t.active)])
+
+/** An ad's views (seen on screen) and clicks per Tashkent day and place. */
+export const adDaily = pgTable('ad_daily', {
+  adId: uuid('ad_id').notNull().references(() => ads.id, { onDelete: 'cascade' }),
+  day: date('day', { mode: 'string' }).notNull(),
+  placement: text('placement').notNull(),
+  views: integer('views').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0)
+}, t => [primaryKey({ columns: [t.adId, t.day, t.placement] })])
+
+/**
+ * How often one person saw and clicked an ad on a day: the daily limit, and how many people an ad
+ * reached. A person is a user id, or for a visitor not signed in a random id kept in a cookie.
+ */
+export const adViewers = pgTable('ad_viewers', {
+  adId: uuid('ad_id').notNull().references(() => ads.id, { onDelete: 'cascade' }),
+  viewer: text('viewer').notNull(),
+  day: date('day', { mode: 'string' }).notNull(),
+  views: integer('views').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0)
+}, t => [primaryKey({ columns: [t.adId, t.viewer, t.day] }), index('ad_viewers_day_idx').on(t.day)])
