@@ -159,7 +159,6 @@ function begin() {
       <TalkOrb
         :state="call.state.value"
         :level="call.level.value"
-        :bands="call.bands"
         class="w-[min(26rem,92vw)] -my-10"
         data-testid="talk-orb"
       />
@@ -398,8 +397,8 @@ function begin() {
 <style scoped>
 .talk {
   background:
-    radial-gradient(60rem 40rem at 50% 40%, color-mix(in oklab, var(--ui-primary) 45%, transparent), transparent 70%),
-    #0b0b1a;
+    radial-gradient(50rem 34rem at 50% 38%, rgb(47 99 240 / .16), transparent 70%),
+    #070912;
 }
 .talk-ctl { width: 3.5rem; height: 3.5rem; border-radius: 9999px; justify-content: center; background: rgb(255 255 255 / .12); color: white; }
 .talk-ctl:hover { background: rgb(255 255 255 / .2); }

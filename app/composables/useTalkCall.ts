@@ -71,31 +71,6 @@ export function useTalkCall() {
     for (const v of buf) sum += v * v
     return Math.min(1, Math.sqrt(sum / buf.length) * 4)
   }
-  /**
-   * The voice of whoever is talking now, as `out.length` bands from about 150 Hz to 4 kHz (0..1),
-   * for the orb's edge. Silent while muted or between turns.
-   */
-  let bins: Uint8Array<ArrayBuffer> | null = null
-  function bands(out: Float32Array) {
-    out.fill(0)
-    const a = state.value === 'speaking' ? voiceLevel : state.value === 'listening' && !muted.value ? micLevel : null
-    if (!a || !ctx) return out
-    if (!bins || bins.length !== a.frequencyBinCount) bins = new Uint8Array(a.frequencyBinCount)
-    a.getByteFrequencyData(bins)
-    const hz = ctx.sampleRate / a.fftSize
-    const lo = Math.max(1, Math.floor(150 / hz))
-    const hi = Math.min(bins.length - 1, Math.ceil(4000 / hz))
-    for (let b = 0; b < out.length; b++) {
-      // Spaced on a log scale, as the ear hears them.
-      const from = Math.floor(lo * (hi / lo) ** (b / out.length))
-      const to = Math.max(from + 1, Math.floor(lo * (hi / lo) ** ((b + 1) / out.length)))
-      let sum = 0
-      for (let i = from; i < to; i++) sum += bins[i]!
-      out[b] = Math.min(1, (sum / (to - from) / 255) ** 1.4 * 1.6)
-    }
-    return out
-  }
-
   function meter() {
     const target = state.value === 'speaking' ? rms(voiceLevel) : muted.value ? 0 : rms(micLevel)
     level.value = level.value * 0.7 + target * 0.3
@@ -202,13 +177,11 @@ export function useTalkCall() {
     const mic = ctx.createMediaStreamSource(stream)
     micLevel = ctx.createAnalyser()
     micLevel.fftSize = 512
-    micLevel.smoothingTimeConstant = 0.75
     capture = new AudioWorkletNode(ctx, 'pcm-capture')
     mic.connect(micLevel)
     mic.connect(capture)
     voiceLevel = ctx.createAnalyser()
     voiceLevel.fftSize = 512
-    voiceLevel.smoothingTimeConstant = 0.75
     voiceLevel.connect(ctx.destination)
     playHead = ctx.currentTime
 
@@ -263,5 +236,5 @@ export function useTalkCall() {
     finish('ended')
   })
 
-  return { state, error, lines, topic, left, remaining, live, muted, level, bands, sessionId, seconds, start, stop }
+  return { state, error, lines, topic, left, remaining, live, muted, level, sessionId, seconds, start, stop }
 }
