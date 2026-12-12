@@ -4697,7 +4697,9 @@
     "typing": "Mee yozmoqda",
     "left": "Bugun {limit} tadan {n} ta xabar qoldi",
     "disclaimer": "Mee ham xato qilishi mumkin, muhim javoblarni tekshiring.",
-    "failed": "Mee javob bera olmadi. Qaytadan urinib ko‘ring."
+    "failed": "Mee javob bera olmadi. Qaytadan urinib ko‘ring.",
+    "helloName": "Salom, {name}! Men Mee. Bugun nima ustida ishlaymiz?",
+    "back": "Ilovaga qaytish"
   },
   "calc": {
     "title": "Ball kalkulyatori",
@@ -4753,5 +4755,36 @@
     "seoTitle": "{exam} bepul ball kalkulyatori",
     "seoMultilevel": "Multilevel balingizni hisoblang: to‘g‘ri javoblardan ball, 75 dan umumiy ball va CEFR darajangiz (B1, B2, C1). Bepul, to‘liq ball jadvali bilan.",
     "seoIelts": "IELTS bandingizni hisoblang: Listening va Reading’dagi to‘g‘ri javoblardan band, umumiy band va CEFR darajasi. Academic va General Training jadvallari."
+  },
+  "tutorWidget": {
+    "open": "Mee'dan so'rash",
+    "sub": "Shu test bo'yicha AI ustozingiz",
+    "fullPage": "To'liq sahifada ochish",
+    "hello": "Qiynaldingizmi? Shu test haqida so'rang",
+    "lead": "Men testni va hozirgacha yozgan javoblaringizni ko'raman. Javobni emas, maslahat beraman — o'ylashni o'zingiz qilasiz.",
+    "starters": {
+      "explain": "Shu qismni tushuntir",
+      "hint": "Maslahat ber",
+      "check": "Javoblarimni tekshir",
+      "words": "Qiyin so'zlar",
+      "plan": "Javobimni rejalashtir",
+      "draft": "Qoralamamni tekshir",
+      "phrases": "Foydali iboralar",
+      "model": "Namuna ko'rsat",
+      "ideas": "G'oyalar ber",
+      "fluency": "Ravonroq gapirish"
+    },
+    "prompts": {
+      "explain": "Bu qism nima haqida va savollar mendan nimani so'rayapti, tushuntirib ber. Javoblarni aytma.",
+      "hint": "Qiynalib qoldim. Hozirgi savolim uchun maslahat ber, lekin javobni aytma.",
+      "check": "Hozirgacha yozgan javoblarimga qara. Qaysilarini qayta ko'rishim kerak va nega?",
+      "words": "Shu testdagi eng qiyin 8 ta so'zni tanla va har birini oddiy qilib, misol bilan tushuntir.",
+      "plan": "Shu topshiriqqa javobimni rejalashtirishga yordam ber: fikrim, paragraflar va asosiy g'oyalar.",
+      "draft": "Qoralamamni o'qib, ballimni eng ko'p oshiradigan uchta o'zgarishni ayt.",
+      "phrases": "Shu topshiriq uchun foydali ibora va so'zlarni har biriga misol gap bilan ber.",
+      "model": "Shu topshiriqqa qisqa namunaviy javob ko'rsat va nega yaxshi ekanini tushuntir.",
+      "ideas": "Shu savollar bo'yicha gapirishim mumkin bo'lgan g'oyalarni, har biriga bir nechta foydali so'z bilan ber.",
+      "fluency": "Bu savollarga javob berganda qanday qilib ravonroq va tabiiyroq gapiraman? Bog'lovchi iboralar ber."
+    }
   }
 }

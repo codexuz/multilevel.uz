@@ -4697,7 +4697,9 @@
     "typing": "Mee is writing",
     "left": "{n} of {limit} messages left today",
     "disclaimer": "Mee can make mistakes, so check important answers.",
-    "failed": "Mee couldn't answer. Please try again."
+    "failed": "Mee couldn't answer. Please try again.",
+    "helloName": "Hi {name}, I'm Mee. What shall we work on?",
+    "back": "Back to the app"
   },
   "calc": {
     "title": "Score calculator",
@@ -4753,5 +4755,36 @@
     "seoTitle": "Free {exam} score calculator",
     "seoMultilevel": "Work out your Multilevel score: right answers to scaled scores, your overall out of 75 and your CEFR level (B1, B2, C1). Free, with the full score table.",
     "seoIelts": "Work out your IELTS band: right answers in Listening and Reading to bands, your overall band and CEFR level. Academic and General Training tables."
+  },
+  "tutorWidget": {
+    "open": "Ask Mee",
+    "sub": "Your AI tutor for this paper",
+    "fullPage": "Open in full page",
+    "hello": "Stuck? Ask me about this paper",
+    "lead": "I can see the paper and your answers so far. I'll give hints rather than answers, so you still do the thinking.",
+    "starters": {
+      "explain": "Explain this part",
+      "hint": "Give me a hint",
+      "check": "Check my answers",
+      "words": "Hard words",
+      "plan": "Plan my answer",
+      "draft": "Check my draft",
+      "phrases": "Useful phrases",
+      "model": "Show a model",
+      "ideas": "Give me ideas",
+      "fluency": "Sound more fluent"
+    },
+    "prompts": {
+      "explain": "Explain what this part is about and what the questions want from me, without giving the answers.",
+      "hint": "I'm stuck. Give me a hint for the question I'm on, but don't tell me the answer.",
+      "check": "Look at the answers I've written so far. Which ones should I look at again, and why?",
+      "words": "Pick the 8 hardest words in this paper and explain each simply, with an example.",
+      "plan": "Help me plan my answer to this task: the position, the paragraphs and the main ideas.",
+      "draft": "Read my draft and tell me the three changes that would raise my score most.",
+      "phrases": "Give me useful phrases and words for this task, with an example sentence for each.",
+      "model": "Show me a short model answer for this task and explain why it works.",
+      "ideas": "Give me ideas I could talk about for these questions, with a few useful words for each.",
+      "fluency": "How can I sound more fluent and natural when I answer these questions? Give me linking phrases."
+    }
   }
 }
