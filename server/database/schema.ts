@@ -2026,10 +2026,12 @@ export const successStories = pgTable('success_stories', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
   photoUrl: text('photo_url'),
+  /** A small face photo for the testimonial cards; initials without it. */
+  avatarUrl: text('avatar_url'),
   /** IELTS | MULTILEVEL */
   exam: text('exam').notNull(),
-  /** As written: "5.5" → "7.0", "B1 42" → "C1 66". */
-  before: text('before').notNull(),
+  /** As written: "5.5" → "7.0", "B1 42" → "C1 66". `before` is optional: a certificate shows only the result. `photoUrl` is the certificate or result poster. */
+  before: text('before'),
   after: text('after').notNull(),
   /** How long it took, as written ("3 months"). */
   period: text('period'),

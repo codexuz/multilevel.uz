@@ -578,7 +578,7 @@
     "yourResult": "Your result",
     "noResult": "No result to show",
     "noResultText": "A result for a guest is shown once, in the tab where the test was taken. Sign in to keep your results.",
-    "title": "My {accent}",
+    "title": "Learners who practised here. You can be next.",
     "titleAccent": "results",
     "all": "All results",
     "correctOf": "{correct}/{total} correct",
@@ -586,7 +586,14 @@
     "noneText": "Take a test while signed in and every result is kept here.",
     "browse": "Browse tests",
     "whose": "{name}'s result",
-    "theirAttempts": "All their attempts"
+    "theirAttempts": "All their attempts",
+    "kicker": "Real results",
+    "lead": "Results and certificates our learners shared with us after their exam.",
+    "learners": "learners have practised",
+    "sections": "sections sat and marked",
+    "gainMultilevel": "points gained on average from first to latest try",
+    "gainIelts": "band gained on average from first to latest try",
+    "cta": "Start practising"
   },
   "live": {
     "leaderboard": "Leaderboard",
@@ -1796,7 +1803,7 @@
     "testLibrary": "Test library",
     "mockSessions": "Mock sessions",
     "marking": "Marking",
-    "results": "Results",
+    "results": "Results & certificates",
     "students": "Students",
     "resources": "Resources",
     "users": "Users",

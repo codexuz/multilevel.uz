@@ -437,6 +437,9 @@ const invited = computed(() => route.query.invited === '1' && !loggedIn.value)
       </div>
     </section>
 
+    <!-- Real results: learners' posters and certificates drifting past, and live numbers -->
+    <LandingResults />
+
     <!-- The four skills -->
     <section
       :class="wrap"

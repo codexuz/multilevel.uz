@@ -30,6 +30,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.promos'), icon: 'i-lucide-ticket-percent', to: '/admin/promos' },
   { label: t('panel.ads'), icon: 'i-lucide-badge-dollar-sign', to: '/admin/ads' },
   { label: t('panel.stories'), icon: 'i-lucide-circle-dashed', to: '/admin/stories' },
+  { label: t('panel.results'), icon: 'i-lucide-award', to: '/admin/results' },
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/admin/courses' },
   { label: t('grammar.nav'), icon: 'i-lucide-compass', to: '/admin/grammar' },
   {

@@ -578,7 +578,7 @@
     "yourResult": "Natijangiz",
     "noResult": "Ko‘rsatiladigan natija yo‘q",
     "noResultText": "Mehmon natijasi test topshirilgan oynada bir marta ko‘rsatiladi. Natijalarni saqlash uchun kiring.",
-    "title": "{accent}",
+    "title": "Shu yerda tayyorlanganlar. Navbatdagisi siz bo‘lishingiz mumkin.",
     "titleAccent": "Natijalarim",
     "all": "Barcha natijalar",
     "correctOf": "{total} tadan {correct} tasi to‘g‘ri",
@@ -586,7 +586,14 @@
     "noneText": "Hisobingizga kirib test topshiring, har bir natija shu yerda saqlanadi.",
     "browse": "Testlarni ko‘rish",
     "whose": "{name} natijasi",
-    "theirAttempts": "Uning barcha natijalari"
+    "theirAttempts": "Uning barcha natijalari",
+    "kicker": "Haqiqiy natijalar",
+    "lead": "O‘quvchilarimiz imtihondan keyin biz bilan bo‘lishgan natija va sertifikatlar.",
+    "learners": "o‘quvchi mashq qildi",
+    "sections": "bo‘lim ishlandi va baholandi",
+    "gainMultilevel": "ball — birinchi va oxirgi urinish orasidagi o‘rtacha o‘sish",
+    "gainIelts": "band — birinchi va oxirgi urinish orasidagi o‘rtacha o‘sish",
+    "cta": "Mashqni boshlash"
   },
   "live": {
     "leaderboard": "Reyting",
@@ -1796,7 +1803,7 @@
     "testLibrary": "Testlar kutubxonasi",
     "mockSessions": "Mock sessiyalar",
     "marking": "Baholash",
-    "results": "Natijalar",
+    "results": "Natijalar va sertifikatlar",
     "students": "O‘quvchilar",
     "resources": "Resurslar",
     "users": "Foydalanuvchilar",
