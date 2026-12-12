@@ -1,11 +1,16 @@
 <script setup lang="ts">
+import type { PlanItem } from '#shared/utils/daily-plan'
+import { PLACEMENT, placementLevel } from '#shared/utils/placement'
+
 /**
  * Onboarding, on a page of its own (layouts/onboarding.vue), the way learning apps run it: one
  * question at a time, large choices, the progress on top and Continue at the bottom. The exam comes
  * first, since the user then only sees that exam's tests and scores; then their level (with what it
- * means, and "not sure"), how long they have learnt, and their goal (an IELTS band, or a Multilevel
- * level and score). The answers are saved before the last step, which asks to send notifications:
- * the browser's, and the Telegram bot's. Anyone signed in without an exam is sent here.
+ * means, or a quick check of ten questions to find it: shared/utils/placement.ts), how long they
+ * have learnt, and their goal (an IELTS band, or a Multilevel level and score). The answers are saved
+ * there, and the next step shows the daily plan they make (shared/utils/daily-plan.ts); the last asks
+ * to send notifications: the browser's, and the Telegram bot's. Anyone signed in without an exam is
+ * sent here.
  *
  * It opens on who they are: a student goes on as above; a teacher picks the exam they teach and
  * names their first class, which is made and opened (My classes, /classes).
@@ -42,7 +47,21 @@ const TARGET_LEVELS = [{ value: 'B1', score: 38 }, { value: 'B2', score: 51 }, {
 const { setExam } = useExam()
 const exam = ref<Exam | null>(me.value?.exam ?? null)
 const currentLevel = ref<string | null>(me.value?.currentLevel ?? null)
-const notSure = ref(false)
+/** Taking the placement check rather than choosing a level. */
+const placing = ref(false)
+const answers = ref<(number | null)[]>([])
+const question = computed(() => PLACEMENT[answers.value.length] ?? null)
+const placed = computed(() => (answers.value.length === PLACEMENT.length ? placementLevel(answers.value) : null))
+watch(placed, (l) => {
+  if (l) currentLevel.value = l
+})
+function answer(i: number | null) {
+  if (question.value) answers.value = [...answers.value, i]
+}
+function retake() {
+  answers.value = []
+  currentLevel.value = null
+}
 const learningDuration = ref<string | null>(me.value?.learningDuration ?? null)
 const targetLevel = ref<string | null>(me.value?.targetLevel ?? null)
 const targetScore = ref<number | null>(me.value?.targetScore ?? null)
@@ -53,10 +72,10 @@ const nextPath = typeof route.query.next === 'string' ? route.query.next : ''
 const who = ref<'student' | 'teacher' | null>(nextPath.startsWith('/teach') || nextPath.startsWith('/classes') ? 'teacher' : null)
 const className = ref('')
 
-type StepKey = 'who' | 'exam' | 'level' | 'duration' | 'goal' | 'notify' | 'class'
+type StepKey = 'who' | 'exam' | 'level' | 'placement' | 'duration' | 'goal' | 'plan' | 'notify' | 'class'
 const STEPS = computed<StepKey[]>(() => (who.value === 'teacher'
   ? ['who', 'exam', 'class']
-  : ['who', 'exam', 'level', 'duration', 'goal', 'notify']))
+  : ['who', 'exam', 'level', ...(placing.value ? ['placement' as const] : []), 'duration', 'goal', 'plan', 'notify']))
 const stepIndex = ref(0)
 const step = computed(() => STEPS.value[stepIndex.value]!)
 const progress = computed(() => ((stepIndex.value + 1) / STEPS.value.length) * 100)
@@ -66,6 +85,8 @@ const title = computed(() => ({
   class: t('onboarding.classTitle'),
   exam: teacher.value ? t('onboarding.sExamTitleTeacher') : t('onboarding.sExamTitle'),
   level: t('onboarding.s1Title'),
+  placement: placed.value ? t('onboarding.placeResult', { level: placed.value }) : t('onboarding.placeTitle'),
+  plan: t('onboarding.planTitle'),
   duration: t('onboarding.s2Title'),
   goal: exam.value === 'IELTS' ? t('onboarding.sBandTitle') : t('onboarding.s3Title'),
   notify: t('onboarding.notifyTitle')
@@ -75,6 +96,8 @@ const lead = computed(() => ({
   class: t('onboarding.classText'),
   exam: teacher.value ? t('onboarding.sExamTextTeacher') : t('onboarding.sExamText'),
   level: t('onboarding.s1Text'),
+  placement: placed.value ? t(`onboarding.can.${placed.value}`) : t('onboarding.placeText'),
+  plan: plan.value ? t('onboarding.planText', { n: plan.value.minutes }, plan.value.minutes) : t('onboarding.planLoading'),
   duration: t('onboarding.s2Text'),
   goal: exam.value === 'IELTS' ? t('onboarding.sBandText') : t('onboarding.goalText'),
   notify: t('onboarding.notifyText')
@@ -85,7 +108,9 @@ const canContinue = computed(() => ({
   who: !!who.value,
   class: true,
   exam: !!exam.value,
-  level: !!currentLevel.value || notSure.value,
+  level: !!currentLevel.value || placing.value,
+  placement: !!placed.value,
+  plan: true,
   duration: !!learningDuration.value,
   goal: goalChosen.value,
   notify: true
@@ -100,7 +125,7 @@ async function save() {
       method: 'POST',
       body: {
         exam: exam.value,
-        currentLevel: notSure.value ? null : currentLevel.value,
+        currentLevel: currentLevel.value,
         learningDuration: learningDuration.value,
         targetLevel: exam.value === 'IELTS' ? null : targetLevel.value,
         targetScore: exam.value === 'IELTS' ? null : targetScore.value,
@@ -139,6 +164,24 @@ async function next() {
   if (step.value === 'goal' && !(await save())) return
   if (step.value === 'notify') return finish()
   stepIndex.value += 1
+  if (step.value === 'plan') loadPlan()
+}
+
+// ─── The daily plan their answers make ───
+const plan = ref<{ items: PlanItem[], minutes: number } | null>(null)
+const planExam = ref<string | null>(null)
+const planFailed = ref(false)
+const planTask = usePlanTask()
+async function loadPlan() {
+  planFailed.value = false
+  try {
+    const res = await $fetch<{ exam: { exam: string } | null, plan: { items: PlanItem[], minutes: number } | null }>('/api/me/today')
+    plan.value = res.plan
+    planExam.value = res.exam?.exam ?? null
+    if (!res.plan) planFailed.value = true
+  } catch {
+    planFailed.value = true
+  }
 }
 function back() {
   if (stepIndex.value > 0 && step.value !== 'notify') stepIndex.value -= 1
@@ -324,7 +367,7 @@ async function openBot() {
             </button>
           </div>
 
-          <!-- Their level, with what each means, or "not sure" -->
+          <!-- Their level, with what each means, or the quick check to find it -->
           <div
             v-else-if="step === 'level'"
             class="flex flex-col gap-3"
@@ -333,32 +376,181 @@ async function openBot() {
               v-for="level in LEVELS"
               :key="level"
               type="button"
-              :aria-pressed="currentLevel === level && !notSure"
+              :aria-pressed="currentLevel === level && !placing"
               class="flex items-center gap-4 rounded-2xl p-4 text-left bg-default ring-2 transition focus-visible:outline-3 focus-visible:outline-primary/40"
-              :class="currentLevel === level && !notSure ? 'ring-primary' : 'ring-default hover:ring-primary/40'"
-              @click="() => { currentLevel = level; notSure = false }"
+              :class="currentLevel === level && !placing ? 'ring-primary' : 'ring-default hover:ring-primary/40'"
+              @click="() => { currentLevel = level; placing = false }"
             >
               <span
                 class="size-12 shrink-0 rounded-xl grid place-items-center text-lg font-bold"
-                :class="currentLevel === level && !notSure ? 'bg-primary text-inverted' : 'bg-elevated text-highlighted'"
+                :class="currentLevel === level && !placing ? 'bg-primary text-inverted' : 'bg-elevated text-highlighted'"
               >{{ level }}</span>
               <span class="text-toned">{{ t(`onboarding.can.${level}`) }}</span>
             </button>
             <button
               type="button"
-              :aria-pressed="notSure"
-              class="flex items-center gap-4 rounded-2xl p-4 text-left bg-default ring-2 transition"
-              :class="notSure ? 'ring-primary' : 'ring-default hover:ring-primary/40'"
-              @click="() => { notSure = true; currentLevel = null }"
+              :aria-pressed="placing"
+              data-testid="place-offer"
+              class="flex items-center gap-4 rounded-2xl p-4 text-left bg-default ring-2 transition focus-visible:outline-3 focus-visible:outline-primary/40"
+              :class="placing ? 'ring-primary' : 'ring-default hover:ring-primary/40'"
+              @click="() => { placing = true; currentLevel = placed }"
             >
-              <span class="size-12 shrink-0 rounded-xl grid place-items-center bg-elevated text-highlighted">
+              <span
+                class="size-12 shrink-0 rounded-xl grid place-items-center"
+                :class="placing ? 'bg-primary text-inverted' : 'bg-primary/10 text-primary'"
+              >
                 <UIcon
-                  name="i-lucide-circle-help"
+                  name="i-lucide-list-checks"
                   class="size-6"
                 />
               </span>
-              <span class="text-toned">{{ t('onboarding.notSure') }}</span>
+              <span class="min-w-0">
+                <span class="block font-semibold text-highlighted">{{ t('onboarding.placeOffer') }}</span>
+                <span class="block text-sm text-muted">{{ t('onboarding.placeOfferText', { n: PLACEMENT.length }) }}</span>
+              </span>
             </button>
+          </div>
+
+          <!-- The placement check: one question at a time, then the level it shows -->
+          <div
+            v-else-if="step === 'placement'"
+            class="flex flex-col gap-6 max-w-xl w-full mx-auto"
+            data-testid="placement"
+          >
+            <template v-if="question">
+              <div class="flex items-center gap-3">
+                <div
+                  class="flex-1 grid gap-1"
+                  :style="{ gridTemplateColumns: `repeat(${PLACEMENT.length}, minmax(0, 1fr))` }"
+                  aria-hidden="true"
+                >
+                  <span
+                    v-for="(q, i) in PLACEMENT"
+                    :key="i"
+                    class="h-1.5 rounded-full"
+                    :class="i < answers.length ? 'bg-primary' : 'bg-accented'"
+                  />
+                </div>
+                <span class="text-sm font-bold text-muted tabular-nums">{{ t('onboarding.placeOf', { n: answers.length + 1, of: PLACEMENT.length }) }}</span>
+              </div>
+              <p
+                class="text-xl sm:text-2xl font-bold text-highlighted text-center text-balance leading-relaxed"
+                lang="en"
+                data-testid="place-prompt"
+              >
+                <template
+                  v-for="(bit, i) in question.prompt.split('___')"
+                  :key="i"
+                >
+                  <span
+                    v-if="i"
+                    class="inline-block min-w-20 mx-1 border-b-3 border-primary/60 align-baseline"
+                    aria-label="blank"
+                  >&nbsp;</span>{{ bit }}
+                </template>
+              </p>
+              <div class="grid sm:grid-cols-2 gap-3">
+                <button
+                  v-for="(o, i) in question.options"
+                  :key="`${answers.length}-${i}`"
+                  type="button"
+                  lang="en"
+                  class="tile px-4 py-4 text-lg font-bold text-highlighted cursor-pointer focus-visible:outline-3 focus-visible:outline-primary/40"
+                  :data-testid="`place-option-${i}`"
+                  @click="answer(i)"
+                >
+                  {{ o }}
+                </button>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <UButton
+                  v-if="answers.length"
+                  :label="t('common.back')"
+                  icon="i-lucide-undo-2"
+                  color="neutral"
+                  variant="ghost"
+                  @click="answers = answers.slice(0, -1)"
+                />
+                <span v-else />
+                <UButton
+                  :label="t('onboarding.placeDontKnow')"
+                  color="neutral"
+                  variant="ghost"
+                  data-testid="place-skip"
+                  @click="answer(null)"
+                />
+              </div>
+            </template>
+            <div
+              v-else-if="placed"
+              class="flex flex-col items-center gap-5"
+              data-testid="place-result"
+            >
+              <div class="flex items-end gap-2">
+                <span
+                  v-for="l in LEVELS"
+                  :key="l"
+                  class="grid place-items-center rounded-xl font-extrabold transition"
+                  :class="l === placed ? 'size-20 text-2xl bg-primary text-inverted shadow-lg shadow-primary-500/25' : 'size-12 text-base bg-elevated text-muted'"
+                >{{ l }}</span>
+              </div>
+              <p class="text-sm text-muted text-center max-w-md">
+                {{ t('onboarding.placeScore', { n: answers.filter((a, i) => a === PLACEMENT[i]!.answer).length, of: PLACEMENT.length }) }}
+              </p>
+              <UButton
+                :label="t('onboarding.placeAgain')"
+                icon="i-lucide-rotate-ccw"
+                color="neutral"
+                variant="ghost"
+                @click="retake"
+              />
+            </div>
+          </div>
+
+          <!-- The daily plan their answers make -->
+          <div
+            v-else-if="step === 'plan'"
+            class="flex flex-col gap-4 max-w-xl w-full mx-auto"
+            data-testid="onboarding-plan"
+          >
+            <ul
+              v-if="plan"
+              class="rounded-2xl bg-default ring ring-default divide-y divide-default overflow-hidden"
+            >
+              <li
+                v-for="x in plan.items.map(i => planTask(i, { exam: planExam }))"
+                :key="x.key"
+                class="flex items-center gap-3.5 px-4 py-3.5"
+              >
+                <span
+                  class="grid place-items-center size-10 rounded-xl shrink-0"
+                  :class="x.tone"
+                >
+                  <UIcon
+                    :name="x.icon"
+                    class="size-5"
+                  />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block font-bold text-highlighted leading-snug">{{ x.title }}</span>
+                  <span class="block text-sm text-muted truncate">{{ x.detail }}</span>
+                </span>
+                <span class="text-xs font-bold text-muted tabular-nums shrink-0">{{ t('sdash.min', { n: x.minutes }) }}</span>
+              </li>
+            </ul>
+            <div
+              v-else-if="!planFailed"
+              class="flex flex-col gap-2"
+            >
+              <USkeleton
+                v-for="i in 3"
+                :key="i"
+                class="h-16 rounded-2xl"
+              />
+            </div>
+            <p class="text-sm text-muted text-center text-pretty">
+              {{ planFailed ? t('onboarding.planLater') : t('onboarding.planNote') }}
+            </p>
           </div>
 
           <!-- How long they have learnt -->

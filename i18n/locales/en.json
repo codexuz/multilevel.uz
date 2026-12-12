@@ -721,7 +721,6 @@
       "B2": "I speak with some fluency and follow complex texts.",
       "C1": "I use English flexibly at work or university."
     },
-    "notSure": "I'm not sure: my first test will show me.",
     "orScore": "Target score (optional)",
     "notifyTitle": "Stay on track",
     "notifyText": "Let us tell you when it matters. You can turn this off any time.",
@@ -756,7 +755,21 @@
     "classPoint1": "Set a test or one part as homework, with a due date",
     "classPoint2": "Listening and Reading are marked at once; you mark Writing and Speaking",
     "classPoint3": "See each student's level in every skill",
-    "notify3": "When your teacher sets homework or a class is about to start"
+    "notify3": "When your teacher sets homework or a class is about to start",
+    "placeOffer": "Not sure? Take a quick check",
+    "placeOfferText": "{n} short questions, about 3 minutes",
+    "placeTitle": "Quick level check",
+    "placeText": "Choose the word that fits the gap. If you don't know, say so: a guess only makes the result less true.",
+    "placeOf": "{n} of {of}",
+    "placeDontKnow": "I don't know",
+    "placeResult": "Your level is about {level}",
+    "placeScore": "{n} of {of} right. Your scores on real tests will make it more exact.",
+    "placeAgain": "Take it again",
+    "planTitle": "Your daily plan",
+    "planText": "About {n} minute today. It is made from your level and your goal. | About {n} minutes today. It is made from your level and your goal.",
+    "planLoading": "Making your plan…",
+    "planNote": "It changes every day with your scores and what you have done. You will find it on your dashboard.",
+    "planLater": "Your plan will be on your dashboard."
   },
   "settings": {
     "signOutDevice": "Sign out this device?",
@@ -2079,13 +2092,16 @@
       "sectionNew": "See where you stand",
       "sectionDone": "This week's sections done",
       "mistakes": "Retry {n} mistake | Retry {n} mistakes",
-      "mistakesText": "Get one right once and it's mastered"
+      "mistakesText": "Get one right once and it's mastered",
+      "practice": "Practise one part of {skill}"
     },
     "target": "Target {target}",
     "boardWeek": "This week",
     "boardOpen": "See the board",
     "boardNone": "Earn XP this week to get on the board",
-    "tools": "Tools"
+    "tools": "Tools",
+    "minutesLeft": "About {n} minute left today | About {n} minutes left today",
+    "min": "{n} min"
   },
   "adash": {
     "lastDays": "Last {n} days",
