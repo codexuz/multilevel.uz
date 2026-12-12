@@ -41,8 +41,9 @@ let stop = () => {}
 
 onMounted(() => {
   const el = canvas.value
-  const g = el?.getContext('2d')
-  if (!el || !g) return
+  const found = el?.getContext('2d')
+  if (!el || !found) return
+  const g: CanvasRenderingContext2D = found
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const colours: RGB[] = PALETTES[props.state].map(c => [...c] as RGB)
