@@ -1,2 +1,4 @@
-ALTER TABLE "success_stories" ALTER COLUMN "before" DROP NOT NULL;--> statement-breakpoint
-ALTER TABLE "success_stories" ADD COLUMN "avatar_url" text;
+ALTER TABLE "success_stories" DROP COLUMN "before";--> statement-breakpoint
+ALTER TABLE "success_stories" DROP COLUMN "after";--> statement-breakpoint
+ALTER TABLE "success_stories" DROP COLUMN "period";--> statement-breakpoint
+ALTER TABLE "success_stories" DROP COLUMN "quote";

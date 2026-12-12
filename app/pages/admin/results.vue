@@ -2,35 +2,37 @@
 import { uploadFile } from '~/services/http'
 
 /**
- * Results and certificates for the landing page: a learner's result poster or certificate photo,
- * their name and score, in two rows that scroll past on the home page. Upload several posters at
- * once (each becomes a card named after its file, to fill in), put them in order, hide or delete.
- * Only with the learner's permission: the page says these are real learners.
+ * Certificates for the landing page: learners' result posters and certificate photos, which drift
+ * past in two rows on the home page. Upload several at once (each named after its file, to correct),
+ * put them in order, hide or delete. Only with the learner's permission.
  */
 definePageMeta({ middleware: 'admin' })
-useSeoMeta({ title: 'Results & certificates', robots: 'noindex' })
+useSeoMeta({ title: 'Certificates', robots: 'noindex' })
 
-interface Story { id: string, name: string, photoUrl: string | null, avatarUrl: string | null, exam: 'IELTS' | 'MULTILEVEL', before: string | null, after: string, period: string | null, quote: string | null, locales: string[], active: boolean, sortOrder: number }
+interface Certificate { id: string, name: string, photoUrl: string | null, exam: 'IELTS' | 'MULTILEVEL', locales: string[], active: boolean, sortOrder: number }
 
 const toast = useToast()
 const { confirm } = useDialogs()
-const { data: list, refresh, status } = await useFetch<Story[]>('/api/admin/success-stories', { default: () => [] })
+const { data: list, refresh, status } = await useFetch<Certificate[]>('/api/admin/success-stories', { default: () => [] })
+const shown = computed(() => list.value.filter(s => s.active && s.photoUrl).length)
+const MAX = 8 * 1024 * 1024
 
-// ─── upload several posters at once ───────────────────────────────────────────────────────────
+// ─── upload several at once ───────────────────────────────────────────────────────────────────
 const bulk = ref<{ done: number, of: number } | null>(null)
 const nameFromFile = (f: string) => f.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Learner'
 async function onBulk(e: Event) {
   const input = e.target as HTMLInputElement
   const files = [...(input.files ?? [])]
   input.value = ''
-  const ok = files.filter(f => f.size <= 8 * 1024 * 1024)
+  const ok = files.filter(f => f.size <= MAX)
   if (ok.length < files.length) toast.add({ title: 'Some files are over 8 MB', color: 'error' })
   if (!ok.length) return
   bulk.value = { done: 0, of: ok.length }
+  // Last file first: each new one goes to the front, so they end up in the order picked.
   for (const f of ok.reverse()) {
     try {
       const up = await uploadFile(f, { purpose: 'success-photo' })
-      await $fetch('/api/admin/success-stories', { method: 'POST', body: { name: nameFromFile(f.name), photoUrl: up.url, exam: 'MULTILEVEL', after: '', locales: [] } })
+      await $fetch('/api/admin/success-stories', { method: 'POST', body: { name: nameFromFile(f.name), photoUrl: up.url, exam: 'MULTILEVEL', locales: [] } })
     } catch (err) {
       toast.add({ title: `${f.name} did not upload`, description: errorMessage(err), color: 'error' })
     }
@@ -40,20 +42,22 @@ async function onBulk(e: Event) {
   await refresh()
 }
 
-// ─── one card's form ──────────────────────────────────────────────────────────────────────────
-const empty = (): Omit<Story, 'id' | 'sortOrder'> & { id?: string } => ({ name: '', photoUrl: null, avatarUrl: null, exam: 'MULTILEVEL', before: '', after: '', period: '', quote: '', locales: [], active: true })
-const draft = ref<ReturnType<typeof empty> | null>(null)
+// ─── one certificate ──────────────────────────────────────────────────────────────────────────
+type Draft = Omit<Certificate, 'id' | 'sortOrder'> & { id?: string }
+const draft = ref<Draft | null>(null)
 const saving = ref(false)
 const uploading = ref<number | null>(null)
-function edit(s?: Story) {
-  draft.value = s ? { ...s, before: s.before ?? '', period: s.period ?? '', quote: s.quote ?? '', locales: [...s.locales] } : empty()
+const photoInput = ref<HTMLInputElement>()
+const bulkInput = ref<HTMLInputElement>()
+function edit(s?: Certificate) {
+  draft.value = s ? { ...s, locales: [...s.locales] } : { name: '', photoUrl: null, exam: 'MULTILEVEL', locales: [], active: true }
 }
 async function onPhoto(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file || !draft.value) return
-  if (file.size > 8 * 1024 * 1024) {
+  if (file.size > MAX) {
     toast.add({ title: 'The picture is over 8 MB', color: 'error' })
     return
   }
@@ -67,28 +71,12 @@ async function onPhoto(e: Event) {
     uploading.value = null
   }
 }
-const avatarUploading = ref(false)
-async function onAvatar(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !draft.value) return
-  avatarUploading.value = true
-  try {
-    const up = await uploadFile(file, { purpose: 'success-photo' })
-    if (draft.value) draft.value.avatarUrl = up.url
-  } catch (err) {
-    toast.add({ title: 'Upload failed', description: errorMessage(err), color: 'error' })
-  } finally {
-    avatarUploading.value = false
-  }
-}
 async function save() {
   const d = draft.value
   if (!d) return
   saving.value = true
   try {
-    const body = { name: d.name, photoUrl: d.photoUrl, avatarUrl: d.avatarUrl, exam: d.exam, period: d.period, quote: d.quote, locales: d.locales, active: d.active }
+    const body = { name: d.name, photoUrl: d.photoUrl, exam: d.exam, locales: d.locales, active: d.active }
     if (d.id) await $fetch(`/api/admin/success-stories/${d.id}`, { method: 'PATCH', body })
     else await $fetch('/api/admin/success-stories', { method: 'POST', body })
     draft.value = null
@@ -115,7 +103,7 @@ async function move(i: number, by: -1 | 1) {
     await refresh()
   }
 }
-async function setActive(s: Story, active: boolean) {
+async function setActive(s: Certificate, active: boolean) {
   s.active = active
   try {
     await $fetch(`/api/admin/success-stories/${s.id}`, { method: 'PATCH', body: { active } })
@@ -124,8 +112,8 @@ async function setActive(s: Story, active: boolean) {
     toast.add({ title: errorMessage(e), color: 'error' })
   }
 }
-async function remove(s: Story) {
-  if (!await confirm({ title: `Delete ${s.name}?`, description: 'It leaves the home page at once.', confirmLabel: 'Delete', color: 'error' })) return
+async function remove(s: Certificate) {
+  if (!await confirm({ title: `Delete ${s.name}'s certificate?`, description: 'It leaves the home page at once.', confirmLabel: 'Delete', color: 'error' })) return
   try {
     await $fetch(`/api/admin/success-stories/${s.id}`, { method: 'DELETE' })
     await refresh()
@@ -133,28 +121,20 @@ async function remove(s: Story) {
     toast.add({ title: errorMessage(e), color: 'error' })
   }
 }
-const shown = computed(() => list.value.filter(s => s.active).length)
 const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский', value: 'ru' }, { label: 'English', value: 'en' }]
 </script>
 
 <template>
   <AppPage
-    title="Results & certificates"
+    title="Certificates"
     icon="i-lucide-award"
   >
     <template #actions>
       <UButton
         icon="i-lucide-images"
-        label="Upload posters"
-        color="neutral"
-        variant="soft"
+        label="Upload certificates"
         :loading="!!bulk"
-        @click="($refs.bulkInput as HTMLInputElement).click()"
-      />
-      <UButton
-        icon="i-lucide-plus"
-        label="Add one"
-        @click="edit()"
+        @click="bulkInput?.click()"
       />
       <input
         ref="bulkInput"
@@ -168,7 +148,7 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
 
     <div class="flex flex-col gap-5">
       <p class="text-sm text-muted max-w-3xl">
-        Learners' result posters and certificates, shown on the home page in two rows that scroll past. Upload posters in portrait (3:4 works best); the poster shows the score, so each card needs only the learner's name (taken from the file name; correct it) and the exam. Only put up learners who said yes.
+        Learners' result posters and certificates, drifting past in two rows on the home page. Portrait pictures (3:4) look best. Pick several at once; each takes its file's name as the learner's name, so correct it if needed. Only put up learners who said yes.
         <span class="text-toned font-medium">{{ shown }} on the home page.</span>
       </p>
       <UProgress
@@ -187,23 +167,29 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
           class="size-10 text-dimmed"
         />
         <p class="font-semibold text-highlighted">
-          No results yet
+          No certificates yet
         </p>
         <p class="text-sm text-muted max-w-sm">
-          Upload a few posters and the home page shows a "Real results" section with them.
+          Upload a few and the home page shows a "Real results" section with them.
         </p>
+        <UButton
+          icon="i-lucide-images"
+          label="Upload certificates"
+          @click="bulkInput?.click()"
+        />
       </div>
 
       <ul class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
         <li
           v-for="(s, i) in list"
           :key="s.id"
-          class="group rounded-2xl ring ring-default bg-default overflow-hidden flex flex-col"
+          class="rounded-2xl ring ring-default bg-default overflow-hidden flex flex-col"
           :class="s.active ? '' : 'opacity-60'"
         >
           <button
             type="button"
             class="relative aspect-[3/4] bg-elevated overflow-hidden"
+            :aria-label="`Edit ${s.name}`"
             @click="edit(s)"
           >
             <img
@@ -215,15 +201,8 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
             >
             <span
               v-else
-              class="size-full grid place-items-center text-center p-4 text-xs text-muted"
-            >
-              <span>
-                <UIcon
-                  name="i-lucide-quote"
-                  class="size-6 text-dimmed mb-1"
-                /><br>No poster: shown only as a quote card
-              </span>
-            </span>
+              class="size-full grid place-items-center text-xs text-warning"
+            >No picture: not shown</span>
           </button>
           <div class="p-3 flex flex-col gap-2">
             <div class="min-w-0">
@@ -231,8 +210,7 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
                 {{ s.name }}
               </p>
               <p class="text-xs text-muted truncate">
-                {{ s.exam === 'IELTS' ? 'IELTS' : 'Multilevel' }}
-                <template v-if="s.locales.length">
+                {{ s.exam === 'IELTS' ? 'IELTS' : 'Multilevel' }}<template v-if="s.locales.length">
                   · {{ s.locales.join('/').toUpperCase() }}
                 </template>
               </p>
@@ -279,55 +257,46 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
 
     <UModal
       :open="!!draft"
-      :title="draft?.id ? 'Edit result' : 'Add a result'"
-      :ui="{ content: 'max-w-2xl' }"
+      title="Certificate"
+      :ui="{ content: 'max-w-xl' }"
       @update:open="v => !v && (draft = null)"
     >
       <template #body>
         <div
           v-if="draft"
-          class="grid sm:grid-cols-[12rem_1fr] gap-5"
+          class="grid sm:grid-cols-[11rem_1fr] gap-5"
         >
           <div class="flex flex-col gap-2">
-            <div class="relative aspect-[3/4] rounded-xl overflow-hidden bg-elevated ring ring-default">
+            <button
+              type="button"
+              class="relative aspect-[3/4] rounded-xl overflow-hidden bg-elevated ring ring-default grid place-items-center text-dimmed"
+              aria-label="Change picture"
+              @click="photoInput?.click()"
+            >
               <img
                 v-if="draft.photoUrl"
                 :src="draft.photoUrl"
                 alt=""
-                class="size-full object-cover"
+                class="absolute inset-0 size-full object-cover"
               >
-              <span
+              <UIcon
                 v-else
-                class="size-full grid place-items-center text-dimmed"
-              >
-                <UIcon
-                  name="i-lucide-image"
-                  class="size-8"
-                />
-              </span>
-              <div
+                name="i-lucide-image-plus"
+                class="size-8"
+              />
+              <span
                 v-if="uploading != null"
                 class="absolute inset-0 bg-black/50 grid place-items-center text-white text-sm font-semibold"
-              >
-                {{ uploading }}%
-              </div>
-            </div>
+              >{{ uploading }}%</span>
+            </button>
             <UButton
-              :label="draft.photoUrl ? 'Change poster' : 'Upload poster'"
+              :label="draft.photoUrl ? 'Change picture' : 'Upload picture'"
               icon="i-lucide-upload"
               color="neutral"
               variant="soft"
               size="sm"
               block
-              @click="($refs.photoInput as HTMLInputElement).click()"
-            />
-            <UButton
-              v-if="draft.photoUrl"
-              label="No poster"
-              color="neutral"
-              variant="link"
-              size="xs"
-              @click="draft.photoUrl = null"
+              @click="photoInput?.click()"
             />
             <input
               ref="photoInput"
@@ -336,13 +305,11 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
               class="hidden"
               @change="onPhoto"
             >
-            <p class="text-xs text-muted">
-              Without a poster, it shows only as a quote card (if it has a quote).
-            </p>
           </div>
           <div class="flex flex-col gap-4">
             <UFormField
               label="Learner's name"
+              hint="read out to screen readers"
               required
             >
               <UInput
@@ -358,65 +325,6 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
                 :content="false"
                 size="sm"
               />
-            </UFormField>
-            <UFormField
-              label="How long it took"
-              hint="optional, e.g. 3 months"
-            >
-              <UInput
-                v-model="draft.period!"
-                class="w-full"
-                maxlength="40"
-              />
-            </UFormField>
-            <UFormField
-              label="In their words"
-              hint="optional: shown as a testimonial card"
-            >
-              <UTextarea
-                v-model="draft.quote!"
-                class="w-full"
-                :rows="2"
-                autoresize
-                maxlength="400"
-              />
-            </UFormField>
-            <UFormField
-              v-if="draft.quote"
-              label="Face photo"
-              hint="optional, for the testimonial card"
-            >
-              <div class="flex items-center gap-3">
-                <UAvatar
-                  :src="draft.avatarUrl ?? undefined"
-                  :alt="draft.name || '?'"
-                  size="lg"
-                />
-                <UButton
-                  :label="draft.avatarUrl ? 'Change' : 'Upload'"
-                  icon="i-lucide-upload"
-                  size="xs"
-                  color="neutral"
-                  variant="soft"
-                  :loading="avatarUploading"
-                  @click="($refs.avatarInput as HTMLInputElement).click()"
-                />
-                <UButton
-                  v-if="draft.avatarUrl"
-                  label="Remove"
-                  size="xs"
-                  color="neutral"
-                  variant="link"
-                  @click="draft.avatarUrl = null"
-                />
-                <input
-                  ref="avatarInput"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  class="hidden"
-                  @change="onAvatar"
-                >
-              </div>
             </UFormField>
             <UFormField
               label="Show on"
@@ -446,7 +354,7 @@ const LOCALES = [{ label: 'O‘zbekcha', value: 'uz' }, { label: 'Русский
           <UButton
             label="Save"
             :loading="saving"
-            :disabled="!draft?.name.trim() || (!draft?.photoUrl && !draft?.quote?.trim())"
+            :disabled="!draft?.name.trim() || !draft?.photoUrl"
             @click="save"
           />
         </div>

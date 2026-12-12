@@ -1,5 +1,5 @@
 {
-  "id": "29c0801e-f7d9-4536-856b-8ad809e3bff1",
+  "id": "ef2e9773-70c1-4371-8ef1-37c73188cc9f",
   "prevId": "232c7716-a542-46e7-811f-03d2235c8c5d",
   "version": "7",
   "dialect": "postgresql",
@@ -10926,41 +10926,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "avatar_url": {
-          "name": "avatar_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "exam": {
           "name": "exam",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "before": {
-          "name": "before",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "after": {
-          "name": "after",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period": {
-          "name": "period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quote": {
-          "name": "quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "locales": {
           "name": "locales",

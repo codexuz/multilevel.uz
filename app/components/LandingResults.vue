@@ -4,7 +4,7 @@
  * in opposite directions (admin/results), and numbers counted live from the site. A number is shown
  * only once it means something; with neither posters nor numbers the section stays away.
  */
-interface Story { id: string, name: string, photoUrl: string | null, avatarUrl: string | null, exam: string, before: string | null, after: string, period: string | null, quote: string | null }
+interface Story { id: string, name: string, photoUrl: string | null, exam: string }
 interface Results { learners: number, sections: number, gains: { exam: 'IELTS' | 'MULTILEVEL', avg: number, people: number }[], stories: Story[] }
 
 const { t, locale } = useI18n()
@@ -30,19 +30,7 @@ const rows = computed(() => {
   // UMarquee repeats a row's content; a short row needs more copies to fill a wide screen.
   return split.map(items => ({ items, repeat: Math.max(2, Math.ceil(10 / items.length)), seconds: Math.max(30, items.length * 7) }))
 })
-/** Learners' own words, as cards in two rows (the stories that have a quote). */
-const quotes = computed(() => {
-  const all = (data.value?.stories ?? []).filter(s => s.quote)
-  if (!all.length) return []
-  const split = all.length >= 6 ? [all.filter((_, i) => i % 2 === 0), all.filter((_, i) => i % 2 === 1)] : [all, [...all].reverse()]
-  return split.map(items => ({ items, repeat: Math.max(2, Math.ceil(10 / items.length)), seconds: Math.max(40, items.length * 10) }))
-})
-const userOf = (s: Story) => ({
-  name: s.name,
-  description: [s.exam === 'IELTS' ? 'IELTS' : 'Multilevel', s.period].filter(Boolean).join(' · '),
-  avatar: { src: s.avatarUrl ?? undefined, alt: s.name, loading: 'lazy' as const }
-})
-const show = computed(() => rows.value.length > 0 || quotes.value.length > 0 || stats.value.length > 0)
+const show = computed(() => rows.value.length > 0 || stats.value.length > 0)
 
 const open = ref<Story | null>(null)
 const alt = (s: Story) => `${s.name}, ${s.exam === 'IELTS' ? 'IELTS' : 'Multilevel'}`
@@ -119,38 +107,6 @@ const alt = (s: Story) => `${s.name}, ${s.exam === 'IELTS' ? 'IELTS' : 'Multilev
       </UMarquee>
     </div>
 
-    <div
-      v-if="quotes.length"
-      class="flex flex-col gap-4"
-    >
-      <UMarquee
-        v-for="(row, r) in quotes"
-        :key="r"
-        :reverse="r % 2 === 1"
-        pause-on-hover
-        :repeat="row.repeat"
-        :ui="{ root: '[--gap:--spacing(4)] before:w-16 sm:before:w-40 after:w-16 sm:after:w-40', content: 'w-auto py-1 items-stretch' }"
-        :style="{ '--duration': `${row.seconds}s` }"
-      >
-        <UPageCard
-          v-for="s in row.items"
-          :key="s.id"
-          variant="subtle"
-          :description="s.quote!"
-          :ui="{ description: 'before:content-[open-quote] after:content-[close-quote] line-clamp-4 text-pretty' }"
-          class="w-72 shrink-0"
-        >
-          <template #footer>
-            <UUser
-              v-bind="userOf(s)"
-              size="lg"
-              :ui="{ description: 'line-clamp-1' }"
-            />
-          </template>
-        </UPageCard>
-      </UMarquee>
-    </div>
-
     <UModal
       :open="!!open"
       :title="open?.name"
@@ -168,12 +124,6 @@ const alt = (s: Story) => `${s.name}, ${s.exam === 'IELTS' ? 'IELTS' : 'Multilev
             :alt="alt(open)"
             class="w-full rounded-xl"
           >
-          <p
-            v-if="open.quote"
-            class="text-toned italic text-pretty"
-          >
-            “{{ open.quote }}”
-          </p>
           <UButton
             to="/tests"
             :label="t('results.cta')"

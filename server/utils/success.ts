@@ -3,7 +3,7 @@ import { successStories } from '../database/schema'
 
 /**
  * The landing page's results: numbers counted from the database as they are, and the learners'
- * stories an admin has written up (with their permission). Nothing here is made up: a number too
+ * certificates an admin has put up (with their permission). Nothing here is made up: a number too
  * small to mean anything is left out rather than rounded up.
  */
 
@@ -11,12 +11,7 @@ export interface SuccessStory {
   id: string
   name: string
   photoUrl: string | null
-  avatarUrl: string | null
   exam: 'IELTS' | 'MULTILEVEL'
-  before: string | null
-  after: string
-  period: string | null
-  quote: string | null
   locales: string[]
   active: boolean
   sortOrder: number
@@ -34,8 +29,7 @@ export interface PublicResults {
 export const MIN_GAIN_PEOPLE = 30
 
 const toStory = (r: typeof successStories.$inferSelect): SuccessStory => ({
-  id: r.id, name: r.name, photoUrl: r.photoUrl, avatarUrl: r.avatarUrl, exam: r.exam === 'IELTS' ? 'IELTS' : 'MULTILEVEL', before: r.before, after: r.after,
-  period: r.period, quote: r.quote, locales: r.locales, active: r.active, sortOrder: r.sortOrder
+  id: r.id, name: r.name, photoUrl: r.photoUrl, exam: r.exam === 'IELTS' ? 'IELTS' : 'MULTILEVEL', locales: r.locales, active: r.active, sortOrder: r.sortOrder
 })
 
 export async function allSuccessStories() {
@@ -68,7 +62,7 @@ export const publicResults = defineCachedFunction(async (locale: string): Promis
     )
     select exam, avg(gain)::float as avg, count(*)::int as people from per_user group by exam`)
   const gainRows: any[] = (gains as any).rows ?? (gains as any)
-  const stories = (await allSuccessStories()).filter(s => s.active && (!s.locales.length || s.locales.includes(locale)))
+  const stories = (await allSuccessStories()).filter(s => s.active && s.photoUrl && (!s.locales.length || s.locales.includes(locale)))
   return {
     learners: Number(c.learners ?? 0),
     sections: Number(c.sections ?? 0),
@@ -79,41 +73,25 @@ export const publicResults = defineCachedFunction(async (locale: string): Promis
   }
 }, { maxAge: 600, name: 'public-results', getKey: (locale: string) => locale })
 
-/** A story's fields from an admin's form; `partial` for a change. */
+/** A certificate's fields from an admin's form; `partial` for a change. */
 export function cleanSuccessInput(body: Record<string, unknown>, partial = false) {
   const values: Partial<typeof successStories.$inferInsert> = {}
   const errors: string[] = []
-  const text = (key: string, max: number, required: boolean) => {
-    if (!(key in body)) {
-      if (required && !partial) errors.push(`${key} is required`)
-      return undefined
-    }
-    const v = typeof body[key] === 'string' ? (body[key] as string).trim().slice(0, max) : ''
-    if (required && !v) errors.push(`${key} is required`)
-    return v || null
+  if ('name' in body || !partial) {
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : ''
+    if (!name) errors.push('Write the learner\'s name')
+    else values.name = name
   }
-  const name = text('name', 80, true)
-  if (name !== undefined) values.name = name!
-  const before = text('before', 24, false)
-  if (before !== undefined) values.before = before
-  // The result: needed when there is no poster to show it.
-  const after = text('after', 24, false)
-  if (after !== undefined) values.after = after ?? ''
-  const period = text('period', 40, false)
-  if (period !== undefined) values.period = period
-  const quote = text('quote', 400, false)
-  if (quote !== undefined) values.quote = quote
-  for (const key of ['photoUrl', 'avatarUrl'] as const) {
-    if (!(key in body)) continue
-    const url = typeof body[key] === 'string' ? (body[key] as string).trim() : ''
-    if (url && !/^(https?:\/\/|\/)/.test(url)) errors.push(`${key} must be a link`)
-    values[key] = url || null
+  if ('photoUrl' in body || !partial) {
+    const url = typeof body.photoUrl === 'string' ? body.photoUrl.trim() : ''
+    if (!url) errors.push('Upload the certificate')
+    else if (!/^(https?:\/\/|\/)/.test(url)) errors.push('The picture must be a link')
+    else values.photoUrl = url
   }
   if ('exam' in body || !partial) {
     if (body.exam !== 'IELTS' && body.exam !== 'MULTILEVEL') errors.push('exam must be IELTS or MULTILEVEL')
     else values.exam = body.exam
   }
-  if (!partial && !values.photoUrl && !values.quote) errors.push('Add a poster or a quote')
   if ('locales' in body) {
     const list = Array.isArray(body.locales) ? body.locales.filter((l): l is string => typeof l === 'string' && ['uz', 'ru', 'en'].includes(l)) : []
     values.locales = [...new Set(list)]

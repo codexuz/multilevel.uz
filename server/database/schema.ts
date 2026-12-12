@@ -2017,25 +2017,19 @@ export const tutorMessages = pgTable('tutor_messages', {
   role: text('role').notNull(),
   content: text('content').notNull(),
   /** A question the message is about (a mistake from the notebook), as the tutor was shown it. */
-  context: jsonb('context').$type<{ kind: 'QUESTION', groupId: string, label: string } | null>(),
+  context: jsonb('context').$type<{ kind: 'QUESTION', groupId: string, label: string } | { kind: 'PRACTICE', slug: string, skill: string, label: string } | null>(),
   createdAt: created()
 }, t => [index('tutor_messages_chat_idx').on(t.chatId, t.createdAt)])
 
-/** Before → after stories of real students, added by admins, on the home page. */
+/** Learners' certificates and result posters, added by admins, drifting past on the home page. */
 export const successStories = pgTable('success_stories', {
   id: uuid('id').primaryKey().defaultRandom(),
+  /** The learner's name: the picture's alternative text. */
   name: text('name').notNull(),
+  /** The certificate or result poster (it shows the score itself). */
   photoUrl: text('photo_url'),
-  /** A small face photo for the testimonial cards; initials without it. */
-  avatarUrl: text('avatar_url'),
   /** IELTS | MULTILEVEL */
   exam: text('exam').notNull(),
-  /** As written: "5.5" → "7.0", "B1 42" → "C1 66". `before` is optional: a certificate shows only the result. `photoUrl` is the certificate or result poster. */
-  before: text('before'),
-  after: text('after').notNull(),
-  /** How long it took, as written ("3 months"). */
-  period: text('period'),
-  quote: text('quote'),
   /** uz | ru | en; empty: any. */
   locales: text('locales').array().notNull().default([]),
   active: boolean('active').notNull().default(true),
