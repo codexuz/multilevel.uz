@@ -4780,7 +4780,11 @@
     "colPlace": "#",
     "colStudent": "Student",
     "colWeek": "XP this week",
-    "colAll": "XP in all"
+    "colAll": "XP in all",
+    "up": "Up {n} place since yesterday | Up {n} places since yesterday",
+    "down": "Down {n} place since yesterday | Down {n} places since yesterday",
+    "same": "Same place as yesterday",
+    "colMove": "Since yesterday"
   },
   "talk": {
     "nav": "Daily speaking",

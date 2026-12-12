@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * The XP leaderboard for every student on Mockmee: this week (from Monday, Tashkent) or all time.
- * At the top, where I stand: my place, my XP and how far it is to the next place up (or my lead),
- * and when the week starts again. Below, the ranked table: the first three with a quiet medal
- * tint, each row's XP as a share of the leader's. My row is marked, and pinned at the bottom
- * when I am further down than the table goes.
+ * The top three stand on a podium drawn in perspective; then where I stand (my place, my XP, how
+ * far it is to the next place up or my lead) and when the week starts again; then everyone else,
+ * each row's XP as a share of the leader's. Every place shows how it moved since yesterday. My row
+ * is marked, and pinned at the bottom when I am further down than the table goes.
  */
-interface Row { name: string, avatarUrl: string | null, xp: number, me: boolean }
-interface Me { xp: number, rank: number | null, players: number, toNext: number | null, lead: number | null }
+interface Row { name: string, avatarUrl: string | null, xp: number, move: number | null, me: boolean }
+interface Me { xp: number, rank: number | null, players: number, toNext: number | null, lead: number | null, move: number | null }
 interface Board { period: 'week' | 'all', top: Row[], me: Me }
 
 const { t } = useI18n()
@@ -30,14 +30,8 @@ const nameOf = (r: Row) => r.name || t('board.student')
 const rows = computed(() => data.value?.top ?? [])
 const leader = computed(() => Math.max(1, rows.value[0]?.xp ?? 1))
 const meShown = computed(() => rows.value.some(r => r.me))
+const rest = computed(() => rows.value.slice(3))
 const n = (v: number) => v.toLocaleString()
-
-/** The first three: a numeral on a quiet medal tint (gold, silver, bronze). */
-const MEDAL: Record<number, string> = {
-  1: 'bg-amber-100 text-amber-800 ring-amber-300/70 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/30',
-  2: 'bg-slate-100 text-slate-700 ring-slate-300/80 dark:bg-slate-400/15 dark:text-slate-200 dark:ring-slate-400/30',
-  3: 'bg-orange-100 text-orange-800 ring-orange-300/70 dark:bg-orange-400/15 dark:text-orange-300 dark:ring-orange-400/30'
-}
 
 /** What my place means: the XP to the next place up, my lead at the top, or how to get on. */
 const standing = computed(() => {
@@ -99,6 +93,11 @@ const resetsIn = computed(() => {
         </p>
       </div>
 
+      <BoardPodium
+        v-if="rows.length"
+        :rows="rows.slice(0, 3)"
+      />
+
       <!-- Where I stand -->
       <section
         v-if="data"
@@ -121,6 +120,10 @@ const resetsIn = computed(() => {
                 v-if="data.me.players"
                 class="text-sm text-muted"
               >{{ t('board.ofPlayers', { n: n(data.me.players) }, data.me.players) }}</span>
+              <BoardMove
+                :move="data.me.move"
+                class="self-center"
+              />
             </p>
           </div>
         </div>
@@ -164,13 +167,14 @@ const resetsIn = computed(() => {
         :description="t('board.emptyText')"
       />
 
-      <!-- The table -->
+      <!-- Everyone after the podium -->
       <div
-        v-else
+        v-else-if="rest.length"
         class="rounded-[var(--card-radius)] ring-1 ring-default bg-default overflow-hidden"
       >
-        <div class="grid grid-cols-[2.5rem_1fr_auto] sm:grid-cols-[2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2 border-b border-default text-xs font-semibold uppercase tracking-wide text-muted">
+        <div class="grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2 border-b border-default text-xs font-semibold uppercase tracking-wide text-muted">
           <span class="text-center">{{ t('board.colPlace') }}</span>
+          <span><span class="sr-only">{{ t('board.colMove') }}</span></span>
           <span>{{ t('board.colStudent') }}</span>
           <span
             class="hidden sm:block"
@@ -183,9 +187,9 @@ const resetsIn = computed(() => {
           data-testid="board-list"
         >
           <li
-            v-for="(r, i) in rows"
+            v-for="(r, i) in rest"
             :key="i"
-            class="relative grid grid-cols-[2.5rem_1fr_auto] sm:grid-cols-[2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2.5"
+            class="relative grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2.5"
             :class="r.me ? 'bg-primary/[0.06]' : ''"
             :aria-current="r.me ? 'true' : undefined"
           >
@@ -194,10 +198,8 @@ const resetsIn = computed(() => {
               class="absolute inset-y-0 start-0 w-0.5 bg-primary"
               aria-hidden="true"
             />
-            <span
-              class="mx-auto grid place-items-center size-7 rounded-full text-sm font-bold tabular-nums"
-              :class="MEDAL[i + 1] ? ['ring-1', MEDAL[i + 1]] : 'text-muted'"
-            >{{ i + 1 }}</span>
+            <span class="text-center text-sm font-bold tabular-nums text-muted">{{ i + 4 }}</span>
+            <BoardMove :move="r.move" />
             <span class="flex items-center gap-3 min-w-0">
               <UAvatar
                 :src="r.avatarUrl ?? undefined"
@@ -232,10 +234,11 @@ const resetsIn = computed(() => {
       <!-- My row, when I am further down than the table goes -->
       <div
         v-if="data && rows.length && !meShown"
-        class="sticky bottom-20 lg:bottom-4 z-10 grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-4 py-2.5 rounded-[var(--card-radius)] ring-1 ring-primary/40 bg-default shadow-lg"
+        class="sticky bottom-20 lg:bottom-4 z-10 grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_6rem] items-center gap-3 px-4 py-2.5 rounded-[var(--card-radius)] ring-1 ring-primary/40 bg-default shadow-lg"
         data-testid="board-me"
       >
         <span class="text-center text-sm font-bold tabular-nums text-primary">{{ data.me.rank ?? '–' }}</span>
+        <BoardMove :move="data.me.move" />
         <span class="flex items-center gap-3 min-w-0">
           <UAvatar
             :src="account?.avatarUrl ?? undefined"

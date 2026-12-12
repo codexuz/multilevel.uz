@@ -4780,7 +4780,11 @@
     "colPlace": "#",
     "colStudent": "O'quvchi",
     "colWeek": "Shu hafta XP",
-    "colAll": "Jami XP"
+    "colAll": "Jami XP",
+    "up": "Kechadan beri {n} pog'ona yuqoriga",
+    "down": "Kechadan beri {n} pog'ona pastga",
+    "same": "Kechagi o'rnida",
+    "colMove": "Kechadan beri"
   },
   "talk": {
     "nav": "Kundalik speaking",
