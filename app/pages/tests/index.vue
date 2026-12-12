@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { createReusableTemplate } from '@vueuse/core'
-
 import type { Paged } from '~/types/ielts'
 import type { Pack } from '~/utils/billing'
 
@@ -148,16 +146,27 @@ const typeItems = computed(() => [{ label: t('tests.allTypes'), value: ALL }, ..
 const typesApply = computed(() => skill.value !== 'WRITING' && skill.value !== 'SPEAKING')
 const audioApplies = computed(() => skill.value === ALL || skill.value === 'LISTENING')
 const filtered = computed(() => !!q.value || skill.value !== ALL || type.value !== ALL || ieltsModule.value !== ALL || audioOnly.value || (view.value === 'parts' && part.value !== ALL) || (view.value === 'tests' && (full.value || access.value !== ALL || category.value !== ALL)))
-// The filters are drawn once and shown in a row (wide screens) or in a bottom sheet (phones).
-const [DefineFilters, ReuseFilters] = createReusableTemplate()
+// The filters live in a drawer at the side, opened by the filter button next to the search.
 const filtersOpen = ref(false)
-/** How many filters are set (the search aside): the count on the phone's Filter button. */
+/** How many filters are set (the search aside): the count on the filter button. */
 const activeFilters = computed(() => [
   ieltsModule.value !== ALL, skill.value !== ALL, typesApply.value && type.value !== ALL,
   audioApplies.value && audioOnly.value,
   view.value === 'parts' && part.value !== ALL,
   view.value === 'tests' && full.value, view.value === 'tests' && access.value !== ALL, view.value === 'tests' && category.value !== ALL
 ].filter(Boolean).length)
+const labelOf = (items: { label: string, value: string }[], v: string) => items.find(i => i.value === v)?.label ?? v
+/** The filters that are set, as chips under the search: each one comes off on its own. */
+const chips = computed(() => [
+  ...(exam.value === 'IELTS' && ieltsModule.value !== ALL ? [{ key: 'module', label: labelOf(moduleItems.value, ieltsModule.value), off: () => (ieltsModule.value = ALL) }] : []),
+  ...(skill.value !== ALL ? [{ key: 'skill', label: labelOf(skillItems.value, skill.value), off: () => (skill.value = ALL) }] : []),
+  ...(view.value === 'parts' && part.value !== ALL ? [{ key: 'part', label: labelOf(partItems.value, part.value), off: () => (part.value = ALL) }] : []),
+  ...(typesApply.value && type.value !== ALL ? [{ key: 'type', label: labelOf(typeItems.value, type.value), off: () => (type.value = ALL) }] : []),
+  ...(view.value === 'tests' && access.value !== ALL ? [{ key: 'access', label: labelOf(accessItems.value, access.value), off: () => (access.value = ALL) }] : []),
+  ...(view.value === 'tests' && category.value !== ALL ? [{ key: 'category', label: labelOf(categoryItems.value, category.value), off: () => (category.value = ALL) }] : []),
+  ...(view.value === 'tests' && full.value ? [{ key: 'full', label: t('tests.fullOnly'), off: () => (full.value = false) }] : []),
+  ...(audioApplies.value && audioOnly.value ? [{ key: 'audio', label: t('tests.audioOnly'), off: () => (audioOnly.value = false) }] : [])
+])
 function clear() {
   ieltsModule.value = ALL
   search.value = ''
@@ -313,95 +322,18 @@ useSeoMeta({
         v-else
         class="flex flex-col gap-3"
       >
-        <!-- The filters, drawn once: in a row on wide screens, in a bottom sheet on phones -->
-        <DefineFilters>
-          <div class="grid gap-2 grid-cols-1 lg:flex lg:flex-wrap lg:items-center">
-            <USelect
-              v-if="isAdmin"
-              :model-value="exam"
-              :items="examItems"
-              :aria-label="t('exam.exam')"
-              class="lg:w-36"
-              data-testid="catalogue-exam"
-              @update:model-value="v => (adminExam = v as Exam)"
-            />
-            <USelect
-              v-if="exam === 'IELTS'"
-              v-model="ieltsModule"
-              :items="moduleItems"
-              :aria-label="t('exam.module')"
-              class="lg:w-52"
-            />
-            <USelect
-              v-model="skill"
-              :items="skillItems"
-              :aria-label="t('tests.skill')"
-              class="lg:w-44"
-            />
-            <USelect
-              v-if="view === 'parts'"
-              v-model="part"
-              :items="partItems"
-              :aria-label="t('part.partWord')"
-              class="lg:w-36"
-            />
-            <USelectMenu
-              v-if="typesApply"
-              v-model="type"
-              :items="typeItems"
-              value-key="value"
-              :search-input="{ placeholder: t('tests.findType') }"
-              :aria-label="t('tests.type')"
-              class="lg:w-64"
-            />
-            <USelect
-              v-if="view === 'tests'"
-              v-model="access"
-              :items="accessItems"
-              :aria-label="t('tests.access')"
-              class="lg:w-44"
-              data-testid="filter-access"
-            />
-            <USelect
-              v-if="view === 'tests' && categories.length > 1"
-              v-model="category"
-              :items="categoryItems"
-              :aria-label="t('tests.category')"
-              class="lg:w-48"
-              data-testid="filter-category"
-            />
-            <USwitch
-              v-if="view === 'tests'"
-              v-model="full"
-              :label="t('tests.fullOnly')"
-              :description="`${t('tests.allFour')}${fullTests != null ? ` · ${t('tests.countTests', { n: fullTests }, fullTests)}` : ''}`"
-              class="lg:ms-2 max-lg:py-1"
-            />
-            <USwitch
-              v-if="audioApplies"
-              v-model="audioOnly"
-              :label="t('tests.audioOnly')"
-              :description="t('tests.audioOnlyDesc')"
-              class="lg:ms-2 max-lg:py-1"
-              data-testid="filter-audio-only"
-            />
-          </div>
-        </DefineFilters>
-
         <div class="flex items-center gap-2">
           <UInput
             v-model="search"
             icon="i-lucide-search"
             :placeholder="view === 'parts' ? t('tests.searchParts') : t('tests.searchTests')"
             :aria-label="t('tests.search')"
-            class="flex-1 lg:flex-none lg:w-72"
+            class="flex-1 sm:flex-none sm:w-80"
           />
-          <!-- Phones: the filters open in a bottom sheet -->
           <UChip
             :show="activeFilters > 0"
             :text="activeFilters"
             size="3xl"
-            class="lg:hidden"
           >
             <UButton
               icon="i-lucide-sliders-horizontal"
@@ -413,18 +345,124 @@ useSeoMeta({
               @click="filtersOpen = true"
             />
           </UChip>
-          <div class="max-lg:hidden flex-1">
-            <ReuseFilters />
-          </div>
+        </div>
+        <div
+          v-if="chips.length"
+          class="flex flex-wrap gap-1.5"
+          data-testid="filter-chips"
+        >
+          <UButton
+            v-for="c in chips"
+            :key="c.key"
+            :label="c.label"
+            trailing-icon="i-lucide-x"
+            color="primary"
+            variant="soft"
+            size="xs"
+            class="rounded-full"
+            :aria-label="`${t('tests.clear')}: ${c.label}`"
+            @click="c.off()"
+          />
         </div>
 
-        <UDrawer
+        <!-- The filters: a drawer at the side -->
+        <USlideover
           v-model:open="filtersOpen"
           :title="t('tests.filters')"
-          :ui="{ content: 'lg:hidden', body: 'flex flex-col gap-3', footer: 'flex-row' }"
+          :ui="{ content: 'max-w-sm', body: 'flex flex-col gap-5', footer: 'flex-row gap-2' }"
         >
           <template #body>
-            <ReuseFilters />
+            <UFormField
+              v-if="isAdmin"
+              :label="t('exam.exam')"
+            >
+              <USelect
+                :model-value="exam"
+                :items="examItems"
+                class="w-full"
+                data-testid="catalogue-exam"
+                @update:model-value="v => (adminExam = v as Exam)"
+              />
+            </UFormField>
+            <UFormField
+              v-if="exam === 'IELTS'"
+              :label="t('exam.module')"
+            >
+              <USelect
+                v-model="ieltsModule"
+                :items="moduleItems"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('tests.skill')">
+              <USelect
+                v-model="skill"
+                :items="skillItems"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="view === 'parts'"
+              :label="t('part.partWord')"
+            >
+              <USelect
+                v-model="part"
+                :items="partItems"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="typesApply"
+              :label="t('tests.type')"
+            >
+              <USelectMenu
+                v-model="type"
+                :items="typeItems"
+                value-key="value"
+                :search-input="{ placeholder: t('tests.findType') }"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="view === 'tests'"
+              :label="t('tests.access')"
+            >
+              <USelect
+                v-model="access"
+                :items="accessItems"
+                class="w-full"
+                data-testid="filter-access"
+              />
+            </UFormField>
+            <UFormField
+              v-if="view === 'tests' && categories.length > 1"
+              :label="t('tests.category')"
+            >
+              <USelect
+                v-model="category"
+                :items="categoryItems"
+                class="w-full"
+                data-testid="filter-category"
+              />
+            </UFormField>
+            <div
+              v-if="view === 'tests' || audioApplies"
+              class="flex flex-col gap-4 border-t border-default pt-5"
+            >
+              <USwitch
+                v-if="view === 'tests'"
+                v-model="full"
+                :label="t('tests.fullOnly')"
+                :description="`${t('tests.allFour')}${fullTests != null ? ` · ${t('tests.countTests', { n: fullTests }, fullTests)}` : ''}`"
+              />
+              <USwitch
+                v-if="audioApplies"
+                v-model="audioOnly"
+                :label="t('tests.audioOnly')"
+                :description="t('tests.audioOnlyDesc')"
+                data-testid="filter-audio-only"
+              />
+            </div>
           </template>
           <template #footer>
             <UButton
@@ -437,13 +475,13 @@ useSeoMeta({
               @click="clear"
             />
             <UButton
-              :label="t('tests.showResults')"
+              :label="status === 'pending' && !data ? t('tests.showResults') : `${t('tests.showResults')} · ${data?.total ?? 0}`"
               class="flex-1 justify-center"
               data-testid="apply-filters"
               @click="filtersOpen = false"
             />
           </template>
-        </UDrawer>
+        </USlideover>
         <div class="flex items-center justify-between gap-3 min-h-8">
           <p class="text-sm text-muted">
             {{ status === 'pending' && !data ? t('common.loading') : countText }}

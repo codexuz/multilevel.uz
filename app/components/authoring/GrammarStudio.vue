@@ -34,7 +34,6 @@ const emit = defineEmits<{ refresh: [], replace: [topic: EditableTopic] }>()
 const { t } = useI18n()
 const toast = useToast()
 const { confirm } = useDialogs()
-const { isAdmin } = useMe()
 const route = useRoute()
 const router = useRouter()
 const { state: saveState, run } = useStudioSave()
@@ -89,7 +88,6 @@ async function saveSettings(v: ContentSettings) {
   }
 }
 async function setVisibility(v: 'PRIVATE' | 'PUBLIC') {
-  if (v === 'PRIVATE' && featured.value && !await confirm({ title: t('authoring.grammar.makePrivate'), description: t('authoring.grammar.makePrivateText'), confirmLabel: t('authoring.grammar.makePrivate') })) return
   await patchTopic({ visibility: v })
 }
 async function removeTopic() {
@@ -102,29 +100,6 @@ async function removeTopic() {
   }
 }
 
-// ---- the Grammar Island ----
-const featured = computed(() => props.topic.status === 'PUBLISHED')
-const islandBadge = computed(() => {
-  const s = props.topic.status
-  if (s === 'PUBLISHED') return { label: t('authoring.grammar.onIsland'), icon: 'i-lucide-star', color: 'success' as const }
-  if (s === 'PENDING') return { label: t('authoring.grammar.waiting'), icon: 'i-lucide-hourglass', color: 'warning' as const }
-  if (s === 'REJECTED') return { label: t('authoring.grammar.notFeatured'), icon: 'i-lucide-circle-x', color: 'error' as const }
-  return null
-})
-const suggesting = ref(false)
-async function suggest() {
-  suggesting.value = true
-  await flushRule()
-  try {
-    const updated = await $fetch<EditableTopic>(`/api/teacher/grammar/${props.topic.id}/submit`, { method: 'POST' })
-    emit('replace', updated)
-    toast.add({ title: updated.status === 'PUBLISHED' ? t('authoring.grammar.featuredToast') : t('authoring.grammar.suggestedToast'), color: 'success', icon: 'i-lucide-check' })
-  } catch (e) {
-    toast.add({ title: t('authoring.grammar.notSuggested'), description: errorMessage(e), color: 'error' })
-  } finally {
-    suggesting.value = false
-  }
-}
 const pdfBusy = ref(false)
 async function worksheet() {
   pdfBusy.value = true
@@ -138,10 +113,7 @@ async function worksheet() {
   }
 }
 const extraMenu = computed(() => [
-  { label: t('grammar.downloadPdf'), icon: 'i-lucide-file-down', onSelect: worksheet, disabled: pdfBusy.value },
-  ...(props.topic.status === 'PUBLISHED' || props.topic.status === 'PENDING'
-    ? []
-    : [{ label: isAdmin.value ? t('authoring.grammar.feature') : t('authoring.grammar.suggest'), icon: 'i-lucide-star', onSelect: suggest }])
+  { label: t('grammar.downloadPdf'), icon: 'i-lucide-file-down', onSelect: worksheet, disabled: pdfBusy.value }
 ])
 
 // ---- views, panels and dialogs ----
@@ -358,7 +330,6 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
     :save-state="saveState"
     back="/teacher/library?kind=GRAMMAR"
     :preview-to="`/grammar/${topic.slug}`"
-    :badge="islandBadge"
     :title-placeholder="t('authoring.grammar.titlePlaceholder')"
     :extra-menu="extraMenu"
     @save-title="saveTitle"
@@ -711,38 +682,6 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
             @update:model-value="setVisibility"
           />
         </div>
-        <div class="rounded-lg ring-1 ring-default p-3 flex flex-col gap-2">
-          <p class="text-sm font-extrabold text-highlighted flex items-center gap-1.5">
-            <UIcon
-              name="i-lucide-star"
-              class="size-4 text-amber-500"
-            />{{ t('authoring.grammar.island') }}
-          </p>
-          <p class="text-xs text-muted">
-            {{ featured ? t('authoring.grammar.islandOn') : topic.status === 'PENDING' ? t('authoring.grammar.islandWaiting') : t('authoring.grammar.islandText') }}
-          </p>
-          <UButton
-            v-if="topic.status !== 'PUBLISHED' && topic.status !== 'PENDING'"
-            :label="isAdmin ? t('authoring.grammar.feature') : t('authoring.grammar.suggest')"
-            size="sm"
-            variant="soft"
-            :loading="suggesting"
-            data-testid="grammar-submit-topic"
-            @click="suggest"
-          />
-          <UFormField
-            v-if="isAdmin"
-            :label="t('grammar.islandOrder')"
-          >
-            <UInputNumber
-              :model-value="topic.position"
-              :min="0"
-              :max="1000"
-              class="w-full"
-              @update:model-value="patchTopic({ position: $event })"
-            />
-          </UFormField>
-        </div>
       </template>
       <template v-else-if="game">
         <UFormField :label="t('authoring.grammar.gameName')">
@@ -834,7 +773,6 @@ const typeItems = computed(() => GRAMMAR_QUESTION_TYPES.map(tp => ({ label: t(`l
     :value="settings"
     :saving="settingsSaving"
     level-required
-    :sharing-note="featured ? t('authoring.grammar.makePrivateText') : null"
     @save="saveSettings"
   />
   <AuthoringAssignModal

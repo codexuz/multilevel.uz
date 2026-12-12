@@ -45,7 +45,9 @@ const drop = ref(0)
 const dragging = ref(false)
 const dropOut = ref(false)
 
-const running = computed(() => !paused.value && !held.value && ready.value && !dragging.value && !turning.value && visible.value && !closing.value)
+/** Wants to play: nothing holds it. The clock also waits for the slide to load; a video is asked to play before (iOS loads one only then). */
+const playing = computed(() => !paused.value && !held.value && !dragging.value && !turning.value && visible.value && !closing.value)
+const running = computed(() => playing.value && ready.value)
 
 /** The three faces: previous, current and next stories, each at its slide. */
 const faces = computed(() => [-1, 0, 1]
@@ -121,7 +123,7 @@ async function syncVideo() {
   const v = video.value
   if (!v || slide.value.kind !== 'VIDEO') return
   v.muted = muted.value
-  if (!running.value) return v.pause()
+  if (!playing.value) return v.pause()
   try {
     await v.play()
   } catch (e) {
@@ -133,7 +135,7 @@ async function syncVideo() {
     }
   }
 }
-watch([running, muted, video], syncVideo)
+watch([playing, muted, video], syncVideo)
 
 let raf = 0
 let last = 0
@@ -283,13 +285,9 @@ function onKey(e: KeyboardEvent) {
 
 // Opening out of the ring and closing into it
 const root = ref<HTMLElement | null>(null)
-const clip = ref<string | undefined>(undefined)
-const clipping = ref(false)
 const opened = ref(false)
-function circleAt(o: { x: number, y: number } | null, r: string) {
-  const at = o ? `${o.x}px ${o.y}px` : '50% 50%'
-  return `circle(${r} at ${at})`
-}
+/** Where the stage grows out of and shrinks back into: the ring's centre (the screen's centre when off screen). */
+const from = ref<{ x: number, y: number } | null>(null)
 
 let pushed = false
 function onPop() {
@@ -311,32 +309,14 @@ function close(how: 'button' | 'drop' | 'back' = 'button') {
     dropOut.value = true
     drop.value = height.value
   }
-  const o = props.originOf?.(story.value.id) ?? null
-  if (reduceMotion || how === 'drop' || !o) {
-    setTimeout(() => emit('close'), reduceMotion ? 120 : 220)
-    return
-  }
-  clipping.value = true
-  clip.value = circleAt(o, '34px')
-  setTimeout(() => emit('close'), 360)
+  if (how !== 'drop') from.value = props.originOf?.(story.value.id) ?? null
+  setTimeout(() => emit('close'), reduceMotion ? 120 : 300)
 }
 
-const vw = () => Math.hypot(window.innerWidth, window.innerHeight)
 let ro: ResizeObserver | null = null
 onMounted(() => {
-  const o = props.originOf?.(story.value.id) ?? null
-  if (!reduceMotion && o) {
-    clip.value = circleAt(o, '34px')
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      clipping.value = true
-      clip.value = circleAt(o, `${vw()}px`)
-      setTimeout(() => {
-        clipping.value = false
-        clip.value = undefined
-      }, 460)
-    }))
-  }
-  requestAnimationFrame(() => (opened.value = true))
+  from.value = props.originOf?.(story.value.id) ?? null
+  requestAnimationFrame(() => requestAnimationFrame(() => (opened.value = true)))
 
   ro = new ResizeObserver(([entry]) => {
     if (!entry) return
@@ -396,12 +376,19 @@ function ago(iso: string) {
 }
 
 const chromeHidden = computed(() => held.value || dragging.value)
+/** The stage's origin, relative to the stage's own box (centred on the screen). */
+const origin = computed(() => {
+  if (!from.value || !import.meta.client) return undefined
+  const x = from.value.x - (window.innerWidth - width.value) / 2
+  const y = from.value.y - (window.innerHeight - height.value) / 2
+  return `${Math.round(x)}px ${Math.round(y)}px`
+})
 const stageStyle = computed(() => {
-  if (!drop.value) return undefined
+  if (!drop.value) return origin.value ? { transformOrigin: origin.value } : undefined
   const k = Math.min(1, drop.value / Math.max(1, height.value))
   return { transform: `translate3d(0, ${drop.value}px, 0) scale(${1 - k * 0.3})`, borderRadius: `${Math.min(24, drop.value / 6)}px` }
 })
-const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, drop.value / Math.max(1, height.value))))
+const backdropOpacity = computed(() => (closing.value || !opened.value ? 0 : 1 - Math.min(0.7, drop.value / Math.max(1, height.value))))
 </script>
 
 <template>
@@ -410,7 +397,6 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
       ref="root"
       class="story-viewer fixed inset-0 z-[100] grid place-items-center outline-none select-none"
       :class="{ 'is-open': opened, 'is-closing': closing }"
-      :style="{ clipPath: clip, transition: clipping ? 'clip-path 420ms cubic-bezier(.22,.9,.24,1)' : undefined }"
       role="dialog"
       aria-modal="true"
       :aria-label="t('stories.viewer', { title: story.title })"
@@ -474,6 +460,15 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
               :data-story="f.story.id"
               :data-slide="f.k === 0 ? slideIdx : undefined"
             >
+              <!-- The story's cover (already loaded for its ring) while the slide loads, so it is never a black screen -->
+              <img
+                v-if="f.k === 0 && !ready && f.story.coverUrl"
+                :src="f.story.coverUrl"
+                alt=""
+                aria-hidden="true"
+                class="absolute inset-0 size-full object-cover scale-110 blur-xl opacity-70"
+                draggable="false"
+              >
               <!-- The slide -->
               <template v-if="f.slide.kind === 'IMAGE'">
                 <img
@@ -482,6 +477,7 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
                   alt=""
                   aria-hidden="true"
                   class="absolute inset-0 size-full object-cover scale-125 blur-2xl opacity-60"
+                  decoding="async"
                   draggable="false"
                 >
                 <img
@@ -491,6 +487,7 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
                   :alt="f.slide.caption ?? ''"
                   class="absolute inset-0 size-full"
                   :class="fillsScreen(f.slide.id) ? 'object-cover' : 'object-contain'"
+                  decoding="async"
                   draggable="false"
                   @load="e => onImageLoad(e, f.slide.id, f.k)"
                   @error="f.k === 0 && onFail()"
@@ -684,7 +681,7 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
 .story-stage {
   width: 100vw;
   height: 100dvh;
-  transition: transform 260ms cubic-bezier(.22, .9, .24, 1), border-radius 260ms ease, opacity 200ms ease;
+  transition: transform 300ms cubic-bezier(.22, .9, .24, 1), border-radius 260ms ease, opacity 220ms ease;
   will-change: transform;
 }
 .story-stage.is-dropping {
@@ -734,7 +731,7 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
 }
 .story-viewer .story-stage {
   opacity: 0;
-  transform: scale(0.96);
+  transform: scale(0.12);
 }
 .story-viewer.is-open .story-stage {
   opacity: 1;
@@ -742,6 +739,14 @@ const backdropOpacity = computed(() => (closing.value ? 0 : 1 - Math.min(0.7, dr
 }
 .story-viewer.is-closing .story-stage {
   opacity: 0;
+  transform: scale(0.12);
+}
+.story-viewer .story-step {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.story-viewer.is-open:not(.is-closing) .story-step {
+  opacity: 1;
 }
 .story-step {
   top: 50%;

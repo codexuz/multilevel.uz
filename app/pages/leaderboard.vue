@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
  * The XP leaderboard for every student on Mockmee: this week (from Monday, Tashkent) or all time.
- * The top three stand on a podium; my own place is pinned at the bottom when I am further down.
+ * The top three stand on a podium drawn in perspective; then where I stand (my place, my XP, how
+ * far it is to the next place up or my lead) and when the week starts again; then everyone else,
+ * each row's XP as a share of the leader's. Every place shows how it moved since yesterday. My row
+ * is marked, and pinned at the bottom when I am further down than the table goes.
  */
-interface Row { name: string, avatarUrl: string | null, xp: number, me: boolean }
-interface Board { period: 'week' | 'all', top: Row[], me: { xp: number, rank: number | null, players: number } }
+interface Row { name: string, avatarUrl: string | null, xp: number, move: number | null, me: boolean }
+interface Me { xp: number, rank: number | null, players: number, toNext: number | null, lead: number | null, move: number | null }
+interface Board { period: 'week' | 'all', top: Row[], me: Me }
 
 const { t } = useI18n()
 const route = useRoute()
@@ -17,22 +21,48 @@ const period = computed<'week' | 'all'>({
   set: v => router.replace({ query: { ...route.query, period: v === 'all' ? 'all' : undefined } })
 })
 const periods = computed(() => [
-  { label: t('board.week'), value: 'week', icon: 'i-lucide-calendar-days' },
-  { label: t('board.all'), value: 'all', icon: 'i-lucide-infinity' }
+  { label: t('board.week'), value: 'week' },
+  { label: t('board.all'), value: 'all' }
 ])
 const { data, status } = await useFetch<Board>('/api/me/leaderboard', { query: { period } })
 
 const nameOf = (r: Row) => r.name || t('board.student')
-const podium = computed(() => (data.value?.top ?? []).slice(0, 3))
-const rest = computed(() => (data.value?.top ?? []).slice(3))
-/** Podium order on screen: 2nd, 1st, 3rd. */
-const podiumOrder = computed(() => [podium.value[1], podium.value[0], podium.value[2]].map((r, i) => (r ? { r, place: [2, 1, 3][i]! } : null)))
-const meShown = computed(() => (data.value?.top ?? []).some(r => r.me))
-const PLACE = {
-  1: { ring: 'ring-xp', badge: 'bg-xp text-white', block: 'h-28 sm:h-32 bg-xp/15', size: 'size-16 sm:size-20' },
-  2: { ring: 'ring-accented', badge: 'bg-accented text-highlighted', block: 'h-20 sm:h-24 bg-elevated', size: 'size-14 sm:size-16' },
-  3: { ring: 'ring-flame/60', badge: 'bg-flame/70 text-white', block: 'h-16 sm:h-20 bg-flame/10', size: 'size-14 sm:size-16' }
-} as const
+const rows = computed(() => data.value?.top ?? [])
+const leader = computed(() => Math.max(1, rows.value[0]?.xp ?? 1))
+const meShown = computed(() => rows.value.some(r => r.me))
+const rest = computed(() => rows.value.slice(3))
+const n = (v: number) => v.toLocaleString()
+
+/** What my place means: the XP to the next place up, my lead at the top, or how to get on. */
+const standing = computed(() => {
+  const m = data.value?.me
+  if (!m?.rank) return t('board.notYet')
+  if (m.rank === 1) return m.lead ? t('board.lead', { xp: n(m.lead) }) : t('board.first')
+  return m.toNext ? t('board.toNext', { xp: n(m.toNext) }) : ''
+})
+/** How far I am along from the player below me to the player above (all the way when I am first). */
+const towardNext = computed(() => {
+  const m = data.value?.me
+  if (!m?.rank) return 0
+  if (m.rank === 1 || !m.toNext) return 1
+  const from = m.lead ?? m.xp
+  return from / Math.max(1, from + m.toNext - 1)
+})
+
+// The week starts again on Monday at midnight in Tashkent (UTC+5).
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | undefined
+onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 60_000)))
+onBeforeUnmount(() => clearInterval(tick))
+const resetsIn = computed(() => {
+  const tk = new Date(now.value + 5 * 3600_000)
+  const days = (8 - tk.getUTCDay()) % 7 || 7
+  const next = Date.UTC(tk.getUTCFullYear(), tk.getUTCMonth(), tk.getUTCDate() + days) - 5 * 3600_000
+  const mins = Math.max(0, Math.round((next - now.value) / 60_000))
+  const d = Math.floor(mins / 1440)
+  const h = Math.floor((mins % 1440) / 60)
+  return d ? t('board.days', { d, h }) : t('board.hours', { h, m: mins % 60 })
+})
 </script>
 
 <template>
@@ -40,141 +70,189 @@ const PLACE = {
     :title="t('board.title')"
     icon="i-lucide-trophy"
   >
-    <div class="flex flex-col gap-5 w-full max-w-2xl mx-auto pb-24 lg:pb-4">
+    <div class="flex flex-col gap-4 w-full max-w-3xl mx-auto pb-24 lg:pb-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-muted max-w-md">
-          {{ period === 'week' ? t('board.weekText') : t('board.allText') }}
-        </p>
         <UTabs
           v-model="period"
           :items="periods"
           :content="false"
           size="sm"
-          class="w-full sm:w-72"
+          class="w-full sm:w-64"
           data-testid="board-period"
         />
+        <p
+          v-if="period === 'week'"
+          class="inline-flex items-center gap-1.5 text-sm text-muted"
+          data-testid="board-resets"
+        >
+          <UIcon
+            name="i-lucide-timer"
+            class="size-4"
+          />
+          {{ t('board.resetsIn', { time: resetsIn }) }}
+        </p>
       </div>
+
+      <BoardPodium
+        v-if="rows.length"
+        :rows="rows.slice(0, 3)"
+      />
+
+      <!-- Where I stand -->
+      <section
+        v-if="data"
+        class="rounded-[var(--card-radius)] ring-1 ring-default bg-default p-4 sm:p-5 grid gap-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6"
+        data-testid="board-standing"
+      >
+        <div class="flex items-center gap-3">
+          <UAvatar
+            :src="account?.avatarUrl ?? undefined"
+            :alt="account?.name ?? ''"
+            size="lg"
+          />
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+              {{ t('board.place') }}
+            </p>
+            <p class="flex items-baseline gap-1.5 tabular-nums">
+              <span class="text-3xl font-extrabold text-highlighted leading-none">{{ data.me.rank ? `#${data.me.rank}` : '–' }}</span>
+              <span
+                v-if="data.me.players"
+                class="text-sm text-muted"
+              >{{ t('board.ofPlayers', { n: n(data.me.players) }, data.me.players) }}</span>
+              <BoardMove
+                :move="data.me.move"
+                class="self-center"
+              />
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-col gap-2 min-w-0">
+          <div class="flex items-baseline justify-between gap-3">
+            <p class="text-sm font-semibold text-highlighted truncate">
+              {{ standing }}
+            </p>
+            <p class="shrink-0 inline-flex items-center gap-1 text-sm font-bold tabular-nums text-highlighted">
+              <UIcon
+                name="i-lucide-zap"
+                class="size-4 text-xp"
+              />{{ n(data.me.xp) }} XP
+            </p>
+          </div>
+          <div
+            class="h-1.5 rounded-full bg-accented/60 overflow-hidden"
+            role="progressbar"
+            :aria-valuenow="Math.round(towardNext * 100)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="standing"
+          >
+            <div
+              class="h-full rounded-full bg-primary transition-[width] duration-500"
+              :style="{ width: `${Math.round(towardNext * 100)}%` }"
+            />
+          </div>
+        </div>
+      </section>
 
       <USkeleton
         v-if="status === 'pending' && !data"
-        class="h-72 rounded-[var(--card-radius)]"
+        class="h-96 rounded-[var(--card-radius)]"
       />
 
       <UEmpty
-        v-else-if="!data?.top.length"
+        v-else-if="!rows.length"
         icon="i-lucide-trophy"
         :title="t('board.empty')"
         :description="t('board.emptyText')"
       />
 
-      <template v-else>
-        <!-- Podium: 2nd, 1st, 3rd -->
-        <div
-          class="grid grid-cols-3 items-end gap-2 sm:gap-4 pt-4"
-          data-testid="board-podium"
-        >
-          <div
-            v-for="(p, i) in podiumOrder"
-            :key="i"
-            class="flex flex-col items-center gap-2 min-w-0"
-          >
-            <template v-if="p">
-              <div class="relative">
-                <UAvatar
-                  :src="p.r.avatarUrl ?? undefined"
-                  :alt="nameOf(p.r)"
-                  :class="[PLACE[p.place as 1 | 2 | 3].size, 'ring-4', PLACE[p.place as 1 | 2 | 3].ring]"
-                  :ui="{ fallback: 'text-lg font-extrabold' }"
-                />
-                <span
-                  class="absolute -bottom-2 left-1/2 -translate-x-1/2 grid place-items-center size-7 rounded-full text-sm font-extrabold ring-2 ring-default"
-                  :class="PLACE[p.place as 1 | 2 | 3].badge"
-                >{{ p.place }}</span>
-                <UIcon
-                  v-if="p.place === 1"
-                  name="i-lucide-crown"
-                  class="absolute -top-6 left-1/2 -translate-x-1/2 size-6 text-xp"
-                />
-              </div>
-              <p
-                class="mt-1 text-sm font-extrabold truncate max-w-full"
-                :class="p.r.me ? 'text-primary' : 'text-highlighted'"
-              >
-                {{ nameOf(p.r) }}
-              </p>
-              <p class="inline-flex items-center gap-0.5 text-sm font-extrabold text-xp tabular-nums">
-                <UIcon
-                  name="i-lucide-zap"
-                  class="size-4"
-                />{{ p.r.xp.toLocaleString() }}
-              </p>
-              <div
-                class="w-full rounded-t-xl"
-                :class="PLACE[p.place as 1 | 2 | 3].block"
-              />
-            </template>
-          </div>
+      <!-- Everyone after the podium -->
+      <div
+        v-else-if="rest.length"
+        class="rounded-[var(--card-radius)] ring-1 ring-default bg-default overflow-hidden"
+      >
+        <div class="grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2 border-b border-default text-xs font-semibold uppercase tracking-wide text-muted">
+          <span class="text-center">{{ t('board.colPlace') }}</span>
+          <span><span class="sr-only">{{ t('board.colMove') }}</span></span>
+          <span>{{ t('board.colStudent') }}</span>
+          <span
+            class="hidden sm:block"
+            aria-hidden="true"
+          />
+          <span class="text-end">{{ period === 'week' ? t('board.colWeek') : t('board.colAll') }}</span>
         </div>
-
-        <!-- Everyone else -->
         <ol
-          v-if="rest.length"
-          class="rounded-[var(--card-radius)] ring-2 ring-default divide-y divide-default overflow-hidden bg-default"
+          class="divide-y divide-default"
           data-testid="board-list"
         >
           <li
             v-for="(r, i) in rest"
             :key="i"
-            class="flex items-center gap-3 px-4 py-2.5"
-            :class="r.me ? 'bg-primary/10' : ''"
+            class="relative grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_10rem_6rem] items-center gap-3 px-4 py-2.5"
+            :class="r.me ? 'bg-primary/[0.06]' : ''"
+            :aria-current="r.me ? 'true' : undefined"
           >
-            <span class="w-7 text-center text-sm font-extrabold text-muted tabular-nums shrink-0">{{ i + 4 }}</span>
-            <UAvatar
-              :src="r.avatarUrl ?? undefined"
-              :alt="nameOf(r)"
-              size="sm"
-            />
-            <span class="font-bold text-highlighted truncate flex-1">{{ nameOf(r) }}<span
+            <span
               v-if="r.me"
-              class="text-primary"
-            > · {{ t('groups.you') }}</span></span>
-            <span class="inline-flex items-center gap-0.5 font-extrabold tabular-nums text-xp">
-              <UIcon
-                name="i-lucide-zap"
-                class="size-4"
-              />{{ r.xp.toLocaleString() }}
+              class="absolute inset-y-0 start-0 w-0.5 bg-primary"
+              aria-hidden="true"
+            />
+            <span class="text-center text-sm font-bold tabular-nums text-muted">{{ i + 4 }}</span>
+            <BoardMove :move="r.move" />
+            <span class="flex items-center gap-3 min-w-0">
+              <UAvatar
+                :src="r.avatarUrl ?? undefined"
+                :alt="nameOf(r)"
+                size="sm"
+              />
+              <span class="truncate font-semibold text-highlighted">{{ nameOf(r) }}</span>
+              <UBadge
+                v-if="r.me"
+                :label="t('board.you')"
+                color="primary"
+                variant="subtle"
+                size="sm"
+                class="shrink-0"
+              />
             </span>
+            <span
+              class="hidden sm:block h-1 rounded-full bg-accented/50 overflow-hidden"
+              aria-hidden="true"
+            >
+              <span
+                class="block h-full rounded-full"
+                :class="r.me ? 'bg-primary' : 'bg-inverted/25'"
+                :style="{ width: `${Math.max(2, Math.round((r.xp / leader) * 100))}%` }"
+              />
+            </span>
+            <span class="text-end font-bold tabular-nums text-highlighted">{{ n(r.xp) }}</span>
           </li>
         </ol>
-      </template>
+      </div>
 
-      <!-- My place, when I am not on the board above -->
+      <!-- My row, when I am further down than the table goes -->
       <div
-        v-if="data && !meShown"
-        class="sticky bottom-20 lg:bottom-4 z-10 rounded-[var(--card-radius)] ring-2 ring-primary/40 bg-default shadow-lg flex items-center gap-3 px-4 py-3"
+        v-if="data && rows.length && !meShown"
+        class="sticky bottom-20 lg:bottom-4 z-10 grid grid-cols-[2rem_2.25rem_1fr_auto] sm:grid-cols-[2rem_2.5rem_1fr_6rem] items-center gap-3 px-4 py-2.5 rounded-[var(--card-radius)] ring-1 ring-primary/40 bg-default shadow-lg"
         data-testid="board-me"
       >
-        <span class="min-w-7 text-center text-sm font-extrabold text-primary tabular-nums shrink-0">{{ data.me.rank ?? '–' }}</span>
-        <UAvatar
-          :src="account?.avatarUrl ?? undefined"
-          :alt="account?.name ?? ''"
-          size="sm"
-        />
-        <div class="min-w-0 flex-1">
-          <p class="font-bold text-highlighted truncate">
-            {{ t('board.you') }}
-          </p>
-          <p class="text-xs text-muted truncate">
-            {{ data.me.rank ? t('board.yourPlace', { rank: data.me.rank, players: data.me.players }) : t('board.notYet') }}
-          </p>
-        </div>
-        <span class="inline-flex items-center gap-0.5 font-extrabold tabular-nums text-xp">
-          <UIcon
-            name="i-lucide-zap"
-            class="size-4"
-          />{{ data.me.xp.toLocaleString() }}
+        <span class="text-center text-sm font-bold tabular-nums text-primary">{{ data.me.rank ?? '–' }}</span>
+        <BoardMove :move="data.me.move" />
+        <span class="flex items-center gap-3 min-w-0">
+          <UAvatar
+            :src="account?.avatarUrl ?? undefined"
+            :alt="account?.name ?? ''"
+            size="sm"
+          />
+          <span class="truncate font-semibold text-highlighted">{{ t('board.you') }}</span>
         </span>
+        <span class="text-end font-bold tabular-nums text-highlighted">{{ n(data.me.xp) }}</span>
       </div>
+
+      <p class="text-xs text-muted">
+        {{ period === 'week' ? t('board.weekText') : t('board.allText') }}
+      </p>
     </div>
   </AppPage>
 </template>
