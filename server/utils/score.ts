@@ -2,22 +2,11 @@
 // (Listening / "Tinglab tushunish" and Reading / "O'qish"), plus CEFR banding.
 // Index into each table = number of correct answers (0..35). Values are the
 // official average scaled scores; a variant's difficulty may shift them slightly.
+// The tables are shared with the free calculator (shared/utils/calculators.ts).
+import { MULTILEVEL_LISTENING_SCALE, MULTILEVEL_READING_SCALE } from '../../shared/utils/calculators'
 
-const LISTENING = [
-  0, // 0 correct
-  23, 26, 28, 30, 33, 34, 36, 38, 39, 41, // 1..10
-  42, 44, 45, 47, 48, 50, 51, 53, 54, 55, // 11..20
-  57, 58, 60, 61, 63, 65, 66, 68, 70, 72, // 21..30
-  73, 74, 75, 75, 75 // 31..35
-]
-
-const READING = [
-  0, // 0 correct
-  20, 24, 27, 29, 32, 34, 36, 38, 39, 41, // 1..10
-  42, 44, 45, 46, 48, 49, 51, 52, 54, 55, // 11..20
-  57, 58, 60, 61, 63, 65, 66, 68, 70, 71, // 21..30
-  73, 74, 75, 75, 75 // 31..35
-]
+const LISTENING = MULTILEVEL_LISTENING_SCALE
+const READING = MULTILEVEL_READING_SCALE
 
 export type ObjectiveSkill = 'listening' | 'reading'
 export type CefrLevel = 'A2' | 'B1' | 'B2' | 'C1'

@@ -4691,5 +4691,60 @@
     "left": "Bugun {limit} tadan {n} ta xabar qoldi",
     "disclaimer": "Mee ham xato qilishi mumkin, muhim javoblarni tekshiring.",
     "failed": "Mee javob bera olmadi. Qaytadan urinib ko‘ring."
+  },
+  "calc": {
+    "title": "Ball kalkulyatori",
+    "heading": "{exam} bepul ball kalkulyatori",
+    "leadMultilevel": "Listening va Reading’dagi to‘g‘ri javoblaringizni hamda Writing va Speaking ballaringizni kiriting. Har bir bo‘lim balli, 75 dan umumiy ball va CEFR darajangiz chiqadi.",
+    "leadIelts": "40 tadan to‘g‘ri javoblaringizni hamda Writing va Speaking bandlaringizni kiriting. Har bir band, umumiy band va unga mos CEFR darajasi chiqadi.",
+    "yourAnswers": "Natijalaringiz",
+    "outOf": "{n} tadan to‘g‘ri javob",
+    "band": "Band",
+    "score75": "75 dan ball",
+    "nextAt": "{level} — {n} ta to‘g‘ri javobdan",
+    "bandAt": "Band {band} — {n} ta to‘g‘ri javobdan",
+    "top": "Eng yuqori natija",
+    "overallScore": "Umumiy ball",
+    "overallBand": "Umumiy band",
+    "level": {
+      "A2": "B1 dan past",
+      "B1": "O‘rta",
+      "B2": "O‘rtadan yuqori",
+      "C1": "Yuqori",
+      "C2": "Mukammal"
+    },
+    "noteMultilevel": "Umumiy ball — to‘rt bo‘lim ballarining o‘rtachasi. Haqiqiy imtihonda Listening va Reading jadvali bir-ikki ballga farq qilishi mumkin.",
+    "noteIelts": "Umumiy band — to‘rt bo‘limning o‘rtachasi, eng yaqin yarim bandgacha yaxlitlanadi. Haqiqiy imtihonda jadval biroz farq qilishi mumkin.",
+    "ctaTitle": "Haqiqiy balingizni bilib oling",
+    "ctaText": "Mockmee’da to‘liq mock test ishlang va har bir javob izohi bilan balingizni oling.",
+    "cta": "Mock test ishlash",
+    "tableMultilevel": "Multilevel Listening va Reading ball jadvali",
+    "tableMultilevelLead": "35 tadan to‘g‘ri javoblar va ular beradigan ball (75 dan). 38 — B1, 51 — B2, 65 — C1.",
+    "tableIelts": "{module} band jadvali",
+    "tableIeltsLead": "Listening va Reading’da har bir bandni beradigan eng kam to‘g‘ri javoblar soni (40 tadan).",
+    "rightAnswers": "To‘g‘ri javoblar",
+    "fromN": "{n}+",
+    "faqTitle": "Savollar",
+    "footerMultilevel": "Multilevel ball kalkulyatori",
+    "footerIelts": "IELTS band kalkulyatori",
+    "mlFaq": {
+      "q1": "Multilevel umumiy balli qanday hisoblanadi?",
+      "a1": "To‘rt bo‘limning har biri 75 balldan baholanadi. Umumiy ball — ularning o‘rtachasi. Listening va Reading to‘g‘ri javoblardan shu sahifadagi jadval bo‘yicha o‘tkaziladi, Writing va Speaking’ni esa imtihonchilar baholaydi.",
+      "q2": "B2 uchun qancha ball kerak?",
+      "a2": "B2 — 75 dan 51 balldan, C1 — 65 balldan boshlanadi. 38 dan pasti B1 dan past. Reading’da 35 tadan 17 ta to‘g‘ri javob 51 ball beradi.",
+      "q3": "Bu rasmiy natijammi?",
+      "a3": "Yo‘q. Bu e’lon qilingan o‘rtacha jadvallar bo‘yicha taxmin. Haqiqiy natija imtihon qiyinligiga qarab bir-ikki ballga farq qilishi mumkin."
+    },
+    "ieltsFaq": {
+      "q1": "IELTS umumiy bandi qanday hisoblanadi?",
+      "a1": "To‘rt bandingizning o‘rtachasi eng yaqin yarim bandgacha yaxlitlanadi: 6.25 — 6.5, 6.75 esa 7 bo‘ladi.",
+      "q2": "Academic va General Training bir xil baholanadimi?",
+      "a2": "Listening ikkalasida bir xil. Reading’ning o‘z jadvali bor: General Training’da matnlar osonroq bo‘lgani uchun bir xil band uchun ko‘proq to‘g‘ri javob kerak.",
+      "q3": "Bu rasmiy bandimmi?",
+      "a3": "Yo‘q. Bu odatiy jadvallar bo‘yicha taxmin. IELTS har bir imtihonni biroz moslaydi, shuning uchun haqiqiy band yarim bandga farq qilishi mumkin."
+    },
+    "seoTitle": "{exam} bepul ball kalkulyatori",
+    "seoMultilevel": "Multilevel balingizni hisoblang: to‘g‘ri javoblardan ball, 75 dan umumiy ball va CEFR darajangiz (B1, B2, C1). Bepul, to‘liq ball jadvali bilan.",
+    "seoIelts": "IELTS bandingizni hisoblang: Listening va Reading’dagi to‘g‘ri javoblardan band, umumiy band va CEFR darajasi. Academic va General Training jadvallari."
   }
 }

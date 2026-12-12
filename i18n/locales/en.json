@@ -4691,5 +4691,60 @@
     "left": "{n} of {limit} messages left today",
     "disclaimer": "Mee can make mistakes, so check important answers.",
     "failed": "Mee couldn't answer. Please try again."
+  },
+  "calc": {
+    "title": "Score calculator",
+    "heading": "Free {exam} score calculator",
+    "leadMultilevel": "Enter your right answers in Listening and Reading and your Writing and Speaking scores. You'll see each scaled score, your overall score out of 75 and your CEFR level.",
+    "leadIelts": "Enter your right answers out of 40 and your Writing and Speaking bands. You'll see each band, your overall band and the CEFR level it matches.",
+    "yourAnswers": "Your results",
+    "outOf": "Right answers out of {n}",
+    "band": "Band",
+    "score75": "Score out of 75",
+    "nextAt": "{level} from {n} right answers",
+    "bandAt": "Band {band} from {n} right answers",
+    "top": "The top of the scale",
+    "overallScore": "Overall score",
+    "overallBand": "Overall band",
+    "level": {
+      "A2": "Below B1",
+      "B1": "Intermediate",
+      "B2": "Upper intermediate",
+      "C1": "Advanced",
+      "C2": "Proficient"
+    },
+    "noteMultilevel": "The overall is the average of the four skills. Real papers can shift the Listening and Reading tables by a point or two.",
+    "noteIelts": "The overall band is the average of the four skills, rounded to the nearest half band. Real papers can shift the tables slightly.",
+    "ctaTitle": "Find out your real score",
+    "ctaText": "Take a full mock test on Mockmee and get your score with every answer explained.",
+    "cta": "Take a mock test",
+    "tableMultilevel": "Multilevel Listening and Reading score table",
+    "tableMultilevelLead": "Right answers out of 35 and the scaled score they give, out of 75. 38 is B1, 51 is B2 and 65 is C1.",
+    "tableIelts": "{module} band table",
+    "tableIeltsLead": "The fewest right answers out of 40 that give each band in Listening and Reading.",
+    "rightAnswers": "Right answers",
+    "fromN": "{n}+",
+    "faqTitle": "Questions",
+    "footerMultilevel": "Multilevel score calculator",
+    "footerIelts": "IELTS band calculator",
+    "mlFaq": {
+      "q1": "How is the Multilevel overall score worked out?",
+      "a1": "Each of the four skills is scored out of 75. The overall score is their average. Listening and Reading are converted from right answers with the table on this page, while Writing and Speaking are marked by examiners.",
+      "q2": "What score do I need for B2?",
+      "a2": "B2 starts at 51 out of 75 and C1 at 65. Below 38 is below B1. In Reading, 17 right answers out of 35 already gives 51.",
+      "q3": "Is this my official result?",
+      "a3": "No. It's an estimate from the published average tables. The real conversion can move a point or two depending on how hard the paper is."
+    },
+    "ieltsFaq": {
+      "q1": "How is the IELTS overall band worked out?",
+      "a1": "It is the average of your four bands, rounded to the nearest half band: an average of 6.25 becomes 6.5 and 6.75 becomes 7.",
+      "q2": "Are Academic and General Training scored the same way?",
+      "a2": "Listening is the same for both. Reading has its own table: General Training needs more right answers for the same band because its texts are easier.",
+      "q3": "Is this my official band?",
+      "a3": "No. It's an estimate from the usual conversion tables. IELTS adjusts each paper slightly, so your real band can differ by half a band."
+    },
+    "seoTitle": "Free {exam} score calculator",
+    "seoMultilevel": "Work out your Multilevel score: right answers to scaled scores, your overall out of 75 and your CEFR level (B1, B2, C1). Free, with the full score table.",
+    "seoIelts": "Work out your IELTS band: right answers in Listening and Reading to bands, your overall band and CEFR level. Academic and General Training tables."
   }
 }
