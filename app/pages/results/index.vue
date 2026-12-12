@@ -28,6 +28,7 @@ const { data, status } = await useFetch<{ items: Row[], total: number, pages: nu
 
       <template v-if="page === 1">
         <ExamPlan />
+        <MistakesCard />
         <ProgressInsights
           id="insights"
           class="scroll-mt-20"

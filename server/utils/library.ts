@@ -767,7 +767,9 @@ export async function getTest(id: string) {
 
 const MODES = ['PRACTICE', 'MOCK']
 // The builder's categories (CATEGORY_ITEMS): Multilevel samples and books, IELTS's Cambridge books and pre-tests.
-const CATEGORIES = ['AUTHENTIC', 'CAMBRIDGE', 'OFFICIAL', 'BOOK', 'PRE_TEST', 'CUSTOM']
+const CATEGORIES = ['AUTHENTIC', 'CAMBRIDGE', 'OFFICIAL', 'BOOK', 'PRE_TEST', 'CUSTOM', 'PREDICTION']
+/** A prediction's exam month, YYYY-MM; null when not one. */
+const monthFrom = (value: unknown) => (typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : null)
 /** MULTILEVEL, or an IELTS module (ACADEMIC, GENERAL_TRAINING). */
 const moduleFrom = (value: unknown) => (isIeltsModule(value) ? value : 'MULTILEVEL')
 
@@ -776,7 +778,9 @@ export async function createTest(body: Body, userId: string, teacherId: string |
   if (!title) throw bad('The test needs a title')
   const db = useDb()
   const visibility = teacherId ? 'PRIVATE' : (body.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC')
-  const access = teacherId ? 'FREE' : (body.access === 'PREMIUM' ? 'PREMIUM' : 'FREE')
+  // Prediction tests are the platform's, and always premium (pages/predictions.vue).
+  const category = CATEGORIES.includes(body.category) && !(teacherId && body.category === 'PREDICTION') ? body.category : null
+  const access = teacherId ? 'FREE' : (body.access === 'PREMIUM' || category === 'PREDICTION' ? 'PREMIUM' : 'FREE')
   const [test] = await db.insert(tests).values({
     module: moduleFrom(body.module),
     slug: await uniqueSlug(title), title, description: text(body.description),
@@ -784,7 +788,8 @@ export async function createTest(body: Body, userId: string, teacherId: string |
     access,
     visibility,
     teacherId,
-    category: CATEGORIES.includes(body.category) ? body.category : null,
+    category,
+    predictionMonth: category === 'PREDICTION' ? monthFrom(body.predictionMonth) : null,
     source: text(body.source), createdById: userId
   }).returning({ id: tests.id })
   return getTest(test!.id)
@@ -808,7 +813,9 @@ export async function updateTest(id: string, body: Body, opts: { isAdmin?: boole
   }
   // Only admins may change access (FREE/PREMIUM) or visibility (PUBLIC/PRIVATE).
   const isAdmin = opts.isAdmin ?? false
-  const access = isAdmin && (body.access === 'PREMIUM' || body.access === 'FREE') ? body.access : test.access
+  const category = body.category === null ? null : CATEGORIES.includes(body.category) && (isAdmin || body.category !== 'PREDICTION') ? body.category : test.category
+  const access = category === 'PREDICTION' ? 'PREMIUM' : isAdmin && (body.access === 'PREMIUM' || body.access === 'FREE') ? body.access : test.access
+  const predictionMonth = category !== 'PREDICTION' ? null : body.predictionMonth !== undefined ? monthFrom(body.predictionMonth) : (test as { predictionMonth?: string | null }).predictionMonth ?? null
   const visibility = isAdmin && (body.visibility === 'PUBLIC' || body.visibility === 'PRIVATE') ? body.visibility : test.visibility
   const pinnedAt = typeof body.pinned === 'boolean' ? (body.pinned ? (test.pinnedAt ?? new Date()) : null) : test.pinnedAt
   await db.update(tests).set({
@@ -818,7 +825,8 @@ export async function updateTest(id: string, body: Body, opts: { isAdmin?: boole
     access,
     visibility,
     pinnedAt,
-    category: body.category === null ? null : CATEGORIES.includes(body.category) ? body.category : test.category,
+    category,
+    predictionMonth,
     source: body.source !== undefined ? text(body.source) : test.source
   }).where(eq(tests.id, id))
   if (body.mode && body.mode !== test.mode && test.status === 'PUBLISHED') {
