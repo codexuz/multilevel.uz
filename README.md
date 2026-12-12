@@ -151,6 +151,39 @@ an `adv` cookie, and admins are never counted. Numbers are kept per ad, day and 
 and per ad, person and day (`ad_viewers`). From those, each ad's panel shows views, clicks, click
 rate and people reached, by day and by place, with a CSV report to send the advertiser.
 
+### Stories
+
+The student dashboard and the Teacher panel's home have a row of story rings, like Instagram's. A
+ring stays bright until every slide of its story has been seen, then turns grey, and stories not seen
+yet come first. Tapping a ring opens the story full screen, growing out of the ring
+(`app/components/story/Viewer.vue`):
+
+- **Moving:** tap the right of a slide to go on and the left to go back; hold to pause, which also
+  hides the bars and caption.
+- **Changing story:** swipe sideways to turn to the next or previous story on a 3D cube; a short
+  swipe springs back. A story that ends turns to the next one by itself.
+- **Closing:** swipe down, press Back on the phone, press Esc or tap ×.
+- **Keyboard:** arrow keys move through slides and stories.
+- **Photos and videos:** photos run for their own time (3–15 s). A video plays to its end (one minute
+  at most), with sound when the browser allows it.
+- **Photo shape:** a photo close to the screen's shape fills it; any other sits on a blurred copy of
+  itself.
+- **Captions and links:** a caption sits at the bottom of a slide, with an optional link button.
+  Links off the site open in a new tab.
+
+`/admin/stories` (admins) makes them:
+
+- each story has a name, a ring picture (the first photo by default), photo and video slides
+  (uploaded or linked), a caption and link per slide, who sees it (students, teachers, an exam, a
+  language), start and end dates, and an on/off switch;
+- the list is the row's order;
+- each story shows how many people opened it, how many saw every slide, and its link taps;
+- **Watch** plays a story, or the editor's draft, the way people see it. Watching it there is not
+  counted.
+
+What each person has seen is kept in `story_views`. Link taps go through `/api/stories/:id/go`, which
+counts the tap and then follows the link.
+
 ### Catalogue order
 
 On the builder's Tests tab, admins have **Catalogue order**: the exam's published public tests in the

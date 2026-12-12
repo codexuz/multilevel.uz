@@ -1812,7 +1812,8 @@
     "myTests": "My tests",
     "videoGuides": "Video guides",
     "usage": "Usage",
-    "ads": "Ads"
+    "ads": "Ads",
+    "stories": "Stories"
   },
   "builder": {
     "addLine": "Add",
@@ -4547,5 +4548,22 @@
     "hide": "Hide this ad",
     "open": "Learn more",
     "hidden": "Ad hidden for today"
+  },
+  "stories": {
+    "label": "Stories",
+    "open": "Open the story “{title}”",
+    "seen": "seen",
+    "viewer": "Story “{title}”",
+    "slideOf": "Slide {n} of {total}",
+    "close": "Close",
+    "pause": "Pause",
+    "play": "Play",
+    "mute": "Turn the sound off",
+    "unmute": "Turn the sound on",
+    "prev": "Previous",
+    "next": "Next",
+    "more": "See more",
+    "failed": "This slide did not load",
+    "hint": "Tap to go on, hold to pause, swipe to change story"
   }
 }

@@ -470,6 +470,13 @@
       "when": 1797050978961,
       "tag": "0066_ads",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797052275217,
+      "tag": "0067_stories",
+      "breakpoints": true
     }
   ]
 }

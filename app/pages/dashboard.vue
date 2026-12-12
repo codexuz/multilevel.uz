@@ -127,6 +127,8 @@ const { data: myGroups } = await useMyGroups()
         </div>
       </div>
 
+      <StoryTray />
+
       <!-- Loading Skeleton -->
       <div
         v-if="status === 'pending' && !data"
