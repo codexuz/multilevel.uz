@@ -29,8 +29,7 @@ const turns = computed(() => speakingSteps(data.value?.speaking ?? []).length)
 // Answers recorded on this device and not on the server yet: sent from here until they are in.
 const { pending: onDevice, busy: sending, flush: sendNow } = useMockOutbox(id, () => refresh())
 const missing = computed(() => Math.max(0, turns.value - (data.value?.responses.length ?? 0) - onDevice.value))
-const dateFmt = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
-const when = (iso: string | null | undefined) => (iso ? dateFmt.value.format(new Date(iso)) : '')
+const when = (iso: string | null | undefined) => (iso ? localeDate(iso, intlLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 
 // ─── The mark ───
 const score = ref<number | null>(null)

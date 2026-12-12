@@ -17,8 +17,6 @@ export interface DiscoverCardSummary {
   author: string | null
   itemCount: number
   plays: number
-  /** A grammar topic an admin featured: badged and listed first. */
-  featured?: boolean
   updatedAt: string
 }
 
@@ -249,14 +247,6 @@ async function downloadGrammarPdf() {
                     :label="kindLabel"
                     :color="item.kind === 'vocab' ? 'primary' : item.kind === 'dictation' ? 'warning' : 'success'"
                     variant="soft"
-                    size="xs"
-                  />
-                  <UBadge
-                    v-if="item.featured"
-                    :label="t('discover.featured')"
-                    icon="i-lucide-star"
-                    color="warning"
-                    variant="solid"
                     size="xs"
                   />
                   <UBadge

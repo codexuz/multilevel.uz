@@ -225,16 +225,6 @@ function resetFilters() {
                 <span class="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-xs text-[11px] font-bold">
                   {{ kindLabel(item) }}
                 </span>
-                <span
-                  v-if="item.featured"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[11px] font-extrabold shadow-xs"
-                  data-testid="discover-featured"
-                >
-                  <UIcon
-                    name="i-lucide-star"
-                    class="size-3"
-                  />{{ t('discover.featured') }}
-                </span>
               </span>
               <span
                 v-if="item.level"

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 
-// The student app: tests, live mocks, courses, results, words. Teachers and admins have panels of their
+// The student app: tests, courses, results, words. Teachers and admins have panels of their
 // own (layouts/teacher.vue, layouts/admin.vue) and never see this one. Online classes show once the
 // student is in a class; test packs are a tab of /tests.
 const { me, loggedIn, rewardCredits } = useMe()
-const { live } = useLiveMock()
 const { t } = useI18n()
 const { locale, languages, choose } = useLanguage()
 const colorMode = useColorMode()
@@ -16,13 +15,12 @@ const hasGroup = computed(() => (me.value?.classes?.length ?? 0) > 0)
 const mainNav = computed<NavigationMenuItem[]>(() => [
   ...(loggedIn.value ? [{ label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/dashboard' }] : []),
   { label: t('nav.tests'), icon: 'i-lucide-clipboard-list', to: '/tests' },
-  { label: t('nav.live'), icon: 'i-lucide-trophy', to: '/live', badge: live.value ? { label: t('nav.liveBadge'), color: 'error' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined },
   ...(loggedIn.value ? [{ label: t('arena.nav'), icon: 'i-lucide-audio-lines', to: '/speaking' }] : []),
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' },
   { label: t('discover.nav'), icon: 'i-lucide-sparkles', to: '/discover' },
   { label: t('predictions.nav'), icon: 'i-lucide-crown', to: '/predictions', badge: { label: 'Premium', color: 'warning' as const, variant: 'subtle' as const, size: 'sm' as const } },
   ...(loggedIn.value ? [{ label: t('nav.groups'), icon: 'i-lucide-users', to: '/groups' }] : []),
-  ...(loggedIn.value ? [{ label: t('nav.results'), icon: 'i-lucide-chart-column', to: '/results' }, { label: t('mistakes.nav'), icon: 'i-lucide-notebook-pen', to: '/mistakes' }, { label: t('tutor.nav'), icon: 'i-lucide-sparkles', to: '/tutor' }, { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' }] : []),
+  ...(loggedIn.value ? [{ label: t('nav.results'), icon: 'i-lucide-chart-column', to: '/results' }, { label: t('board.nav'), icon: 'i-lucide-trophy', to: '/leaderboard' }, { label: t('mistakes.nav'), icon: 'i-lucide-notebook-pen', to: '/mistakes' }, { label: t('tutor.nav'), icon: 'i-lucide-sparkles', to: '/tutor' }, { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' }] : []),
   ...(loggedIn.value && hasGroup.value ? [{ label: t('nav.online'), icon: 'i-lucide-video', to: '/online' }] : []),
   { label: t('nav.earn'), icon: 'i-lucide-gift', to: '/earn', badge: rewardCredits.value ? { label: String(rewardCredits.value), color: 'primary' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined }
 ])
@@ -221,7 +219,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
           @click="moreOpen = true"
         >
           <UChip
-            :show="!!rewardCredits || !!live"
+            :show="!!rewardCredits"
             color="error"
             size="sm"
           >

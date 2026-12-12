@@ -207,7 +207,7 @@ async function downloadSubmissionFile(subId: string, index: number, name: string
   }
 }
 
-const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const fmtDate = (iso: string) => localeDate(iso, intlLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
 <template>

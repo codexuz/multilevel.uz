@@ -72,6 +72,16 @@ const firstName = computed(() => me.value?.name?.split(' ')[0])
           class="justify-start"
           @click="open(null)"
         />
+        <UButton
+          to="/tutor/talk"
+          icon="i-lucide-audio-lines"
+          :label="t('talk.nav')"
+          color="primary"
+          variant="soft"
+          block
+          class="justify-start mt-2"
+          data-testid="tutor-talk"
+        />
       </div>
       <p class="px-5 pt-5 pb-2 text-xs font-semibold text-muted">
         {{ t('tutor.history') }}
@@ -112,6 +122,14 @@ const firstName = computed(() => me.value?.name?.split(' ')[0])
             variant="outline"
             block
             @click="open(null)"
+          />
+          <UButton
+            to="/tutor/talk"
+            icon="i-lucide-audio-lines"
+            :label="t('talk.nav')"
+            color="primary"
+            variant="soft"
+            block
           />
           <TutorHistory
             :chats="chat.chats.value"
@@ -171,6 +189,7 @@ const firstName = computed(() => me.value?.name?.split(' ')[0])
         :starters="groupId ? questionStarters : starters"
         :context-label="groupId ? questionLabel : null"
         removable-context
+        voice-to="/tutor/talk"
         @clear-context="groupId = null"
       />
     </main>

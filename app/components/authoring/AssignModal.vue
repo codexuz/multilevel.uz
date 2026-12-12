@@ -14,7 +14,7 @@ const props = defineProps<{
   blocked?: string | null
 }>()
 const emit = defineEmits<{ assigned: [] }>()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const toast = useToast()
 const { confirm } = useDialogs()
 
@@ -96,7 +96,7 @@ async function takeBack(h: Homework) {
     toast.add({ title: t('common.notSaved'), description: errorMessage(e), color: 'error' })
   }
 }
-const fmt = (d: string) => new Date(d).toLocaleString(locale.value, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const fmt = (d: string) => localeDate(d, intlLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 </script>
 
 <template>

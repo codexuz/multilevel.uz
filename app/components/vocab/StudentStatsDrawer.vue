@@ -157,7 +157,7 @@ const fmtDuration = (sec: number | null) => {
   const s = sec % 60
   return m ? `${m}m ${s}s` : `${s}s`
 }
-const fmtDate = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const fmtDate = (iso: string) => localeDate(iso, intlLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const say = (term: string) => speakWord(term)
 </script>
 

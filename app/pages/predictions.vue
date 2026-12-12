@@ -6,7 +6,7 @@
  */
 definePageMeta({ guestLayout: true })
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { me, loggedIn } = useMe()
 
 type Exam = 'IELTS' | 'MULTILEVEL'
@@ -20,7 +20,7 @@ watch(exam, v => router.replace({ query: { ...route.query, exam: v } }))
 
 const { data, status } = await useFetch<{ premium: boolean, month: string, months: Month[] }>('/api/predictions', { query: { exam } })
 
-const monthName = (m: string) => new Intl.DateTimeFormat(locale.value === 'uz' ? 'uz-Latn-UZ' : locale.value, { month: 'long', year: 'numeric' }).format(new Date(`${m}-15T00:00:00Z`))
+const monthName = (m: string) => localeDate(`${m}-15`, intlLocale(), { month: 'long', year: 'numeric' })
 const upcoming = computed(() => (data.value?.months ?? []).filter(m => m.upcoming))
 const earlier = computed(() => (data.value?.months ?? []).filter(m => !m.upcoming))
 const headline = computed(() => upcoming.value.at(-1)?.month ?? data.value?.month ?? '')

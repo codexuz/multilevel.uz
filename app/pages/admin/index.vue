@@ -60,7 +60,6 @@ const statusColor = (s: string) => (s === 'Ongoing' ? 'error' as const : 'neutra
 
 const shortcuts = computed(() => [
   { label: t('adash.newTest'), description: t('adash.newTestText'), icon: 'i-lucide-file-plus-2', to: '/builder' },
-  { label: t('nav.live'), description: t('adash.liveText'), icon: 'i-lucide-radio', to: '/admin/live' },
   { label: t('panel.users'), description: t('adash.usersText'), icon: 'i-lucide-users', to: '/admin/users' },
   { label: t('panel.marking'), description: t('adash.markingText', { n: k.value?.pendingMarking ?? 0 }), icon: 'i-lucide-pen-line', to: '/marking' }
 ])
@@ -73,14 +72,6 @@ const levelMax = computed(() => Math.max(1, ...(data.value?.cefrDistribution ?? 
     icon="i-lucide-layout-dashboard"
   >
     <template #actions>
-      <UButton
-        to="/admin/live"
-        :label="t('nav.live')"
-        icon="i-lucide-radio"
-        color="neutral"
-        variant="outline"
-        class="hidden sm:inline-flex"
-      />
       <UButton
         to="/builder"
         :label="t('adash.newTest')"
@@ -116,11 +107,10 @@ const levelMax = computed(() => Math.max(1, ...(data.value?.cefrDistribution ?? 
           :loading="status === 'pending' && !data"
         />
         <StatTile
-          :label="t('adash.liveMocks')"
-          :value="k?.liveMocksTotal ?? 0"
-          icon="i-lucide-radio"
-          :color="k?.liveMocksOngoing ? 'error' : 'neutral'"
-          :hint="k?.liveMocksOngoing ? t('adash.ongoing', { n: k.liveMocksOngoing }) : undefined"
+          :label="t('panel.marking')"
+          :value="k?.pendingMarking ?? 0"
+          icon="i-lucide-pen-line"
+          :color="k?.pendingMarking ? 'warning' : 'neutral'"
           :loading="status === 'pending' && !data"
         />
         <StatTile
@@ -264,7 +254,7 @@ const levelMax = computed(() => Math.max(1, ...(data.value?.cefrDistribution ?? 
                 {{ t('adash.recent') }}
               </h3>
               <UButton
-                to="/admin/live"
+                to="/builder"
                 :label="t('tdash.all')"
                 trailing-icon="i-lucide-arrow-right"
                 size="sm"

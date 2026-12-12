@@ -7,14 +7,14 @@ import type { ContentKind } from '#shared/utils/authoring'
  */
 const props = defineProps<{ kind: ContentKind, id: string }>()
 const emit = defineEmits<{ assign: [] }>()
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 interface Homework { id: string, group: { id: string, name: string }, dueAt: string | null, note: string | null, createdAt: string, students: number, done: number, averagePercent: number | null }
 const { data, status, refresh } = useFetch<{ homework: Homework[] }>('/api/teacher/library/homework', {
   query: { kind: props.kind, id: props.id }, default: () => ({ homework: [] }), lazy: true, server: false
 })
 defineExpose({ refresh })
-const fmt = (d: string) => new Date(d).toLocaleDateString(locale.value, { day: 'numeric', month: 'short' })
+const fmt = (d: string) => localeDate(d, intlLocale(), { day: 'numeric', month: 'short' })
 const overdue = (h: Homework) => !!h.dueAt && new Date(h.dueAt) < new Date() && h.done < h.students
 </script>
 

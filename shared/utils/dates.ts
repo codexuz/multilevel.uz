@@ -86,7 +86,9 @@ export function localeDate(date: Date | string | number, locale: string, options
   } else {
     text = o.day ? day : ''
   }
-  if (o.year) text = lang === 'uz' ? (text ? `${text}, ${p.y}` : String(p.y)) : lang === 'ru' ? `${text} ${p.y} г.`.trim() : `${text} ${p.y}`.trim()
+  // A month and its year ("Dekabr 2026", "December 2026", "декабрь 2026 г."): no comma in Uzbek.
+  if (o.year && o.month && !o.day) text = lang === 'ru' ? `${text} ${p.y} г.` : `${text} ${p.y}`
+  else if (o.year) text = lang === 'uz' ? (text ? `${text}, ${p.y}` : String(p.y)) : lang === 'ru' ? `${text} ${p.y} г.`.trim() : `${text} ${p.y}`.trim()
   if (o.weekday) {
     const wd = o.weekday === 'long' ? n.weekdays[p.wd]! : n.weekdaysShort[p.wd]!
     text = text ? (lang === 'en' ? `${wd} ${text}` : `${wd}, ${text}`) : wd

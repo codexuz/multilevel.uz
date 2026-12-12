@@ -342,67 +342,11 @@ async function remove(word: SavedWord) {
           class="grid sm:grid-cols-2 gap-3"
           data-testid="my-decks"
         >
-          <UCard
+          <VocabDeckTile
             v-for="d in decks"
             :key="d.id"
-            :ui="{ body: 'p-4 sm:p-5 flex flex-col gap-3 h-full' }"
-          >
-            <div class="flex items-start gap-3">
-              <span class="grid place-items-center size-11 rounded-lg bg-primary/10 text-primary shrink-0">
-                <UIcon
-                  name="i-lucide-layers"
-                  class="size-6"
-                />
-              </span>
-              <div class="min-w-0 flex-1">
-                <p class="font-extrabold text-highlighted truncate">
-                  {{ d.title }}
-                </p>
-                <p class="text-xs text-muted truncate">
-                  {{ [d.topic, d.teacher].filter(Boolean).join(' · ') }}
-                </p>
-              </div>
-              <UBadge
-                v-if="d.level"
-                :label="d.level"
-                color="neutral"
-                variant="subtle"
-                size="sm"
-              />
-            </div>
-            <div>
-              <div class="flex justify-between text-xs font-bold text-muted mb-1 tabular-nums">
-                <span>{{ t('words.deckKnown', { n: d.known, total: d.cards }) }}</span>
-                <span v-if="d.toPlay">{{ t('words.deckToPlay', { n: d.toPlay }, d.toPlay) }}</span>
-              </div>
-              <div class="h-3 rounded-full bg-accented/70 overflow-hidden">
-                <div
-                  class="h-full rounded-full bg-correct transition-[width] duration-500"
-                  :style="{ width: `${d.cards ? Math.round(d.known / d.cards * 100) : 0}%` }"
-                />
-              </div>
-            </div>
-            <UPageList class="flex-row flex-wrap items-center gap-2 mt-auto">
-              <UButton
-                :to="`/words/decks/${d.id}`"
-                :label="t('deckStudy.studyWords')"
-                icon="i-lucide-book-open"
-                :color="d.toPlay ? 'primary' : 'neutral'"
-                :variant="d.toPlay ? 'solid' : 'outline'"
-                :disabled="!d.cards"
-                class="flex-1 justify-center min-w-36"
-              />
-              <UButton
-                :to="`/words/play?deck=${d.id}`"
-                :label="d.toPlay ? t('words.play') : t('words.playAgain')"
-                :icon="d.toPlay ? 'i-lucide-play' : 'i-lucide-rotate-ccw'"
-                color="neutral"
-                variant="outline"
-                :disabled="!d.cards"
-                class="justify-center"
-              />
-            </UPageList>
-          </UCard>
+            :deck="d"
+          />
         </div>
         <UEmpty
           v-else

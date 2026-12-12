@@ -4,8 +4,6 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 provide(PANEL_LAYOUT, 'admin')
 const { t } = useI18n()
 
-const { live } = useLiveMock('ANY')
-
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: t('panel.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/admin' },
   { label: t('panel.users'), icon: 'i-lucide-users', to: '/admin/users' },
@@ -18,12 +16,6 @@ const navItems = computed<NavigationMenuItem[]>(() => [
       { label: 'Multilevel', to: '/builder?exam=MULTILEVEL' },
       { label: t('panel.marking'), to: '/marking' }
     ]
-  },
-  {
-    label: t('nav.live'),
-    icon: 'i-lucide-radio',
-    to: '/admin/live',
-    badge: live.value ? { label: t('nav.liveBadge'), color: 'error' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined
   },
   { label: t('panel.broadcasts'), icon: 'i-lucide-megaphone', to: '/admin/broadcasts' },
   { label: t('panel.packs'), icon: 'i-lucide-layers', to: '/admin/packs' },

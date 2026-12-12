@@ -117,6 +117,9 @@ export default defineNuxtConfig({
     '/promo': { redirect: { to: '/tests?view=packs', statusCode: 301 } },
     // Packs are a segment of the catalogue.
     '/packs': { redirect: '/tests?view=packs' },
+    // Live mocks were retired: the catalogue has every test they ran.
+    '/live': { redirect: { to: '/tests', statusCode: 301 } },
+    '/admin/live': { redirect: '/admin' },
     ...Object.fromEntries(privatePaths.map(path => [path, noIndex]))
   },
 
@@ -128,7 +131,8 @@ export default defineNuxtConfig({
   // Background jobs on a timer (server/tasks): exam plan, marking and online class reminders, live mocks, and inactive user cleanup.
   // Times are UTC (Tashkent is UTC+5).
   nitro: {
-    experimental: { tasks: true },
+    // websocket: the live speaking call (server/routes/_ws/talk.ts).
+    experimental: { tasks: true, websocket: true },
     hooks: {
       // Nitropack's recursive MatchedRoutes<R> conditional type hits TS2589 once InternalApi
       // exceeds ~224 routes; $fetch/useFetch calls in this app specify their own response types.
