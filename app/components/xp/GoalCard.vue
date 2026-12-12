@@ -4,6 +4,7 @@ import type { XpSummary } from '~/composables/useXp'
 /**
  * The daily goal: today's XP against it (starts again each night), the streak with the last seven
  * days (a flame for each day with XP), all the XP earned with the level, and the goal to change.
+ * Compact (beside the dashboard's Today list, which shows the goal) leaves out the goal's bar.
  */
 const props = defineProps<{ xp: XpSummary, compact?: boolean }>()
 const { t, locale } = useI18n()
@@ -70,7 +71,7 @@ async function choose(g: number) {
       </li>
     </ol>
 
-    <div>
+    <div v-if="!compact">
       <div class="flex items-baseline justify-between gap-2">
         <p class="font-extrabold text-highlighted flex items-center gap-1.5">
           <UIcon
