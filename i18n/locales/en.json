@@ -4743,5 +4743,19 @@
       "ideas": "Give me ideas I could talk about for these questions, with a few useful words for each.",
       "fluency": "How can I sound more fluent and natural when I answer these questions? Give me linking phrases."
     }
+  },
+  "board": {
+    "nav": "Leaderboard",
+    "title": "XP leaderboard",
+    "week": "This week",
+    "all": "All time",
+    "weekText": "Everyone on Mockmee by the XP earned since Monday. Tests, lessons and word games all count; it starts again every Monday.",
+    "allText": "Everyone on Mockmee by all the XP they have earned.",
+    "student": "A student",
+    "you": "You",
+    "yourPlace": "Place {rank} of {players}",
+    "notYet": "Earn XP to get on the board",
+    "empty": "No XP yet",
+    "emptyText": "Finish a test, a lesson or a word game to be the first on the board."
   }
 }

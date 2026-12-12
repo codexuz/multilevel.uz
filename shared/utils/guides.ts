@@ -25,6 +25,7 @@ export const GUIDE_PAGES: GuidePageDef[] = [
   page('student', '/discover', 'discover.nav', 'i-lucide-sparkles'),
   page('student', '/groups', 'nav.groups', 'i-lucide-users'),
   page('student', '/results', 'nav.results', 'i-lucide-chart-column'),
+  page('student', '/leaderboard', 'board.nav', 'i-lucide-trophy'),
   page('student', '/words', 'nav.words', 'i-lucide-book-open-text'),
   page('student', '/online', 'nav.online', 'i-lucide-video'),
   page('student', '/earn', 'nav.earn', 'i-lucide-gift'),

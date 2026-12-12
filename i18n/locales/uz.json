@@ -4743,5 +4743,19 @@
       "ideas": "Shu savollar bo'yicha gapirishim mumkin bo'lgan g'oyalarni, har biriga bir nechta foydali so'z bilan ber.",
       "fluency": "Bu savollarga javob berganda qanday qilib ravonroq va tabiiyroq gapiraman? Bog'lovchi iboralar ber."
     }
+  },
+  "board": {
+    "nav": "Reyting",
+    "title": "XP reytingi",
+    "week": "Shu hafta",
+    "all": "Umumiy",
+    "weekText": "Mockmee’dagi barcha o‘quvchilar dushanbadan beri to‘plagan XP bo‘yicha. Testlar, darslar va so‘z o‘yinlari hisobga olinadi; har dushanba qaytadan boshlanadi.",
+    "allText": "Mockmee’dagi barcha o‘quvchilar to‘plagan jami XP bo‘yicha.",
+    "student": "O‘quvchi",
+    "you": "Siz",
+    "yourPlace": "{players} tadan {rank}-o‘rin",
+    "notYet": "Reytingga chiqish uchun XP to‘plang",
+    "empty": "Hali XP yo‘q",
+    "emptyText": "Reytingda birinchi bo‘lish uchun test, dars yoki so‘z o‘yinini tugating."
   }
 }
