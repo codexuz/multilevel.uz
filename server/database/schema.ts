@@ -1,4 +1,5 @@
 import { relations, sql } from 'drizzle-orm'
+import type { TalkFeedback } from '../../shared/utils/talk'
 import {
   pgTable, pgEnum, uuid, text, integer, boolean, serial,
   timestamp, date, jsonb, real, index, uniqueIndex, primaryKey, type AnyPgColumn
@@ -2051,3 +2052,21 @@ export const placementResults = pgTable('placement_results', {
   answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
   createdAt: created()
 }, t => [index('placement_results_user_idx').on(t.userId, t.createdAt)])
+
+/**
+ * The daily live speaking practice with Mee (pages/tutor/talk.vue): a voice conversation through
+ * Deepgram's voice agent, five minutes a day. What both said is kept for the feedback afterwards.
+ */
+export const talkSessions = pgTable('talk_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  topic: text('topic').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  /** Seconds the call lasted (what counts against the day's minutes). */
+  seconds: integer('seconds').notNull().default(0),
+  transcript: jsonb('transcript').$type<{ role: 'user' | 'assistant', text: string }[]>().notNull().default([]),
+  /** Mee's notes on the call, written once when asked for. */
+  feedback: jsonb('feedback').$type<TalkFeedback | null>(),
+  createdAt: created()
+}, t => [index('talk_sessions_user_idx').on(t.userId, t.startedAt)])

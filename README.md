@@ -14,6 +14,7 @@ Built with Nuxt 4 (SSR), Nuxt UI v4, Tailwind CSS v4, Nitro, Drizzle ORM on Post
 - **Teacher Panel (`/teacher`, `/classes`, `/mocks`, `/builder`).** Teachers create classes (`/join/CODE`), track student skill levels and attempt history, assign any mix of test skills and parts (across tests) or vocabulary decks, schedule live online classes with Google Calendar / Meet (`/online`), author private isolated tests (`visibility = 'PRIVATE'`) shared only with chosen classes or students, and run in-person proctored **Mock Sessions** (`/mocks`, `/seat`).
 - **Builder (`/builder`, admins & teachers).** Listening parts (with one-click AssemblyAI WebVTT transcription), Reading passages, Writing tasks, and Speaking parts in a library, assembled into tests section by section with `erp-lms/ielts-test` JSON import/export (see `examples/multilevel-practice-test-1.json`).
 - **Mee, the AI tutor (`/tutor`).** A chat with Mee (the raindrop mascot) about the exam, a question in the Mistakes notebook, or the practice paper the learner has open: on practice papers Mee floats beside the paper, sees the learner's answers or draft, and gives hints rather than the key. Daily message limits are higher with Premium.
+- **Daily speaking with Mee (`/tutor/talk`).** From the AI tutor's chat box (the voice button) or its sidebar, a full-screen live voice call with Mee on the day's topic, up to five minutes a day; Mee keeps turns short and recasts mistakes, and after the call the learner gets notes (strengths, better ways to say things, useful phrases, a level) and the transcript. Runs on Deepgram's Voice Agent (`DEEPGRAM_API_KEY`), relayed through `/_ws/talk` so the key never reaches the browser; the reverse proxy must pass WebSocket upgrades there. `TALK_THINK_MODEL` (default `gpt-4o-mini`) and `TALK_VOICE` (default `aura-2-thalia-en`) can change Mee's brain and voice.
 - **Mistakes notebook (`/mistakes`) and Prediction tests (`/predictions`).** Every wrong answer from finished Listening and Reading attempts is collected for review and retry; Prediction tests are Premium papers built around the topics expected next.
 - **Free score calculators (`/calculator/multilevel`, `/calculator/ielts`).** Public, server-rendered raw-score to scaled-score / band calculators, using the same conversion tables as the marking code (`shared/utils/calculators.ts`).
 - **Certificates on the landing page (`/admin/results`).** Admins upload learners' result posters; active ones scroll in two marquee rows on the home page, filtered by locale.
@@ -196,23 +197,18 @@ with each row's buttons, then save (`tests.sort_order`). Tests not placed yet, s
 ones, come first (pinned first, then by the numbers in the title); pinning a test takes it out of the
 arranged order and puts it at the top. Single parts on `/tests` follow their tests' order.
 
-### Live mock
+### Leaderboard
 
-An admin schedules a live mock at `/admin/live`: a test and a window (next weekend by default;
-windows may not overlap). A draft test stays hidden until the window opens and joins the library
-when it closes; while it runs, everyone signed in can sit it, Premium or not. Each user's first whole
-section of each skill counts (`attempts.live_mock_id`); Listening and Reading are ranked on the
-leaderboard at `/live` (highest total first, then whoever finished first; names shown as first name
-and initial), Writing and Speaking go to the examiner as usual. The hourly `live:mocks` job announces
-a mock on Telegram when it opens and sends each participant their place when it closes.
+`/leaderboard` ranks every student by XP, this week (from Monday, Tashkent time) or all time: the
+top three on a podium, then the rest of the top 50, and the learner's own place pinned at the bottom
+when they are further down. Names show as first name and initial; the board is cached for a minute
+(`server/utils/leaderboard.ts`).
 
-With `TELEGRAM_CHANNEL` set (the bot an admin of the channel that can post messages), the bot also
-posts each mock there: when it is scheduled, when it opens, and the top 10 of the board when it
-closes, in `TELEGRAM_CHANNEL_LOCALE` (Uzbek by default). **Post to channel** on `/admin/live` posts a
-mock again as it stands; if Telegram refuses, the page says why.
+### Live mock (retired)
 
-A mock can be edited (**Edit**): before it opens, its title, test and window; while it runs, its title
-and when it closes (the board so far stays); once it has ended, its title. Windows still may not overlap.
+The live mock pages (`/live`, `/admin/live`) are gone: `/live` now redirects to `/tests`. The tables,
+the admin API under `/api/admin/live` and the hourly `live:mocks` job are kept so past mocks and
+their attempts stay readable; with no mock scheduled the job does nothing.
 
 ### Tests as PDF (Premium)
 

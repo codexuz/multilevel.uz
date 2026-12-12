@@ -498,6 +498,13 @@
       "when": 1797058084044,
       "tag": "0070_success_certificates",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797071685553,
+      "tag": "0071_talk_sessions",
+      "breakpoints": true
     }
   ]
 }

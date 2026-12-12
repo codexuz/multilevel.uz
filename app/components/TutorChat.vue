@@ -16,6 +16,8 @@ const props = defineProps<{
   contextLabel?: string | null
   removableContext?: boolean
   compact?: boolean
+  /** The live speaking call: while the box is empty, the send button opens it (as voice chats do). */
+  voiceTo?: string
 }>()
 const emit = defineEmits<{ clearContext: [] }>()
 const { t } = useI18n()
@@ -247,7 +249,22 @@ const asCards = computed(() => !props.compact && props.starters.some(s => s.icon
             :aria-label="t('tutor.placeholder')"
             @keydown="onKey"
           />
+          <UTooltip
+            v-if="voiceTo && !draft.trim()"
+            :text="t('talk.open')"
+          >
+            <UButton
+              :to="voiceTo"
+              icon="i-lucide-audio-lines"
+              size="lg"
+              square
+              class="rounded-xl"
+              :aria-label="t('talk.open')"
+              data-testid="tutor-voice"
+            />
+          </UTooltip>
           <UButton
+            v-else
             type="submit"
             icon="i-lucide-arrow-up"
             size="lg"
