@@ -9,7 +9,7 @@ definePageMeta({
     if (me.value && !me.value.speakingMocks) return navigateTo('/teacher')
   }]
 })
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const toast = useToast()
 const { confirm } = useDialogs()
 useSeoMeta({ title: () => t('speakingMock.title'), robots: 'noindex' })
@@ -68,8 +68,7 @@ const rows = computed(() => data.value?.items ?? [])
 // Answers left on this device by an exam that lost its connection go up from here too.
 useMockOutbox(undefined, () => refresh())
 
-const dateFmt = computed(() => new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
-const when = (iso: string) => dateFmt.value.format(new Date(iso))
+const when = (iso: string | null | undefined) => (iso ? localeDate(iso, intlLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 
 function stateOf(r: MockRow) {
   if (r.status === 'IN_PROGRESS') return { label: t('speakingMock.stInProgress'), color: 'warning' as const, icon: 'i-lucide-circle-dashed' }

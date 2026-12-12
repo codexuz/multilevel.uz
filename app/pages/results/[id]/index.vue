@@ -63,15 +63,6 @@ onBeforeUnmount(() => off?.())
       :review-to="`/results/${id}/review`"
       @sent="refresh"
     >
-      <UAlert
-        v-if="data.liveMockId"
-        icon="i-lucide-trophy"
-        color="primary"
-        variant="subtle"
-        :title="t('results.liveCounted')"
-        :description="data.skill === 'LISTENING' || data.skill === 'READING' ? t('results.liveRanked') : t('results.liveNotRanked')"
-        :actions="[{ label: t('live.leaderboard'), to: `/live?mock=${data.liveMockId}`, color: 'primary', variant: 'solid' }]"
-      />
       <WordsFromAttempt
         v-if="!someoneElse && data.skill === 'READING'"
         :attempt-id="id"

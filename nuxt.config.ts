@@ -117,6 +117,9 @@ export default defineNuxtConfig({
     '/promo': { redirect: { to: '/tests?view=packs', statusCode: 301 } },
     // Packs are a segment of the catalogue.
     '/packs': { redirect: '/tests?view=packs' },
+    // Live mocks were retired: the catalogue has every test they ran.
+    '/live': { redirect: { to: '/tests', statusCode: 301 } },
+    '/admin/live': { redirect: '/admin' },
     ...Object.fromEntries(privatePaths.map(path => [path, noIndex]))
   },
 

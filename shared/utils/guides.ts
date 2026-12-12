@@ -20,7 +20,6 @@ const page = (area: GuideArea, path: string, label: string, icon: string): Guide
 export const GUIDE_PAGES: GuidePageDef[] = [
   page('student', '/dashboard', 'nav.dashboard', 'i-lucide-layout-dashboard'),
   page('student', '/tests', 'nav.tests', 'i-lucide-clipboard-list'),
-  page('student', '/live', 'nav.live', 'i-lucide-trophy'),
   page('student', '/speaking', 'arena.nav', 'i-lucide-audio-lines'),
   page('student', '/courses', 'nav.courses', 'i-lucide-graduation-cap'),
   page('student', '/discover', 'discover.nav', 'i-lucide-sparkles'),

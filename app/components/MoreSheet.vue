@@ -5,7 +5,6 @@
  */
 const open = defineModel<boolean>('open', { default: false })
 const { me, rewardCredits } = useMe()
-const { live } = useLiveMock()
 const { t } = useI18n()
 const { locale, languages, choose } = useLanguage()
 const colorMode = useColorMode()
@@ -20,7 +19,6 @@ const links = computed<MoreLink[]>(() => [
   { label: t('nav.groups'), icon: 'i-lucide-users', to: '/groups' },
   { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' },
   ...(hasGroup.value ? [{ label: t('nav.online'), icon: 'i-lucide-video', to: '/online' }] : []),
-  { label: t('nav.live'), icon: 'i-lucide-trophy', to: '/live', badge: live.value ? t('nav.liveBadge') : undefined },
   { label: t('nav.earn'), icon: 'i-lucide-gift', to: '/earn', badge: rewardCredits.value ? String(rewardCredits.value) : undefined },
   { label: t('nav.profile'), icon: 'i-lucide-user', to: '/profile' },
   { label: t('nav.settings'), icon: 'i-lucide-settings', to: '/settings' },

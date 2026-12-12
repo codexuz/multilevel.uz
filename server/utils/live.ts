@@ -132,7 +132,7 @@ export async function postMockToChannel(m: Mock, now = new Date(), only?: string
   for (const channel of targets) {
     const l = channel.locale
     let text: string
-    let path = '/live'
+    let path = '/tests'
     let button: string
     if (state === 'UPCOMING') {
       text = MSG.liveSoon(l, m.title, m.startsAt, m.endsAt)
@@ -180,7 +180,7 @@ export async function runLiveMocks(now = new Date()) {
         or(eq(users.exam, m.exam), isNull(users.exam))))
     for (const u of audience) {
       const l = asLocale(u.locale)
-      if (await send(u.chatId!, MSG.liveOpen(l, m.title, m.endsAt), '/live', MSG.liveOpenButton[l])) announced++
+      if (await send(u.chatId!, MSG.liveOpen(l, m.title, m.endsAt), '/tests', MSG.liveOpenButton[l])) announced++
     }
   }
 

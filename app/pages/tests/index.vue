@@ -205,8 +205,6 @@ useSeoMeta({
 
       <ExamSwitch v-if="!loggedIn" />
 
-      <LiveMockBanner :exam="exam" />
-
       <AdSlot placement="tests" />
 
       <UCard

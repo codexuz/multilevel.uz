@@ -80,7 +80,7 @@ export default defineEventHandler(async (event) => {
       candidates: m.candidates,
       status,
       date: m.startsAt.toISOString(),
-      to: '/admin/live'
+      to: '/builder'
     }
   })
 

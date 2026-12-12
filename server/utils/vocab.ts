@@ -994,12 +994,10 @@ export interface DiscoverItem {
   author: string | null
   itemCount: number
   plays: number
-  /** A grammar topic an admin featured: badged and listed first. */
-  featured?: boolean
   updatedAt: Date
 }
 
-/** The Discover catalogue: public vocabulary decks, grammar topics (featured ones marked) and dictations. */
+/** The Discover catalogue: public vocabulary decks, grammar topics and dictations. */
 export async function discoverCatalog(opts: { q?: string, kind?: string, level?: string, category?: string }) {
   const db = useDb()
   const kind = opts.kind === 'vocab' || opts.kind === 'grammar' || opts.kind === 'dictation' ? opts.kind : 'all'
@@ -1086,7 +1084,6 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
         author: tp.author,
         itemCount: tp.games,
         plays: tp.plays,
-        featured: tp.status === 'PUBLISHED',
         updatedAt: tp.updatedAt
       })
     }
@@ -1126,7 +1123,7 @@ export async function discoverCatalog(opts: { q?: string, kind?: string, level?:
     return true
   })
 
-  filtered.sort((a, b) => Number(!!b.featured) - Number(!!a.featured) || b.plays - a.plays || b.updatedAt.getTime() - a.updatedAt.getTime())
+  filtered.sort((a, b) => b.plays - a.plays || b.updatedAt.getTime() - a.updatedAt.getTime())
   return { items: filtered, categories, total: filtered.length }
 }
 

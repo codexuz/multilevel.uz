@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 
-// The student app: tests, live mocks, courses, results, words. Teachers and admins have panels of their
+// The student app: tests, courses, results, words. Teachers and admins have panels of their
 // own (layouts/teacher.vue, layouts/admin.vue) and never see this one. Online classes show once the
 // student is in a class; test packs are a tab of /tests.
 const { me, loggedIn, rewardCredits } = useMe()
-const { live } = useLiveMock()
 const { t } = useI18n()
 const { locale, languages, choose } = useLanguage()
 const colorMode = useColorMode()
@@ -16,7 +15,6 @@ const hasGroup = computed(() => (me.value?.classes?.length ?? 0) > 0)
 const mainNav = computed<NavigationMenuItem[]>(() => [
   ...(loggedIn.value ? [{ label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/dashboard' }] : []),
   { label: t('nav.tests'), icon: 'i-lucide-clipboard-list', to: '/tests' },
-  { label: t('nav.live'), icon: 'i-lucide-trophy', to: '/live', badge: live.value ? { label: t('nav.liveBadge'), color: 'error' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined },
   ...(loggedIn.value ? [{ label: t('arena.nav'), icon: 'i-lucide-audio-lines', to: '/speaking' }] : []),
   { label: t('nav.courses'), icon: 'i-lucide-graduation-cap', to: '/courses' },
   { label: t('discover.nav'), icon: 'i-lucide-sparkles', to: '/discover' },
@@ -221,7 +219,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
           @click="moreOpen = true"
         >
           <UChip
-            :show="!!rewardCredits || !!live"
+            :show="!!rewardCredits"
             color="error"
             size="sm"
           >

@@ -135,7 +135,6 @@ async function logout() {
   reloadNuxtApp({ path: '/' })
 }
 const accountLinks = computed(() => [
-  { label: t('nav.live'), description: t('profile.liveText'), icon: 'i-lucide-trophy', to: '/live' },
   { label: t('nav.earn'), icon: 'i-lucide-gift', to: '/earn' },
   { label: t('profile.devices'), description: t('profile.devicesText'), icon: 'i-lucide-monitor-smartphone', to: '/settings' }
 ])
