@@ -4768,7 +4768,19 @@
     "yourPlace": "{players} tadan {rank}-o‘rin",
     "notYet": "Reytingga chiqish uchun XP to‘plang",
     "empty": "Hali XP yo‘q",
-    "emptyText": "Reytingda birinchi bo‘lish uchun test, dars yoki so‘z o‘yinini tugating."
+    "emptyText": "Reytingda birinchi bo‘lish uchun test, dars yoki so‘z o‘yinini tugating.",
+    "place": "Sizning o'rningiz",
+    "ofPlayers": "{n} o'quvchidan",
+    "toNext": "Bir pog'ona ko'tarilish uchun {xp} XP",
+    "lead": "Birinchisiz, ikkinchidan {xp} XP oldindasiz",
+    "first": "Birinchi o'rin",
+    "resetsIn": "Yangi haftagacha {time} qoldi",
+    "days": "{d} kun {h} soat",
+    "hours": "{h} soat {m} daqiqa",
+    "colPlace": "#",
+    "colStudent": "O'quvchi",
+    "colWeek": "Shu hafta XP",
+    "colAll": "Jami XP"
   },
   "talk": {
     "nav": "Kundalik speaking",
