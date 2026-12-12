@@ -195,10 +195,10 @@ export async function teacherLibrary(user: { id: string, role: string }) {
   const dictationGroups = await contentGroups('DICTATION', dictationRows.map(d => d.id), user.id)
   return [
     ...dictationRows.map(({ segments, mode, ...d }) => ({
-      ...d, kind: 'DICTATION' as const, slug: null, topic: null, featured: false, islandStatus: null, reviewNote: null, groups: dictationGroups.get(d.id) ?? [],
+      ...d, kind: 'DICTATION' as const, slug: null, topic: null, reviewNote: null, groups: dictationGroups.get(d.id) ?? [],
       mode: normalizeDictationMode(mode), items: dictationItemCount(normalizeDictationMode(mode), segments)
     })),
-    ...decks.map(d => ({ ...d, kind: 'DECK' as const, slug: null, category: d.category, featured: false, islandStatus: null, reviewNote: null, groups: deckGroups.get(d.id) ?? [] })),
-    ...topics.map(t => ({ ...t, kind: 'GRAMMAR' as const, category: 'Grammar', topic: null, featured: t.status === 'PUBLISHED', islandStatus: t.status, groups: topicGroups.get(t.id) ?? [] }))
+    ...decks.map(d => ({ ...d, kind: 'DECK' as const, slug: null, category: d.category, reviewNote: null, groups: deckGroups.get(d.id) ?? [] })),
+    ...topics.map(t => ({ ...t, kind: 'GRAMMAR' as const, category: 'Grammar', topic: null, groups: topicGroups.get(t.id) ?? [] }))
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
 }

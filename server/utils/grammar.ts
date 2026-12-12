@@ -405,36 +405,6 @@ export async function editorTopic(topicId: string) {
   }
 }
 
-/**
- * Suggests a topic for the Grammar Island (an admin's goes straight there): it needs its rule and a game
- * of three questions, and a suggested topic is public.
- */
-export async function submitGrammarTopic(user: Viewer, topic: Topic) {
-  const games = await gamesOf(topic.id)
-  const plain = (topic.explanation ?? '').replace(/<[^>]+>/g, '').trim()
-  if (plain.length < 40) throw createError({ statusCode: 400, message: 'Write the rule (the explanation) first' })
-  if (!games.some(g => g.questions.length >= 3)) throw createError({ statusCode: 400, message: 'Add a game with at least 3 questions first' })
-  if (isAdmin(user)) {
-    await useDb().update(grammarTopics).set({
-      status: 'PUBLISHED',
-      visibility: 'PUBLIC',
-      publishedAt: topic.publishedAt ?? new Date(),
-      reviewedById: user!.id,
-      reviewNote: null,
-      updatedAt: new Date()
-    }).where(eq(grammarTopics.id, topic.id))
-  } else {
-    await useDb().update(grammarTopics).set({
-      status: 'PENDING',
-      visibility: 'PUBLIC',
-      submittedAt: new Date(),
-      reviewNote: null,
-      updatedAt: new Date()
-    }).where(eq(grammarTopics.id, topic.id))
-  }
-  return editorTopic(topic.id)
-}
-
 export async function deleteGrammarTopic(topic: Topic) {
   await useDb().delete(grammarTopics).where(eq(grammarTopics.id, topic.id))
 }
@@ -524,79 +494,6 @@ export async function updateGrammarQuestion(user: Viewer, topic: Topic, question
 export async function deleteGrammarQuestion(user: Viewer, topic: Topic, questionId: string) {
   await useDb().delete(grammarQuestions).where(eq(grammarQuestions.id, questionId))
   await touched(user, topic)
-}
-
-// ---------- admins ----------
-
-export async function adminGrammarTopics(status: string | null) {
-  const db = useDb()
-  return db.select({
-    id: grammarTopics.id,
-    slug: grammarTopics.slug,
-    level: grammarTopics.level,
-    title: grammarTopics.title,
-    summary: grammarTopics.summary,
-    status: grammarTopics.status,
-    position: grammarTopics.position,
-    reviewNote: grammarTopics.reviewNote,
-    submittedAt: grammarTopics.submittedAt,
-    publishedAt: grammarTopics.publishedAt,
-    updatedAt: grammarTopics.updatedAt,
-    author: users.name,
-    games: sql<number>`(select count(*)::int from ${grammarGames} where "grammar_games"."topic_id" = "grammar_topics"."id")`,
-    questions: sql<number>`(select count(*)::int from ${grammarQuestions} q join ${grammarGames} g on g.id = q.game_id where g.topic_id = "grammar_topics"."id")`
-  }).from(grammarTopics)
-    .leftJoin(users, eq(users.id, grammarTopics.authorId))
-    .where(status ? eq(grammarTopics.status, status) : sql`${grammarTopics.status} <> 'DRAFT'`)
-    .orderBy(desc(grammarTopics.submittedAt), desc(grammarTopics.updatedAt))
-    .limit(500)
-}
-
-/** An admin publishes a topic, sends it back with a note, or takes it down; its author hears on Telegram. */
-export async function reviewGrammarTopic(admin: { id: string }, topicId: string, body: { action?: string, note?: string, position?: number }) {
-  const t = await topicBy({ id: topicId })
-  if (!t) throw createError({ statusCode: 404, message: 'Topic not found' })
-  const note = text(body.note, 1000) || null
-  const db = useDb()
-  if (body.action === 'APPROVE') {
-    await db.update(grammarTopics).set({
-      status: 'PUBLISHED',
-      visibility: 'PUBLIC',
-      publishedAt: t.publishedAt ?? new Date(),
-      reviewedById: admin.id,
-      reviewNote: null,
-      updatedAt: new Date(),
-      ...(body.position !== undefined ? { position: Math.max(0, Math.min(1000, Math.round(Number(body.position)) || 100)) } : {})
-    }).where(eq(grammarTopics.id, t.id))
-  } else if (body.action === 'REJECT') {
-    if (!note) throw createError({ statusCode: 400, message: 'Say what to change' })
-    await db.update(grammarTopics).set({
-      status: 'REJECTED',
-      reviewedById: admin.id,
-      reviewNote: note,
-      updatedAt: new Date()
-    }).where(eq(grammarTopics.id, t.id))
-  } else if (body.action === 'UNPUBLISH') {
-    await db.update(grammarTopics).set({
-      status: 'REJECTED',
-      reviewedById: admin.id,
-      reviewNote: note ?? 'Removed from featured by an admin',
-      updatedAt: new Date()
-    }).where(eq(grammarTopics.id, t.id))
-  } else {
-    throw createError({ statusCode: 400, message: 'Unknown action' })
-  }
-  if (t.authorId && t.authorId !== admin.id) {
-    const ok = body.action === 'APPROVE'
-    void notifyUser(t.authorId, {
-      text: ok
-        ? `✅ Grammar: <b>${escapeTelegramHtml(t.title)}</b> (${t.level}) is featured on Discover.`
-        : `✏️ Grammar: <b>${escapeTelegramHtml(t.title)}</b> needs changes.\n\n${escapeTelegramHtml(note ?? '')}`,
-      path: ok ? `/grammar/${t.slug}` : `/teacher/grammar/${t.id}`,
-      button: ok ? 'Open' : 'Edit'
-    }).catch(() => {})
-  }
-  return { ok: true }
 }
 
 // ---------- the AI's first draft ----------

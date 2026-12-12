@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
+import sharp from 'sharp'
 
 type Purpose = 'test-audio' | 'test-asset' | 'recording' | 'avatar' | 'course-file' | 'course-audio' | 'course-media' | 'course-image' | 'assignment-file' | 'assignment-submission' | 'guide-video' | 'ad-image' | 'story-media' | 'success-photo'
 const STAFF_PURPOSES: Purpose[] = ['test-audio', 'test-asset']
@@ -116,12 +117,22 @@ export default defineEventHandler(async (event) => {
   }
   if (ADMIN_PURPOSES.includes(purpose)) await requireAdmin(event)
 
-  const contentType = filePart.type || 'application/octet-stream'
+  let contentType = filePart.type || 'application/octet-stream'
   if (!ALLOWED[purpose](baseType(contentType))) {
     throw createError({ statusCode: 415, message: 'This kind of file is not allowed here' })
   }
   if (filePart.data.byteLength > MAX_BYTES) {
     throw createError({ statusCode: 413, message: 'File too large' })
+  }
+
+  // A story's photo fills a phone screen: a camera's 10 MB picture is shrunk to the screen's size, so it opens at once.
+  let body: Buffer = filePart.data
+  if (purpose === 'story-media' && ['image/png', 'image/jpeg', 'image/webp'].includes(baseType(contentType))) {
+    const small = await sharp(filePart.data).rotate().resize(1080, 1920, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer().catch(() => null)
+    if (small && small.byteLength < body.byteLength) {
+      body = small
+      contentType = 'image/webp'
+    }
   }
 
   const scope = purpose === 'avatar' || purpose === 'recording' || TEACHER_PURPOSES.includes(purpose) || user.role !== 'admin' ? user.id : 'shared'
@@ -131,8 +142,10 @@ export default defineEventHandler(async (event) => {
   await client.send(new PutObjectCommand({
     Bucket: s3Bucket(),
     Key: key,
-    Body: filePart.data,
+    Body: body,
     ContentType: contentType,
+    // Every upload gets a new name, so a browser can keep it.
+    CacheControl: 'public, max-age=31536000, immutable',
     ACL: 'public-read'
   }))
 

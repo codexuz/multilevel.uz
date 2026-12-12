@@ -18,8 +18,6 @@ export interface LibraryItem {
   updatedAt: string
   slug: string | null
   category: string | null
-  featured: boolean
-  islandStatus: string | null
   reviewNote: string | null
   groups: { id: string, name: string }[]
 }
@@ -29,13 +27,6 @@ const { t } = useI18n()
 const meta = computed(() => CONTENT_META[props.item.kind])
 const to = computed(() => editorPath(props.item.kind, props.item.id))
 const swatch = computed(() => getKahootTheme(normalizeKahootTheme(props.item.theme)).swatchStyle)
-const island = computed(() => {
-  const s = props.item.islandStatus
-  if (s === 'PUBLISHED') return { label: t('authoring.grammar.onIsland'), color: 'success' as const, icon: 'i-lucide-star' }
-  if (s === 'PENDING') return { label: t('authoring.grammar.waiting'), color: 'warning' as const, icon: 'i-lucide-hourglass' }
-  if (s === 'REJECTED') return { label: t('authoring.grammar.notFeatured'), color: 'error' as const, icon: 'i-lucide-circle-x' }
-  return null
-})
 const countKey = computed(() => (props.item.kind === 'DICTATION' && props.item.mode === 'GAPS' ? 'DICTATION_GAPS' : props.item.kind))
 const menu = computed(() => [[
   ...(props.item.kind === 'DICTATION'
@@ -107,15 +98,6 @@ const menu = computed(() => [[
           <span>{{ t('authoring.plays', { n: item.plays }, item.plays) }}</span>
         </template>
       </p>
-      <UBadge
-        v-if="island"
-        :label="island.label"
-        :icon="island.icon"
-        :color="island.color"
-        variant="subtle"
-        size="sm"
-        class="self-start"
-      />
       <div class="mt-auto flex items-center gap-1.5 pt-1 min-h-7">
         <p class="text-xs text-muted truncate flex-1 min-w-0">
           <template v-if="item.groups.length">
