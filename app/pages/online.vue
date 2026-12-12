@@ -156,7 +156,6 @@ const nextWhen = computed(() => {
         icon="i-lucide-video-off"
         :title="t('online.noneComing')"
         :description="t('online.noneComingText')"
-        :actions="[{ label: t('classes.join'), to: '/profile', color: 'neutral', variant: 'outline' }, { label: t('courses.browse'), to: '/courses', color: 'neutral', variant: 'ghost' }]"
       />
     </div>
   </AppPage>

@@ -16,6 +16,8 @@ const props = defineProps<{
   modeMenu: DropdownMenuItem[][]
   modeLabel: string
   closeTo: string
+  /** Where the breadcrumb leads back to (Discover unless given). */
+  crumb?: { label: string, to: string }
 }>()
 const muted = defineModel<boolean>('muted', { default: false })
 const emit = defineEmits<{ rate: [cardId: string, known: boolean], done: [] }>()
@@ -179,9 +181,9 @@ onBeforeUnmount(() => {
           class="hidden md:flex items-center gap-1.5 text-sm min-w-0"
         >
           <NuxtLink
-            to="/discover"
+            :to="crumb?.to ?? '/discover'"
             class="text-primary hover:underline shrink-0"
-          >{{ t('discover.nav') }}</NuxtLink>
+          >{{ crumb?.label ?? t('discover.nav') }}</NuxtLink>
           <span class="text-dimmed">/</span>
           <span class="text-highlighted truncate max-w-56">{{ title }}</span>
         </nav>
