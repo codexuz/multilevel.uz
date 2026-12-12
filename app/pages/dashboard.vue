@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { LiveLesson } from '~/components/online/Row.vue'
+import type { PlanItem } from '#shared/utils/daily-plan'
+import type { PlanTask } from '~/composables/usePlanTask'
 
 interface RecentTest {
   id: string
@@ -73,15 +75,14 @@ const { data: myGroups } = await useMyGroups()
 
 /** The day: the exam ahead, today's speaking, mistakes and this week's board (one call beside the page's). */
 interface Today {
-  exam: { exam: 'IELTS' | 'MULTILEVEL', daysLeft: number | null, target: number } | null
-  section: { next: { skill: string, score: number | null, target: number | null, to: string } | null, done: number, of: number } | null
+  exam: { exam: 'IELTS' | 'MULTILEVEL', daysLeft: number | null, target: number, level: string | null } | null
+  plan: { items: PlanItem[], minutes: number, week: { done: number, of: number } } | null
   talk: { used: number, left: number, limit: number, topic: string } | null
   mistakes: number | null
   board: { xp: number, rank: number | null, players: number, top: { name: string, avatarUrl: string | null, xp: number, me: boolean }[] } | null
 }
 const { data: today } = useLazyFetch<Today>('/api/me/today', { server: false })
 
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`
 const examName = (e: string) => (e === 'IELTS' ? 'IELTS' : 'Multilevel')
 const scoreText = (v: number, exam: string) => (exam === 'IELTS' ? t('tp.band', { band: fmtBand(v) }) : `${v}/75`)
 
@@ -94,7 +95,8 @@ const examLine = computed(() => {
   return `${when} · ${t('sdash.aiming', { target: scoreText(e.target, e.exam) })}`
 })
 
-interface Task { key: string, icon: string, tone: string, title: string, detail: string, to: string, done: boolean, progress?: number }
+type Task = PlanTask
+const planTask = usePlanTask()
 /** Today's list: what is left first, what is done after it. Only what applies to this learner. */
 const tasks = computed<Task[]>(() => {
   const d = data.value
@@ -119,37 +121,12 @@ const tasks = computed<Task[]>(() => {
         }
       : { key: 'homework', icon: 'i-lucide-calendar-check', tone: 'text-warning bg-warning/12', title: t('sdash.task.homeworkDone'), detail: t('sdash.task.homeworkDoneText'), to: '/groups', done: true })
   }
-  if (d && d.summary.wordsDue > 0) {
-    list.push({ key: 'words', icon: 'i-lucide-book-open-text', tone: 'text-primary bg-primary/12', title: t('sdash.task.words', { n: d.summary.wordsDue }, d.summary.wordsDue), detail: t('sdash.task.wordsText'), to: '/words/review', done: false })
-  }
-  const talk = today.value?.talk
-  if (talk) {
-    const done = talk.used >= 60
-    list.push({
-      key: 'talk', icon: 'i-lucide-audio-lines', tone: 'text-info bg-info/12', title: t('sdash.task.talk'),
-      detail: done ? t('sdash.task.talkDone', { time: clock(talk.used) }) : t('sdash.task.talkText', { time: clock(talk.left), topic: talk.topic }),
-      to: '/tutor/talk', done
-    })
-  }
-  const sec = today.value?.section
-  if (sec) {
-    const n = sec.next
-    list.push(n
-      ? {
-          key: 'section', icon: 'i-lucide-clipboard-list', tone: 'text-primary bg-primary/12',
-          title: t('sdash.task.section', { skill: skillLabel(n.skill) }),
-          detail: `${n.score != null && n.target != null && today.value?.exam ? t('sdash.task.sectionNow', { score: scoreText(n.score, today.value.exam.exam), target: scoreText(n.target, today.value.exam.exam) }) : t('sdash.task.sectionNew')} · ${t('sdash.task.sectionText', { done: sec.done, of: sec.of })}`,
-          to: n.to, done: false
-        }
-      : { key: 'section', icon: 'i-lucide-clipboard-list', tone: 'text-primary bg-primary/12', title: t('sdash.task.sectionDone'), detail: t('sdash.task.sectionText', { done: sec.done, of: sec.of }), to: '/results', done: true })
-  }
-  const wrong = today.value?.mistakes
-  if (wrong) {
-    list.push({ key: 'mistakes', icon: 'i-lucide-notebook-pen', tone: 'text-error bg-error/12', title: t('sdash.task.mistakes', { n: wrong }, wrong), detail: t('sdash.task.mistakesText'), to: '/mistakes', done: false })
-  }
+  for (const i of today.value?.plan?.items ?? []) list.push(planTask(i, { exam: today.value?.exam?.exam ?? null, week: today.value?.plan?.week }))
   return [...list.filter(x => !x.done), ...list.filter(x => x.done)]
 })
 const doneCount = computed(() => tasks.value.filter(x => x.done).length)
+/** Minutes the plan still asks for today. */
+const minutesLeft = computed(() => tasks.value.reduce((n, x) => n + (x.done ? 0 : x.minutes ?? 0), 0))
 
 /** Where each skill stands against the target, as a share of the scale. */
 const targetPct = computed(() => {
@@ -248,9 +225,18 @@ const tools = computed(() => [
               data-testid="dash-today"
             >
               <div class="flex items-center justify-between gap-3">
-                <h2 class="text-lg font-extrabold text-highlighted">
-                  {{ t('sdash.today') }}
-                </h2>
+                <div>
+                  <h2 class="text-lg font-extrabold text-highlighted">
+                    {{ t('sdash.today') }}
+                  </h2>
+                  <p
+                    v-if="minutesLeft"
+                    class="text-sm text-muted"
+                    data-testid="dash-minutes"
+                  >
+                    {{ t('sdash.minutesLeft', { n: minutesLeft }, minutesLeft) }}
+                  </p>
+                </div>
                 <p
                   v-if="tasks.length"
                   class="text-sm font-bold tabular-nums"
@@ -307,6 +293,10 @@ const tools = computed(() => [
                         />
                       </span>
                     </span>
+                    <span
+                      v-if="x.minutes && !x.done"
+                      class="hidden sm:inline text-xs font-bold text-muted tabular-nums shrink-0"
+                    >{{ t('sdash.min', { n: x.minutes }) }}</span>
                     <UIcon
                       v-if="!x.done"
                       name="i-lucide-chevron-right"

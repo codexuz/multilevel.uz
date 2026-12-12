@@ -721,7 +721,6 @@
       "B2": "Ancha ravon gapiraman va murakkab matnlarni tushunaman.",
       "C1": "Ish yoki o‘qishda ingliz tilidan erkin foydalanaman."
     },
-    "notSure": "Bilmayman: birinchi testim ko‘rsatadi.",
     "orScore": "Maqsad ball (ixtiyoriy)",
     "notifyTitle": "Rejadan chetga chiqmang",
     "notifyText": "Muhim paytda xabar beramiz. Istalgan payt o‘chirib qo‘yishingiz mumkin.",
@@ -756,7 +755,21 @@
     "classPoint1": "Test yoki bitta qismni muddat bilan uy vazifasi qilib bering",
     "classPoint2": "Listening va Reading darhol baholanadi; Writing va Speakingni siz baholaysiz",
     "classPoint3": "Har bir o‘quvchining har bir ko‘nikmadagi darajasini ko‘ring",
-    "notify3": "O‘qituvchingiz uy vazifasi berganda yoki dars boshlanay deganda"
+    "notify3": "O‘qituvchingiz uy vazifasi berganda yoki dars boshlanay deganda",
+    "placeOffer": "Bilmaysizmi? Tezkor tekshiruvdan o'ting",
+    "placeOfferText": "{n} ta qisqa savol, taxminan 3 daqiqa",
+    "placeTitle": "Darajani tezkor tekshirish",
+    "placeText": "Bo'sh joyga mos so'zni tanlang. Bilmasangiz, shuni belgilang: taxmin natijani noaniq qiladi.",
+    "placeOf": "{n} / {of}",
+    "placeDontKnow": "Bilmayman",
+    "placeResult": "Darajangiz taxminan {level}",
+    "placeScore": "{of} tadan {n} tasi to'g'ri. Haqiqiy testlardagi natijalaringiz uni aniqroq qiladi.",
+    "placeAgain": "Qayta topshirish",
+    "planTitle": "Kunlik rejangiz",
+    "planText": "Bugun taxminan {n} daqiqa. Reja darajangiz va maqsadingizdan tuzildi.",
+    "planLoading": "Rejangiz tuzilmoqda…",
+    "planNote": "Reja har kuni natijalaringiz va qilganlaringizga qarab yangilanadi. Uni bosh sahifada topasiz.",
+    "planLater": "Rejangiz bosh sahifada bo'ladi."
   },
   "settings": {
     "signOutDevice": "Bu qurilmadan chiqilsinmi?",
@@ -2079,13 +2092,16 @@
       "sectionNew": "Darajangizni bilib oling",
       "sectionDone": "Bu haftaning bo'limlari bajarildi",
       "mistakes": "{n} ta xatoni qayta ishlang",
-      "mistakesText": "Bir marta to'g'ri javob bersangiz, o'zlashtirildi"
+      "mistakesText": "Bir marta to'g'ri javob bersangiz, o'zlashtirildi",
+      "practice": "{skill}: bitta qismni ishlang"
     },
     "target": "Maqsad {target}",
     "boardWeek": "Shu hafta",
     "boardOpen": "Reytingni ko'rish",
     "boardNone": "Reytingga chiqish uchun shu hafta XP to'plang",
-    "tools": "Vositalar"
+    "tools": "Vositalar",
+    "minutesLeft": "Bugun taxminan {n} daqiqa qoldi",
+    "min": "{n} daq"
   },
   "adash": {
     "lastDays": "So‘nggi {n} kun",

@@ -84,7 +84,7 @@ async function estimates(userId: string, exam: Exam) {
 
 export async function planOf(user: { id: string, role: string }, now = Date.now()) {
   const db = useDb()
-  const [u] = await db.select({ examDate: users.examDate, targetLevel: users.targetLevel, targetScore: users.targetScore, targetBand: users.targetBand, exam: users.exam })
+  const [u] = await db.select({ examDate: users.examDate, targetLevel: users.targetLevel, targetScore: users.targetScore, targetBand: users.targetBand, exam: users.exam, currentLevel: users.currentLevel })
     .from(users).where(eq(users.id, user.id)).limit(1)
   if (!u) throw createError({ statusCode: 404, message: 'User not found' })
   const exam: Exam = isExam(u.exam) ? u.exam : 'IELTS'
@@ -141,8 +141,12 @@ export async function planOf(user: { id: string, role: string }, now = Date.now(
     daysLeft,
     targetLevel: u.targetLevel,
     targetScore: target,
+    /** The level placement or the learner gave, before any scores. */
+    currentLevel: u.currentLevel,
     level,
     week: { from: tashkentToday(since.getTime()), practisedDays, aimDays: daysPerWeek(daysLeft) },
+    /** The skills the library has a whole section of, furthest behind first. */
+    offered: behind,
     goals: goals.sort((a, b) => Number(a.done) - Number(b.done))
   }
 }
