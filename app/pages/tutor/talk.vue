@@ -3,9 +3,9 @@ import type { TalkFeedback, TalkLine } from '#shared/utils/talk'
 
 /**
  * Daily speaking with Mee: a full-screen voice call (as voice modes in AI chats are), five minutes a
- * day on the day's topic. Before: the topic and the minutes left. During: Mee in a glow that moves
- * with whoever is talking, the clock, captions, mute and hang up. After: what was said and Mee's
- * notes on it (composables/useTalkCall.ts, server/routes/_ws/talk.ts).
+ * day on the day's topic. Before: the topic and the minutes left. During: an orb of light that
+ * moves with the voice of whoever is talking (TalkOrb), the clock, captions, mute and hang up.
+ * After: what was said and Mee's notes on it (composables/useTalkCall.ts, server/routes/_ws/talk.ts).
  */
 definePageMeta({ layout: false })
 
@@ -23,10 +23,6 @@ const leftToday = computed(() => today.value?.left ?? 0)
 const lastOf = (role: TalkLine['role']) => [...call.lines.value].reverse().find(l => l.role === role)?.text ?? ''
 const status = computed(() => (call.muted.value && call.live.value ? t('talk.muted') : t(`talk.state.${call.state.value}`)))
 const errorText = computed(() => (call.error.value ? t(`talk.error.${call.error.value}`) : ''))
-/** The orb grows with the voice; the ring shows the minutes going. */
-const orbScale = computed(() => 1 + call.level.value * 0.35)
-const share = computed(() => (call.left.value ? call.remaining.value / call.left.value : 1))
-const RING = 2 * Math.PI * 46
 
 // ---- after the call: what was said and Mee's notes ----
 const feedback = ref<TalkFeedback | null>(null)
@@ -160,45 +156,13 @@ function begin() {
         {{ call.topic.value || today?.topic }}
       </p>
 
-      <div class="relative grid place-items-center size-72 sm:size-80">
-        <!-- The minutes going, round the orb -->
-        <svg
-          class="absolute inset-0 -rotate-90"
-          viewBox="0 0 100 100"
-          aria-hidden="true"
-        >
-          <circle
-            cx="50"
-            cy="50"
-            r="46"
-            fill="none"
-            stroke="rgb(255 255 255 / .12)"
-            stroke-width="1.5"
-          />
-          <circle
-            cx="50"
-            cy="50"
-            r="46"
-            fill="none"
-            stroke="rgb(255 255 255 / .7)"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            :stroke-dasharray="RING"
-            :stroke-dashoffset="RING * (1 - share)"
-            class="transition-[stroke-dashoffset] duration-300"
-          />
-        </svg>
-        <div
-          class="talk-orb absolute size-48 sm:size-56 rounded-full"
-          :class="`talk-orb--${call.state.value}`"
-          :style="{ transform: `scale(${orbScale})` }"
-        />
-        <MeeMascot
-          :mood="call.state.value === 'thinking' ? 'think' : call.state.value === 'speaking' ? 'happy' : 'read'"
-          :size="120"
-          class="relative"
-        />
-      </div>
+      <TalkOrb
+        :state="call.state.value"
+        :level="call.level.value"
+        :bands="call.bands"
+        class="w-[min(26rem,92vw)] -my-10"
+        data-testid="talk-orb"
+      />
 
       <div class="flex flex-col items-center gap-3 w-full max-w-xl min-h-32">
         <p
@@ -437,21 +401,8 @@ function begin() {
     radial-gradient(60rem 40rem at 50% 40%, color-mix(in oklab, var(--ui-primary) 45%, transparent), transparent 70%),
     #0b0b1a;
 }
-.talk-orb {
-  background: radial-gradient(circle, color-mix(in oklab, var(--ui-primary) 85%, white) 0%, color-mix(in oklab, var(--ui-primary) 40%, transparent) 55%, transparent 72%);
-  filter: blur(6px);
-  transition: transform 90ms linear;
-}
-.talk-orb--connecting { animation: talk-breathe 1.6s ease-in-out infinite; }
-.talk-orb--thinking { animation: talk-breathe 1.1s ease-in-out infinite; }
-@keyframes talk-breathe {
-  50% { opacity: .55; }
-}
 .talk-ctl { width: 3.5rem; height: 3.5rem; border-radius: 9999px; justify-content: center; background: rgb(255 255 255 / .12); color: white; }
 .talk-ctl:hover { background: rgb(255 255 255 / .2); }
 .talk-ctl--end { width: 4.5rem; background: var(--ui-error); }
 .talk-ctl--end:hover { background: color-mix(in oklab, var(--ui-error) 85%, black); }
-@media (prefers-reduced-motion: reduce) {
-  .talk-orb, .talk-orb--connecting, .talk-orb--thinking { animation: none; transition: none; }
-}
 </style>
