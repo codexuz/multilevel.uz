@@ -71,7 +71,7 @@ async function saveAudience() {
 }
 
 // ─── Details ───────────────────────────────────────────────────────────────
-const meta = reactive({ title: '', slug: '', description: '', mode: 'PRACTICE', access: 'FREE', visibility: 'PUBLIC', category: null as string | null, source: '', module: 'MULTILEVEL' })
+const meta = reactive({ title: '', slug: '', description: '', mode: 'PRACTICE', access: 'FREE', visibility: 'PUBLIC', category: null as string | null, predictionMonth: '', source: '', module: 'MULTILEVEL' })
 watch(test, (val) => {
   if (!val) return
   Object.assign(meta, {
@@ -82,6 +82,7 @@ watch(test, (val) => {
     access: val.access ?? 'FREE',
     visibility: val.visibility ?? 'PUBLIC',
     category: val.category ?? null,
+    predictionMonth: (val as { predictionMonth?: string | null }).predictionMonth ?? '',
     source: val.source ?? '',
     module: val.module ?? 'MULTILEVEL'
   })
@@ -94,6 +95,7 @@ const detailsDirty = computed(() => !!test.value && (
   || (isAdmin.value && meta.access !== (test.value.access ?? 'FREE'))
   || (isAdmin.value && meta.visibility !== (test.value.visibility ?? 'PUBLIC'))
   || meta.category !== (test.value.category ?? null)
+  || meta.predictionMonth !== ((test.value as { predictionMonth?: string | null }).predictionMonth ?? '')
   || meta.source !== (test.value.source ?? '')
   || meta.module !== (test.value.module ?? 'MULTILEVEL')
 ))
@@ -121,6 +123,7 @@ const saveDetails = () => run(() => libraryAPI.updateTest(id.value, {
   mode: meta.mode,
   ...(isAdmin.value ? { access: meta.access, visibility: meta.visibility } : {}),
   category: meta.category,
+  ...(meta.category === 'PREDICTION' ? { predictionMonth: meta.predictionMonth || null } : {}),
   source: meta.source.trim() || null,
   module: meta.module
 }), 'Saved')
@@ -651,11 +654,22 @@ const readiness = computed(() => test.value?.readiness ?? { errors: [], warnings
                 <USelect
                   v-model="meta.category"
                   placeholder="None"
-                  :items="CATEGORY_ITEMS"
+                  :items="isAdmin ? CATEGORY_ITEMS : CATEGORY_ITEMS.filter(c => c.value !== 'PREDICTION')"
                   class="w-full"
                 />
               </UFormField>
             </div>
+            <UFormField
+              v-if="meta.category === 'PREDICTION'"
+              label="Predicts the exam of"
+              help="Prediction tests are always Premium and listed on /predictions by this month."
+            >
+              <UInput
+                v-model="meta.predictionMonth"
+                type="month"
+                class="w-full"
+              />
+            </UFormField>
             <UFormField
               v-if="isAdmin"
               :label="t('builder.visibilityLabel')"
@@ -674,6 +688,7 @@ const readiness = computed(() => test.value?.readiness ?? { errors: [], warnings
             >
               <USelect
                 v-model="meta.access"
+                :disabled="meta.category === 'PREDICTION'"
                 :items="[{ label: 'Free for everyone', value: 'FREE' }, { label: 'Premium', value: 'PREMIUM' }]"
                 class="w-full"
               />

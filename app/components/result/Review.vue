@@ -33,6 +33,12 @@ export interface ResultView {
 }
 
 const section = computed(() => props.view.review?.sections?.[0] ?? null)
+// The student's own saved result: each task can be saved to the mistakes notebook.
+const { me } = useMe()
+provideNotebookSaver(
+  computed(() => (section.value?.parts ?? []).flatMap(p => (p.groups ?? []).map(g => g.id))),
+  computed(() => !!props.view.saved && !!props.view.id && !!me.value && (props.view as { user?: { id: string } }).user?.id === me.value.id)
+)
 const route = useRoute()
 const router = useRouter()
 const current = ref(Math.max(0, Number(route.query.part) || 0))

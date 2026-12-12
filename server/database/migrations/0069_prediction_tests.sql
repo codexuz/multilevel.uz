@@ -1,0 +1,1 @@
+ALTER TABLE "tests" ADD COLUMN "prediction_month" text;

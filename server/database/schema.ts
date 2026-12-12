@@ -117,6 +117,8 @@ export const tests = pgTable('tests', {
    * come first (pinned, then by the numbers in the title), so a new test shows at the top.
    */
   sortOrder: integer('sort_order'),
+  /** A PREDICTION test: the month of the real exam it predicts (YYYY-MM). Always premium. */
+  predictionMonth: text('prediction_month'),
   createdAt: created(),
   updatedAt: updated()
 }, t => [
@@ -1978,3 +1980,74 @@ export const storyViews = pgTable('story_views', {
   firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow()
 }, t => [primaryKey({ columns: [t.storyId, t.userId] }), index('story_views_user_idx').on(t.userId)])
+
+/**
+ * The mistakes notebook (mistakes.ts): what a student did with a question they got wrong or saved.
+ * The wrong answers themselves come from `answers`; a row here says it was saved, mastered (a
+ * right answer on a retry after the last wrong one) and how often it was retried.
+ */
+export const mistakeNotes = pgTable('mistake_notes', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  itemId: uuid('item_id').notNull().references(() => questionItems.id, { onDelete: 'cascade' }),
+  /** The result it was saved from (for the test's name). */
+  attemptId: uuid('attempt_id').references(() => attempts.id, { onDelete: 'set null' }),
+  saved: boolean('saved').notNull().default(false),
+  savedAt: timestamp('saved_at', { withTimezone: true }),
+  masteredAt: timestamp('mastered_at', { withTimezone: true }),
+  retries: integer('retries').notNull().default(0),
+  lastRetryAt: timestamp('last_retry_at', { withTimezone: true }),
+  lastRetryCorrect: boolean('last_retry_correct'),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [primaryKey({ columns: [t.userId, t.itemId] }), index('mistake_notes_user_idx').on(t.userId)])
+
+/** A conversation with the AI tutor (tutor.ts). */
+export const tutorChats = pgTable('tutor_chats', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [index('tutor_chats_user_idx').on(t.userId, t.updatedAt)])
+
+export const tutorMessages = pgTable('tutor_messages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  chatId: uuid('chat_id').notNull().references(() => tutorChats.id, { onDelete: 'cascade' }),
+  /** user | assistant */
+  role: text('role').notNull(),
+  content: text('content').notNull(),
+  /** A question the message is about (a mistake from the notebook), as the tutor was shown it. */
+  context: jsonb('context').$type<{ kind: 'QUESTION', groupId: string, label: string } | { kind: 'PRACTICE', slug: string, skill: string, label: string } | null>(),
+  createdAt: created()
+}, t => [index('tutor_messages_chat_idx').on(t.chatId, t.createdAt)])
+
+/** Learners' certificates and result posters, added by admins, drifting past on the home page. */
+export const successStories = pgTable('success_stories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The learner's name: the picture's alternative text. */
+  name: text('name').notNull(),
+  /** The certificate or result poster (it shows the score itself). */
+  photoUrl: text('photo_url'),
+  /** IELTS | MULTILEVEL */
+  exam: text('exam').notNull(),
+  /** uz | ru | en; empty: any. */
+  locales: text('locales').array().notNull().default([]),
+  active: boolean('active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: created(),
+  updatedAt: updated()
+})
+
+/** A placement test taken at onboarding (or later), the start of the daily plan. */
+export const placementResults = pgTable('placement_results', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** A1..C1 */
+  level: text('level').notNull(),
+  correct: integer('correct').notNull(),
+  total: integer('total').notNull(),
+  /** Right answers by area: grammar, vocabulary, reading, listening. */
+  areas: jsonb('areas').$type<Record<string, { correct: number, total: number }>>().notNull().default({}),
+  answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
+  createdAt: created()
+}, t => [index('placement_results_user_idx').on(t.userId, t.createdAt)])

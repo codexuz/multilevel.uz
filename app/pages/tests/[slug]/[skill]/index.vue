@@ -164,6 +164,8 @@ const practice = ref<'WRITING' | 'SPEAKING' | null>(null)
 // student's teacher when they are in a class (or the mock session's board at a seat), with the AI
 // check. Only a guest's stays on the practice screen.
 const canBeMarked = computed(() => atSeat.value || loggedIn.value)
+/** The tutor reads the learner's answers by question number. */
+const tutorAnswers = computed(() => Object.fromEntries(Object.entries(answers.value).map(([n, a]) => [n, String(a)])))
 const recordings = ref<SpeakingRecording[]>([])
 
 function finishWriting(next: Record<string, string>) {
@@ -562,5 +564,14 @@ const pageError = computed(() => {
         />
       </template>
     </div>
+    <TutorWidget
+      v-if="practiceMode && loggedIn && data"
+      :slug="slug"
+      :skill="skill"
+      :title="data.test.title"
+      :part-number="partNo"
+      :answers="tutorAnswers"
+      :essays="essays"
+    />
   </ExamLoadState>
 </template>

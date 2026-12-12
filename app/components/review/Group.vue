@@ -4,6 +4,8 @@ import type { QuestionGroup, QuestionItem } from '~/types/ielts'
 const { t } = useI18n()
 /** In a Listening review with a transcript: plays the moment the quote is heard. */
 const hear = inject(HEAR_QUOTE, null)
+/** On the student's own result: a button to save the task to the mistakes notebook. */
+const notebook = inject(NOTEBOOK_SAVER, null)
 
 /**
  * One marked question group, drawn the way the candidate saw it: the answers back in the gaps,
@@ -17,6 +19,9 @@ const props = defineProps<{
   evidenceShown?: Set<number>
 }>()
 
+const canSave = computed(() => !!notebook?.value)
+const isSaved = computed(() => !!notebook?.value?.saved.value.has(props.group.id))
+const toggleSaved = () => notebook?.value?.toggle(props.group.id)
 const items = computed(() => sortedItems(props.group))
 const type = computed(() => props.group.type)
 const range = computed(() => {
@@ -125,8 +130,23 @@ const notes = computed(() => (props.showKey ? items.value.filter(i => explanatio
 
 <template>
   <section class="space-y-3">
-    <div>
-      <p class="font-semibold text-highlighted">
+    <div class="relative">
+      <UButton
+        v-if="canSave"
+        :icon="isSaved ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
+        :color="isSaved ? 'primary' : 'neutral'"
+        variant="ghost"
+        size="xs"
+        square
+        class="absolute -top-1 end-0"
+        :aria-pressed="isSaved"
+        :aria-label="isSaved ? t('mistakes.unsave') : t('mistakes.save')"
+        @click="toggleSaved"
+      />
+      <p
+        class="font-semibold text-highlighted"
+        :class="{ 'pe-8': canSave }"
+      >
         <template v-if="range[1] !== range[0]">
           {{ t('review.questionsN', { from: range[0], to: range[1] }) }}
         </template>

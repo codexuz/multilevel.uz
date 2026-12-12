@@ -227,7 +227,7 @@ const year = new Date().getFullYear()
             </li>
             <!-- The public answers and Writing samples -->
             <li
-              v-for="l in [['/listening', 'pub.listeningAnswers'], ['/reading', 'pub.readingAnswers'], ['/writing', 'pub.writingSamples']]"
+              v-for="l in [['/listening', 'pub.listeningAnswers'], ['/reading', 'pub.readingAnswers'], ['/writing', 'pub.writingSamples'], ['/calculator/multilevel', 'calc.footerMultilevel'], ['/calculator/ielts', 'calc.footerIelts'], ['/predictions', 'predictions.title']]"
               :key="l[0]"
             >
               <NuxtLink

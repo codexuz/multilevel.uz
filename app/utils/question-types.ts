@@ -137,6 +137,7 @@ export const CATEGORY_ITEMS = [
   { label: 'Official sample', value: 'OFFICIAL' },
   { label: 'Practice book', value: 'BOOK' },
   { label: 'Pre-test', value: 'PRE_TEST' },
+  { label: 'Prediction', value: 'PREDICTION' },
   { label: 'Custom', value: 'CUSTOM' }
 ]
 export const categoryLabel = (value?: string | null) => (value ? i18nT(`category.${value}`, {}, CATEGORY_ITEMS.find(c => c.value === value)?.label ?? '') : '')
