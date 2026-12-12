@@ -4646,5 +4646,50 @@
     "honest": "Predictions are our best guess from recent exams, not real exam papers. Nobody can know the exact questions in advance.",
     "seoTitle": "{exam} prediction tests — {month}",
     "seoDescription": "{exam} prediction tests for the next real exam, built from recent sittings. Practise online with instant marking on Mockmee."
+  },
+  "tutor": {
+    "nav": "AI tutor",
+    "title": "AI tutor",
+    "history": "Chats",
+    "newChat": "New chat",
+    "noHistory": "Your chats will appear here.",
+    "deleteChat": "Delete chat",
+    "hello": "Hi, I'm Mee. What shall we work on?",
+    "helloQuestion": "Let's look at this question together",
+    "lead": "Ask me anything about IELTS or the Multilevel exam. I can explain a rule, check a sentence, plan your week or quiz you.",
+    "leadQuestion": "I can see the task, your answers and the key. Ask why an answer is right, or ask for one like it to practise.",
+    "starters": {
+      "plan": "Plan my week",
+      "quiz": "Quiz me",
+      "writing": "Writing help",
+      "speaking": "Speaking practice",
+      "tfng": "True / False / Not Given",
+      "vocab": "Words for my band"
+    },
+    "prompts": {
+      "plan": "Make me a 7-day study plan for my exam. Ask me two short questions first if you need to.",
+      "quiz": "Quiz me with 5 short questions on a Reading or Listening skill. One at a time, and tell me if I'm right.",
+      "writing": "How do I organise a Task 2 essay so it scores well? Show me a short example plan.",
+      "speaking": "Give me a Part 2 speaking card and tell me how to use the one minute to prepare.",
+      "tfng": "Explain the difference between False and Not Given with two short examples.",
+      "vocab": "Teach me 8 useful words for writing about education, with an example sentence for each."
+    },
+    "aboutQuestion": {
+      "explain": "Explain my mistakes",
+      "similar": "Give me a similar question",
+      "tip": "How do I avoid this trap next time?"
+    },
+    "about": "About: {label}",
+    "removeQuestion": "Don't talk about this question",
+    "unavailable": "The AI tutor is not available right now. Please try again later.",
+    "limit": "You've used today's {n} messages. They come back tomorrow.",
+    "limitPremium": "You've used today's messages. They come back tomorrow.",
+    "morePremium": "5× more with Premium",
+    "placeholder": "Ask Mee anything…",
+    "send": "Send",
+    "typing": "Mee is writing",
+    "left": "{n} of {limit} messages left today",
+    "disclaimer": "Mee can make mistakes, so check important answers.",
+    "failed": "Mee couldn't answer. Please try again."
   }
 }

@@ -74,7 +74,7 @@ export async function sourceAttempt(userId: string, groupId: string) {
 }
 
 /** The task as it was sat, and its part's passage or recording; with keys only when asked. */
-async function loadTask(userId: string, groupId: string, withKeys: boolean) {
+export async function loadTask(userId: string, groupId: string, withKeys: boolean) {
   const source = await sourceAttempt(userId, groupId)
   if (!source) throw createError({ statusCode: 404, message: 'Question not found' })
   const db = useDb()

@@ -22,7 +22,7 @@ const mainNav = computed<NavigationMenuItem[]>(() => [
   { label: t('discover.nav'), icon: 'i-lucide-sparkles', to: '/discover' },
   { label: t('predictions.nav'), icon: 'i-lucide-crown', to: '/predictions', badge: { label: 'Premium', color: 'warning' as const, variant: 'subtle' as const, size: 'sm' as const } },
   ...(loggedIn.value ? [{ label: t('nav.groups'), icon: 'i-lucide-users', to: '/groups' }] : []),
-  ...(loggedIn.value ? [{ label: t('nav.results'), icon: 'i-lucide-chart-column', to: '/results' }, { label: t('mistakes.nav'), icon: 'i-lucide-notebook-pen', to: '/mistakes' }, { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' }] : []),
+  ...(loggedIn.value ? [{ label: t('nav.results'), icon: 'i-lucide-chart-column', to: '/results' }, { label: t('mistakes.nav'), icon: 'i-lucide-notebook-pen', to: '/mistakes' }, { label: t('tutor.nav'), icon: 'i-lucide-sparkles', to: '/tutor' }, { label: t('nav.words'), icon: 'i-lucide-book-open-text', to: '/words' }] : []),
   ...(loggedIn.value && hasGroup.value ? [{ label: t('nav.online'), icon: 'i-lucide-video', to: '/online' }] : []),
   { label: t('nav.earn'), icon: 'i-lucide-gift', to: '/earn', badge: rewardCredits.value ? { label: String(rewardCredits.value), color: 'primary' as const, variant: 'subtle' as const, size: 'sm' as const } : undefined }
 ])

@@ -4646,5 +4646,50 @@
     "honest": "Prediction — bu so‘nggi imtihonlarga asoslangan taxminimiz, haqiqiy imtihon varaqlari emas. Aniq savollarni hech kim oldindan bila olmaydi.",
     "seoTitle": "{exam} prediction testlar — {month}",
     "seoDescription": "Keyingi real imtihon uchun {exam} prediction testlar, so‘nggi imtihonlar asosida. Mockmee’da onlayn mashq qiling, natija darhol."
+  },
+  "tutor": {
+    "nav": "AI ustoz",
+    "title": "AI ustoz",
+    "history": "Suhbatlar",
+    "newChat": "Yangi suhbat",
+    "noHistory": "Suhbatlaringiz shu yerda chiqadi.",
+    "deleteChat": "Suhbatni o‘chirish",
+    "hello": "Salom, men Mee. Nima ustida ishlaymiz?",
+    "helloQuestion": "Keling, bu savolni birga ko‘ramiz",
+    "lead": "IELTS yoki Multilevel imtihoni haqida istalgan savolni bering. Qoidani tushuntiraman, gapingizni tekshiraman, haftalik reja tuzaman yoki sizni sinab ko‘raman.",
+    "leadQuestion": "Topshiriq, javoblaringiz va kalit menga ko‘rinib turibdi. Javob nega to‘g‘ri ekanini so‘rang yoki mashq uchun shunga o‘xshash savol so‘rang.",
+    "starters": {
+      "plan": "Haftalik reja",
+      "quiz": "Meni sinab ko‘r",
+      "writing": "Writing bo‘yicha yordam",
+      "speaking": "Speaking mashqi",
+      "tfng": "True / False / Not Given",
+      "vocab": "Darajamga mos so‘zlar"
+    },
+    "prompts": {
+      "plan": "Imtihonim uchun 7 kunlik o‘quv reja tuzib ber. Kerak bo‘lsa, avval menga ikkita qisqa savol ber.",
+      "quiz": "Reading yoki Listening ko‘nikmasi bo‘yicha 5 ta qisqa savol bilan meni sinab ko‘r. Bittadan ber va to‘g‘ri-noto‘g‘riligini ayt.",
+      "writing": "Task 2 inshoni yuqori ball oladigan qilib qanday tuzaman? Qisqa namunaviy reja ko‘rsat.",
+      "speaking": "Menga Part 2 speaking kartasini ber va tayyorgarlik uchun bir daqiqadan qanday foydalanishni ayt.",
+      "tfng": "False va Not Given farqini ikkita qisqa misol bilan tushuntir.",
+      "vocab": "Ta’lim haqida yozish uchun 8 ta foydali so‘z o‘rgat, har biriga misol gap bilan."
+    },
+    "aboutQuestion": {
+      "explain": "Xatolarimni tushuntir",
+      "similar": "Shunga o‘xshash savol ber",
+      "tip": "Keyingi safar bu tuzoqqa qanday tushmayman?"
+    },
+    "about": "Mavzu: {label}",
+    "removeQuestion": "Bu savol haqida gaplashmaslik",
+    "unavailable": "AI ustoz hozir ishlamayapti. Keyinroq urinib ko‘ring.",
+    "limit": "Bugungi {n} ta xabaringiz tugadi. Ertaga yana beriladi.",
+    "limitPremium": "Bugungi xabarlaringiz tugadi. Ertaga yana beriladi.",
+    "morePremium": "Premium bilan 5 barobar ko‘p",
+    "placeholder": "Mee’dan istalgan narsani so‘rang…",
+    "send": "Yuborish",
+    "typing": "Mee yozmoqda",
+    "left": "Bugun {limit} tadan {n} ta xabar qoldi",
+    "disclaimer": "Mee ham xato qilishi mumkin, muhim javoblarni tekshiring.",
+    "failed": "Mee javob bera olmadi. Qaytadan urinib ko‘ring."
   }
 }
