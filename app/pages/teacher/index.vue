@@ -79,6 +79,8 @@ const asTable = ref(false)
         </p>
       </div>
 
+      <StoryTray />
+
       <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <StatTile
           :label="t('panel.myClasses')"

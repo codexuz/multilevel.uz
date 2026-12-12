@@ -1939,3 +1939,42 @@ export const adViewers = pgTable('ad_viewers', {
   views: integer('views').notNull().default(0),
   clicks: integer('clicks').notNull().default(0)
 }, t => [primaryKey({ columns: [t.adId, t.viewer, t.day] }), index('ad_viewers_day_idx').on(t.day)])
+
+/**
+ * Stories: rings at the top of the student and teacher home pages that open full screen, like
+ * Instagram's. Admins make them. A story is a run of slides (photos or videos, each with an
+ * optional caption and link) and shows to the people it targets between its dates.
+ */
+export const stories = pgTable('stories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The name under the ring (short). */
+  title: text('title').notNull(),
+  /** The round picture in the ring; the first slide's picture when empty. */
+  coverUrl: text('cover_url'),
+  /** StorySlide[] (shared/utils/stories.ts), in order. */
+  slides: jsonb('slides').$type<{ id: string, kind: 'IMAGE' | 'VIDEO', url: string, duration: number, caption: string | null, linkUrl: string | null, linkLabel: string | null }[]>().notNull().default([]),
+  /** student | teacher; empty: both. */
+  audiences: text('audiences').array().notNull().default([]),
+  /** IELTS | MULTILEVEL; empty: any exam. */
+  exams: text('exams').array().notNull().default([]),
+  /** uz | ru | en (the site's language); empty: any. */
+  locales: text('locales').array().notNull().default([]),
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  active: boolean('active').notNull().default(true),
+  /** Its place in the row (smaller first); stories not seen yet come before seen ones. */
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+  updatedAt: updated()
+}, t => [index('stories_active_idx').on(t.active)])
+
+/** What one person saw of a story: the slides they reached, and the links they opened. */
+export const storyViews = pgTable('story_views', {
+  storyId: uuid('story_id').notNull().references(() => stories.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  seenSlides: text('seen_slides').array().notNull().default([]),
+  taps: integer('taps').notNull().default(0),
+  firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow()
+}, t => [primaryKey({ columns: [t.storyId, t.userId] }), index('story_views_user_idx').on(t.userId)])

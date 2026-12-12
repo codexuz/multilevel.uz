@@ -1812,7 +1812,8 @@
     "myTests": "Mening testlarim",
     "videoGuides": "Video qo‘llanmalar",
     "usage": "Foydalanish",
-    "ads": "Reklama"
+    "ads": "Reklama",
+    "stories": "Hikoyalar"
   },
   "builder": {
     "addLine": "Qo‘shish",
@@ -4547,5 +4548,22 @@
     "hide": "Bu reklamani yashirish",
     "open": "Batafsil",
     "hidden": "Reklama bugunga yashirildi"
+  },
+  "stories": {
+    "label": "Hikoyalar",
+    "open": "“{title}” hikoyasini ochish",
+    "seen": "ko‘rilgan",
+    "viewer": "“{title}” hikoyasi",
+    "slideOf": "{total} tadan {n}-slayd",
+    "close": "Yopish",
+    "pause": "To‘xtatish",
+    "play": "Davom ettirish",
+    "mute": "Ovozni o‘chirish",
+    "unmute": "Ovozni yoqish",
+    "prev": "Oldingi",
+    "next": "Keyingi",
+    "more": "Batafsil",
+    "failed": "Bu slayd yuklanmadi",
+    "hint": "Davom etish uchun bosing, to‘xtatish uchun bosib turing, hikoyani almashtirish uchun suring"
   }
 }
